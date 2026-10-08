@@ -1,0 +1,63 @@
+# ---- 课件与参考资料（版权归授课教员，不入库） ----
+课件/
+**/课件/
+*课件*.pdf
+参考资料/
+**/参考*.pdf
+
+# ---- OCR / 转写中间产物 ----
+_ocr/
+_check/
+_extract_*.txt
+
+# ---- 编译产物 ----
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+build/
+Build/
+debug/
+release/
+Debug/
+Release/
+*.pro.user
+*.pro.user.*
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.vcxproj.user
+.qmake.stash
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*.moc
+obj/
+bin/
+
+# ---- Office / WPS 临时文件 ----
+~$*.doc
+~$*.docx
+~$*.xls
+~$*.xlsx
+~$*.ppt
+~$*.pptx
+*.tmp
+
+# ---- IDE / 编辑器 ----
+.vscode/
+.idea/
+*.swp
+*~
+
+# ---- 系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store

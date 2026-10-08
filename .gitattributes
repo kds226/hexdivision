@@ -1,0 +1,29 @@
+# 统一按文本处理，检出时使用 LF；避免中文文档在不同机器上出现整文件差异
+* text=auto eol=lf
+
+# 明确文本类型
+*.md    text eol=lf
+*.txt   text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.json  text eol=lf
+*.c      text eol=lf
+*.cpp    text eol=lf
+*.h      text eol=lf
+*.hpp    text eol=lf
+*.pro    text eol=lf
+*.cmake  text eol=lf
+CMakeLists.txt text eol=lf
+
+# 二进制文件不做行尾转换
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.pdf   binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary
+
+# Git 统计中把文档目录视为文档
+docs/** linguist-documentation

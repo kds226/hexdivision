@@ -1,4 +1,4 @@
-# hexdivision
+﻿# hexdivision
 
 可视化兵力部署与推演模拟系统。
 
@@ -28,6 +28,7 @@ hexdivision/
 │   ├── requirements-baseline.md    需求基线（SRS 附件 A1~A3）
 │   ├── reference.md                调研参考材料
 │   └── process-log.md              分工、待办、会议、评审、变更
+├── assets/diagrams/                图表源文件（mermaid）
 └── src/                            源代码
 ```
 

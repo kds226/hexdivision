@@ -1,0 +1,48 @@
+﻿% 图 8-3 数据模型（ER 图）
+\documentclass[tikz,border=4pt]{standalone}
+\input{style}
+\tikzset{
+  et/.style = {base, fill=white, align=left, font=\scriptsize, inner sep=4pt, minimum width=3.0cm}
+}
+\newcommand{\etitle}[1]{\textbf{#1}}
+\newcommand{\errule}{\\[-3pt]\rule{2.75cm}{0.4pt}\\[1pt]}
+\begin{document}
+\begin{tikzpicture}[node distance=1.4cm and 2.4cm]
+
+  \node[et] (cmd) {\etitle{COMMANDER}\errule
+    \underline{code}: string\\ name: string\\ side: string\\ level: string};
+
+  \node[et, below=1.6cm of cmd] (force) {\etitle{FORCE}\errule
+    \underline{designation}: string\\ strength: int\\ position: string\\ state: string};
+
+  \node[et, right=2.4cm of force] (unit) {\etitle{UNIT}\errule
+    \underline{id}: int\\ arm: string\\ hp: int\\ attack: int\\ defense: int\\ range: int\\ moves: int\\ state: string};
+
+  \node[et, above=1.6cm of unit] (arm) {\etitle{ARM}\errule
+    \underline{name}: string\\ firepower: int};
+
+  \node[et, right=2.4cm of unit] (mod) {\etitle{MODIFIER}\errule
+    \underline{source}: string\\ value: int\\ scope: string};
+
+  \node[et, above=1.6cm of mod] (tile) {\etitle{TILE}\errule
+    \underline{coord}: string\\ terrain: string\\ moveCost: int\\ defenseBonus: int};
+
+  \node[et, right=2.4cm of tile] (terrain) {\etitle{TERRAIN}\errule
+    \underline{name}: string\\ moveCost: int\\ defenseBonus: int};
+
+  \node[et, above=1.6cm of tile] (grid) {\etitle{HEXGRID}\errule
+    \underline{id}: string\\ width: int\\ height: int};
+
+  \node[et, below=1.6cm of tile] (fac) {\etitle{FACILITY}\errule
+    \underline{id}: string\\ type: string\\ fortifyHP: int};
+
+  \draw[rel] (cmd) -- node[right, pos=0.5]{指挥 1:N} (force);
+  \draw[rel] (force) -- node[above, pos=0.5]{编成 1:N} (unit);
+  \draw[rel] (arm) -- node[right, pos=0.5]{兵种 1:N} (unit);
+  \draw[rel] (unit) -- node[above, pos=0.5]{交战装载 N:M} (mod);
+  \draw[rel] (grid) -- node[right, pos=0.5]{包含 1:N} (tile);
+  \draw[rel] (terrain) -- node[above, pos=0.5]{地形 1:N} (tile);
+  \draw[rel] (tile) -- node[right, pos=0.5]{设施 1:0..1} (fac);
+
+\end{tikzpicture}
+\end{document}

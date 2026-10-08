@@ -1,0 +1,22 @@
+% 图 8-5 单元状态图
+\documentclass[tikz,border=4pt]{standalone}
+\input{style}
+\begin{document}
+\begin{tikzpicture}[node distance=1.5cm and 2.4cm]
+
+  \node[term] (start) {起点};
+  \node[st, right=1.8cm of start] (rally) {集结};
+  \node[st, right=2.4cm of rally] (move) {机动};
+  \node[st, right=2.4cm of move] (fight) {交战};
+  \node[term, below=1.8cm of fight] (dead) {覆灭};
+
+  \draw[arr] (start) -- (rally);
+  \draw[arr] (rally) -- node[above, font=\scriptsize]{下达移动指令} (move);
+  \draw[arr] (move) -- node[above, font=\scriptsize]{下达攻击指令} (fight);
+  \draw[arr] (fight) to[bend left=32] node[below, font=\scriptsize]{裁决完成且存活} (move);
+  \draw[arr] (move) to[bend right=32] node[below, font=\scriptsize]{回合结束} (rally);
+  \draw[arr] (fight) -- node[right, font=\scriptsize]{生命值归零} (dead);
+  \draw[arr] (rally) to[bend right=22] node[right, font=\scriptsize]{被攻击且生命值归零} (dead);
+
+\end{tikzpicture}
+\end{document}

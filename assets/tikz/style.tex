@@ -1,0 +1,37 @@
+% 图表共用样式：单色系，适合正式文档印刷
+% 用法：\input{style} 后再写 \begin{tikzpicture}...
+\usepackage{ctex}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric}
+
+\tikzset{
+  base/.style   = {draw=black!70, line width=0.5pt, text=black, align=center,
+                   inner sep=4pt, font=\small, execute at begin node={\linespread{0.9}\selectfont}},
+  % 数据流图四要素
+  ent/.style    = {base, fill=black!8, minimum width=2.4cm, minimum height=0.85cm},
+  proc/.style   = {base, rounded corners=4pt, fill=black!14, minimum width=2.2cm, minimum height=0.8cm},
+  store/.style  = {base, fill=black!5, minimum width=2.6cm, minimum height=1.0cm,
+                   path picture={\draw[black!70,line width=0.5pt]
+                     (path picture bounding box.north west)
+                     -- ++(0,-0.22) -- (path picture bounding box.north east);}},
+  flow/.style   = {-{Stealth[length=1.8mm,width=1.4mm]}, draw=black!70, line width=0.5pt,
+                   font=\scriptsize, inner sep=1.5pt, fill=white},
+  % 用例
+  actor/.style  = {base, fill=black!16, minimum width=2.0cm, minimum height=0.8cm},
+  uc/.style     = {base, rounded corners=9pt, fill=black!6, minimum width=3.0cm, minimum height=0.85cm},
+  assoc/.style  = {draw=black!55, line width=0.45pt},
+  % 类图 / ER
+  cls/.style    = {base, fill=black!10, minimum width=3.2cm, font=\small\bfseries},
+  attr/.style   = {base, fill=white, minimum width=3.2cm, font=\scriptsize, inner sep=3pt},
+  rel/.style    = {draw=black!70, line width=0.5pt, font=\scriptsize, inner sep=1.5pt, fill=white},
+  % 状态 / 活动
+  st/.style     = {base, rounded corners=9pt, fill=black!8, minimum width=2.1cm, minimum height=0.85cm},
+  act/.style    = {base, rounded corners=8pt, fill=black!8, minimum width=2.6cm, minimum height=0.85cm},
+  dec/.style    = {base, diamond, aspect=2.2, fill=black!14, inner sep=1pt, font=\scriptsize},
+  term/.style   = {base, rounded corners=9pt, fill=black!22, minimum width=2.1cm, minimum height=0.8cm},
+  arr/.style    = {-{Stealth[length=1.8mm,width=1.4mm]}, draw=black!70, line width=0.5pt,
+                   font=\scriptsize, inner sep=1.5pt, fill=white},
+  % 构成图分层
+  layer/.style  = {draw=black!45, line width=0.5pt, rounded corners=3pt, fill=black!3},
+  mod/.style    = {base, fill=white, minimum width=2.3cm, minimum height=0.8cm, font=\scriptsize},
+}

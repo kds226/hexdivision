@@ -241,37 +241,37 @@ while i < len(lines):
         skipped_first_table = True
         continue
 
-    # mermaid 代码块 -> 图片
-    if s.startswith("```mermaid"):
-        i += 1
-        buf = []
-        while i < len(lines) and not lines[i].strip().startswith("```"):
-            buf.append(lines[i]); i += 1
-        i += 1
-        name = None
-        for k in FIG_TITLES:
-            if os.path.exists(os.path.join(IMG_DIR, k + ".png")):
-                pass
-        # 按出现顺序匹配图名
-        order = ["dataflow", "usecase", "er-model", "uml-class",
-                 "unit-state", "combat-sequence", "turn-activity"]
-        name = order[fig_seq] if fig_seq < len(order) else f"diagram-{fig_seq}"
-        fig_seq += 1
-        path = os.path.join(IMG_DIR, name + ".png")
+    # 图片：![图注](相对路径)
+    mimg = re.match(r"^!\[(.*?)\]\((.*?)\)$", s)
+    if mimg:
+        rel = mimg.group(2).replace("../", "")
+        path = os.path.join(REPO, rel.replace("/", os.sep))
         if os.path.exists(path):
             with Image.open(path) as im:
                 w, h = im.size
             disp_w = CONTENT_WIDTH_CM
             disp_h = disp_w * h / w
-            if disp_h > 21:
-                disp_h = 21.0; disp_w = disp_h * w / h
-            p = doc.add_paragraph(); p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p.paragraph_format.space_before = Pt(6); p.paragraph_format.space_after = Pt(3)
+            if disp_h > 20.5:
+                disp_h = 20.5
+                disp_w = disp_h * w / h
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(8)
+            p.paragraph_format.space_after = Pt(3)
             p.paragraph_format.keep_with_next = True
             p.add_run().add_picture(path, width=Cm(disp_w), height=Cm(disp_h))
-            cp = doc.add_paragraph(); cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            cp.paragraph_format.space_after = Pt(10)
-            set_run_font(cp.add_run(f"图 {chapter}-{fig_seq}　{FIG_TITLES.get(name, '')}"), ea="宋体", size=10.5)
+        else:
+            print("!! 缺图:", path)
+        i += 1
+        continue
+
+    # 图注：图 N-M　标题
+    if re.match(r"^图\s*\d+-\d+", s):
+        cp = doc.add_paragraph()
+        cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        cp.paragraph_format.space_after = Pt(12)
+        set_run_font(cp.add_run(s.replace("　", "　")), ea="宋体", size=10.5)
+        i += 1
         continue
 
     # 标题

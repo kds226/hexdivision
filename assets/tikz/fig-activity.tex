@@ -1,0 +1,33 @@
+﻿% 图 8-7 一回合的活动图
+\documentclass[tikz,border=6pt]{standalone}
+\input{style}
+\tikzset{act/.style = {base, rounded corners=8pt, fill=black!8,
+                       text width=4.2cm, minimum height=0.85cm}}
+\begin{document}
+\begin{tikzpicture}[node distance=0.6cm]
+
+  \node[term] (start) {回合开始};
+  \node[act, below=of start] (a1) {筹划：查看态势};
+  \node[act, below=of a1] (a2) {部署：下达指令};
+  \node[act, below=of a2] (a3) {交战：攻击与出击};
+  \node[act, below=of a3] (a4) {裁决：结算交战};
+  \node[act, below=of a4] (a5) {结算：治疗与合围};
+  \node[dec, below=0.9cm of a5] (d1) {胜负已分?};
+  \node[act, below=1.0cm of d1] (a6) {态势更新};
+  \node[dec, below=0.9cm of a6] (d2) {到达上限?};
+  \node[term, right=2.6cm of d2] (end) {结束推演};
+
+  \draw[arr] (start) -- (a1);
+  \draw[arr] (a1) -- (a2);
+  \draw[arr] (a2) -- (a3);
+  \draw[arr] (a3) -- (a4);
+  \draw[arr] (a4) -- (a5);
+  \draw[arr] (a5) -- (d1);
+  \draw[arr] (d1.east) -- node[above, font=\scriptsize]{是} (d1.east -| end.west) |- (end.north);
+  \draw[arr] (d1.west) -- ++(-1.6,0) node[midway, above, font=\scriptsize]{否} |- (a6.west);
+  \draw[arr] (a6) -- (d2);
+  \draw[arr] (d2.east) -- node[above, font=\scriptsize]{是} (end);
+  \draw[arr] (d2.west) -- ++(-1.6,0) node[midway, above, font=\scriptsize]{否} |- (a1.west);
+
+\end{tikzpicture}
+\end{document}

@@ -1,5 +1,12 @@
 # 变更记录
 
+## 2026-10-08 · 封面信息调整与学号补齐
+
+- 封面去掉「组长姓名」行，「组员名单」列出全组四人。
+- 补齐四人学号：封面组员名单、docs/process-log.md 分工表、docs/requirements.md 附录 A。
+- 修正 Word 构建器中的学号笔误（原少一位，导致 Word 版封面显示错误学号）。
+- 组员名单变四行后 PDF 封面溢出到第二页，收紧封面留白与行距，已回到一页。
+
 ## 2026-10-08 · 定稿体检修复
 
 - 清除 10 个文件的 UTF-8 BOM：8 张图表源（.mmd）、docs/reference.md、docs/requirements-baseline.md。

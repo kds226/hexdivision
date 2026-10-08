@@ -144,6 +144,23 @@ for s_ in (sec,):
     s_.left_margin = s_.right_margin = Cm(3.17)
 
 
+def para_rule():
+    """整幅横线（段落下边框）。"""
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    ppr = p._p.get_or_add_pPr()
+    pbdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "12")
+    bottom.set(qn("w:space"), "1")
+    bottom.set(qn("w:color"), "000000")
+    pbdr.append(bottom)
+    ppr.append(pbdr)
+    return p
+
+
 def para(text="", ea="宋体", size=12, align=None, indent=True, space_after=6, bold=False):
     p = doc.add_paragraph()
     if align is not None:
@@ -157,21 +174,30 @@ def para(text="", ea="宋体", size=12, align=None, indent=True, space_after=6, 
 
 
 # ---------- 封面 ----------
-for _ in range(4):
+for _ in range(1):
     para("", indent=False, space_after=0)
-para("软件需求规格说明书", ea="黑体", size=26, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=18, bold=True)
-para("可视化兵力部署与推演模拟系统", ea="黑体", size=18, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=30)
+para("国防科技大学", ea="黑体", size=22, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=6, bold=True)
+para("智能科学学院", ea="黑体", size=15, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=4)
+para("《软件技术基础》课程实践项目", ea="宋体", size=13, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=8)
+para_rule()
+para("", indent=False, space_after=0)
+para("软件需求规格说明书", ea="黑体", size=26, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=14, bold=True)
+para("可视化兵力部署与推演模拟系统", ea="黑体", size=17, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=0)
+para("", indent=False, space_after=0)
+para_rule()
 for _ in range(3):
     para("", indent=False, space_after=0)
 
 cover = [
     ("文档编号", "HD-SRS-001"),
-    ("版本", "v0.1"),
+    ("文档版本", "v0.1"),
     ("文档状态", "草稿"),
     ("项目代号", "HD"),
-    ("小组", "第 __ 组"),
-    ("组长", "邝代盛（202405734048）"),
-    ("组员", "朱昊天　刘泽霖　胡日升"),
+    ("课程名称", "软件技术基础"),
+    ("指导教员", "庄东晔"),
+    ("小组名称", "第 __ 组"),
+    ("组长姓名", "邝代盛（20240573408）"),
+    ("组员名单", "朱昊天　刘泽霖　胡日升"),
     ("编写日期", "2026 年 10 月 8 日"),
 ]
 tb = doc.add_table(rows=len(cover), cols=2)
@@ -180,19 +206,25 @@ set_cell_margins(tb)
 for i, (k, v) in enumerate(cover):
     for j, txt in enumerate((k, v)):
         cell = tb.cell(i, j)
-        cell.width = Cm(4.2 if j == 0 else 8.5)
+        cell.width = Cm(4.0 if j == 0 else 8.4)
         p = cell.paragraphs[0]
         p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if j == 0 else WD_ALIGN_PARAGRAPH.LEFT
-        p.paragraph_format.space_after = Pt(2)
+        p.paragraph_format.space_after = Pt(1)
+        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
         set_run_font(p.add_run(txt), ea="宋体", size=12)
-# 去掉封面表格边框
 for row in tb.rows:
     for cell in row.cells:
         tcpr = cell._tc.get_or_add_tcPr()
         bd = OxmlElement("w:tcBorders")
         for edge in ("top", "left", "bottom", "right"):
-            el = OxmlElement(f"w:{edge}"); el.set(qn("w:val"), "nil"); bd.append(el)
+            el = OxmlElement(f"w:{edge}")
+            el.set(qn("w:val"), "nil")
+            bd.append(el)
         tcpr.append(bd)
+
+for _ in range(2):
+    para("", indent=False, space_after=0)
+para("二〇二六年十月", ea="宋体", size=14, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, space_after=0)
 
 # ---------- 分节：目录与正文 ----------
 doc.add_section(WD_SECTION.NEW_PAGE)
@@ -221,7 +253,7 @@ for x in (f1, it, f2, tt, f3):
 doc.add_paragraph()
 
 # ---------- 正文 ----------
-lines = open(SRC, encoding="utf-8").read().split("\n")
+lines = open(SRC, encoding="utf-8-sig").read().split("\n")
 i = 0
 chapter = "0"
 current_section = ""

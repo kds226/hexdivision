@@ -30,9 +30,9 @@ hexdivision/
 │   ├── HD-SRS-001-requirements-v0.1.docx   《软件需求规格说明书》Word 交付件
 │   ├── HD-SRS-001-requirements-v0.1.pdf    《软件需求规格说明书》PDF 交付件
 │   └── process-log.md              分工、待办、会议、评审、变更
-├── assets/tikz/                    图表源文件（TikZ，8 张，矢量）
-├── assets/images/                  图表导出件（300 dpi PNG，供 Word 引用）
-├── tools/                          生成脚本（Word / LaTeX PDF / 图表）
+├── assets/diagrams/                图表源文件（mermaid，8 张）
+├── assets/images/                  图表导出件（PNG，供两种交付件引用）
+├── tools/                          生成脚本（图表 / Word / LaTeX PDF）
 ├── build/                          构建中间产物（不入库）
 └── src/                            源代码
 ```

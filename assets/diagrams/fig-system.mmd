@@ -1,0 +1,21 @@
+﻿flowchart TB
+  subgraph L1[表现层]
+    direction LR
+    A1[地图视图] --- A2[指令面板] --- A3[态势面板]
+  end
+  subgraph L2[推演层]
+    direction LR
+    B1[回合控制器] --- B2[机动判定] --- B3[视野判定]
+    B4[交战裁决] --- B5[工程作业] --- B6[胜负判定]
+  end
+  subgraph L3[数据层]
+    direction LR
+    C1[战场状态] --- C2[想定文件] --- C3[推演记录]
+  end
+  subgraph L4[支撑层]
+    direction LR
+    D1[网络同步] --- D2[线程调度] --- D3[运行日志]
+  end
+  L1 -->|指令 / 态势| L2
+  L2 -->|读写状态与记录| L3
+  L3 -->|同步 / 调度 / 日志| L4

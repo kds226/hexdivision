@@ -60,7 +60,7 @@ def colwidths(rows, ncol):
     return [TEXTWIDTH_CM * x / s for x in w]
 
 
-lines = open(SRC, encoding="utf-8").read().split("\n")
+lines = open(SRC, encoding="utf-8-sig").read().split("\n")
 body = []
 i = 0
 skipped_meta = False
@@ -82,22 +82,20 @@ while i < len(lines):
     m = re.match(r"^!\[(.*?)\]\((.*?)\)$", s)
     if m:
         rel = m.group(2).replace("../", "")
-        pdf = os.path.join(REPO, rel.replace("/", os.sep)).replace(".png", ".pdf")
-        pdf = pdf.replace(os.sep + "images" + os.sep, os.sep + "tikz" + os.sep)
-        if os.path.exists(pdf):
-            d = fitz.open(pdf)
-            r = d[0].rect
-            d.close()
-            wpt, hpt = r.width, r.height
-            maxw = TEXTWIDTH_CM
-            maxh = 21.0
-            scale = min(maxw / (wpt / 72 * 2.54), maxh / (hpt / 72 * 2.54))
+        png = os.path.join(REPO, rel.replace("/", os.sep))
+        if os.path.exists(png):
+            from PIL import Image
+            with Image.open(png) as im:
+                pw, ph = im.size
+            wcm0 = pw / 300 * 2.54
+            hcm0 = ph / 300 * 2.54
+            scale = min(TEXTWIDTH_CM / wcm0, 21.0 / hcm0)
             body.append(r"\begin{center}")
-            body.append(r"\includegraphics[width=%.2fcm]{%s}" % ((wpt / 72 * 2.54) * scale,
-                                                                 os.path.relpath(pdf, BUILD).replace("\\", "/")))
+            body.append(r"\includegraphics[width=%.2fcm]{%s}" % (wcm0 * scale,
+                                                                 os.path.relpath(png, BUILD).replace("\\", "/")))
             body.append(r"\end{center}")
         else:
-            print("!! 缺图:", pdf)
+            print("!! 缺图:", png)
         i += 1
         continue
 
@@ -191,26 +189,35 @@ while i < len(lines):
 
 COVER = r"""
 \begin{titlepage}
+\linespread{1.0}\selectfont
 \centering
-\vspace*{3.2cm}
-{\heiti\zihao{1} 软件需求规格说明书}\\[1.2cm]
-{\heiti\zihao{3} 可视化兵力部署与推演模拟系统}\\[2.6cm]
+\vspace*{0.9cm}
+{\heiti\zihao{2} 国防科技大学}\\[0.4cm]
+{\heiti\zihao{4} 智能科学学院}\\[0.4cm]
+{\zihao{4} 《软件技术基础》课程实践项目}\\[1.0cm]
+\rule{\textwidth}{1.2pt}\\[1.0cm]
+{\heiti\zihao{1} 软件需求规格说明书}\\[0.8cm]
+{\heiti\zihao{3} 可视化兵力部署与推演模拟系统}\\[1.0cm]
+\rule{\textwidth}{1.2pt}\\[1.8cm]
 {\zihao{4}
+\renewcommand{\arraystretch}{1.5}
 \begin{tabular}{r@{\quad}l}
 文档编号 & HD-SRS-001 \\
-版　　本 & v0.1 \\
+文档版本 & v0.1 \\
 文档状态 & 草稿 \\
 项目代号 & HD \\
-课　　程 & 软件技术基础 \\
+课程名称 & 软件技术基础 \\
 指导教员 & 庄东晔 \\
-小　　组 & 第 \underline{\hspace{1.5em}} 组 \\
-组　　长 & 邝代盛（202405734048） \\
-组　　员 & 朱昊天　刘泽霖　胡日升 \\
+小组名称 & 第 \underline{\hspace{1.2em}} 组 \\
+组长姓名 & 邝代盛（202405734048） \\
+组员名单 & 朱昊天　刘泽霖　胡日升 \\
 编写日期 & 2026 年 10 月 8 日 \\
-\end{tabular}}
+\end{tabular}}\\[1.8cm]
+{\zihao{4} 二〇二六年十月}
 \vfill
 \end{titlepage}
 """
+
 
 PRE = r"""\documentclass[UTF8,a4paper,12pt]{ctexart}
 \usepackage{geometry}

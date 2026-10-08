@@ -1,0 +1,13 @@
+{
+  "name": "hexdivision",
+  "version": "0.1.0",
+  "private": true,
+  "description": "可视化兵力部署与推演模拟系统（软件技术基础课程实践项目）",
+  "scripts": {
+    "lint:docs": "markdownlint-cli2 \"**/*.md\"",
+    "lint:docs:fix": "markdownlint-cli2 --fix \"**/*.md\""
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "^0.14.0"
+  }
+}

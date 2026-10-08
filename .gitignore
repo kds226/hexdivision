@@ -64,3 +64,7 @@ desktop.ini
 
 # ---- 构建输出 ----
 build/
+
+# ---- Node（文档检查工具） ----
+node_modules/
+package-lock.json

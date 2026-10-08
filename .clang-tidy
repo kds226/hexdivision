@@ -1,0 +1,34 @@
+# 静态检查规则
+# 依据 CONTRIBUTING.md 第 5.2、5.4 节。重点是拦住课件 2.4 节列出的不良耦合与常见缺陷。
+Checks: >
+  clang-analyzer-*,
+  bugprone-*,
+  cppcoreguidelines-*,
+  performance-*,
+  readability-*,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -readability-magic-numbers
+
+WarningsAsErrors: 'bugprone-*,clang-analyzer-*'
+
+CheckOptions:
+  # 命名（CONTRIBUTING.md 5.3）
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: lowerCamelCase
+  - key: readability-identifier-naming.VariableCase
+    value: lowerCamelCase
+  - key: readability-identifier-naming.MemberPrefix
+    value: 'm_'
+  - key: readability-identifier-naming.ConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.EnumConstantCase
+    value: UPPER_CASE
+  # 禁止裸 new / delete（CONTRIBUTING.md 5.3）
+  - key: cppcoreguidelines-owning-memory.IgnoreArrays
+    value: false
+...

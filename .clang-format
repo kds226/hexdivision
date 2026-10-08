@@ -1,0 +1,29 @@
+# C++ 代码风格（机器约束，不靠人工记忆）
+# 依据 CONTRIBUTING.md 第 5.3 节。编辑器与 CI 均读取本文件。
+---
+Language:        Cpp
+BasedOnStyle:    Google
+Standard:        c++20
+IndentWidth:     4
+TabWidth:        4
+UseTab:          Never
+ColumnLimit:     110
+BreakBeforeBraces: Allman
+AccessModifierOffset: -4
+AlignAfterOpenBracket: Align
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+PointerAlignment: Left
+IncludeBlocks:   Regroup
+IncludeCategories:
+  - Regex:           '^"'
+    Priority:        1
+  - Regex:           '^<[a-z_]+>'
+    Priority:        2
+  - Regex:           '^<'
+    Priority:        3
+SortIncludes:    CaseSensitive
+SpaceAfterCStyleCast: false
+SpacesBeforeTrailingComments: 2
+...

@@ -68,3 +68,14 @@ build/
 # ---- Node（文档检查工具） ----
 node_modules/
 package-lock.json
+
+# ---- LaTeX 中间产物（保留 .tex 与导出的 .pdf） ----
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# ---- Python ----
+__pycache__/
+*.pyc

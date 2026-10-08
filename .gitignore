@@ -61,3 +61,6 @@ bin/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# ---- ¹¹½¨Êä³ö ----
+build/

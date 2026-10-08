@@ -1,65 +1,65 @@
 # hexdivision
 
-**可视化兵力部署与推演模拟系统** —《软件技术基础》课程实践项目。
+可视化兵力部署与推演模拟系统 ——《软件技术基础》课程实践项目。
 
 | 项 | 内容 |
 |---|---|
 | 课程 / 教员 | 软件技术基础（2026 秋）· 庄东晔 · 智能科学学院 |
 | 项目代号 | HD |
 | 小组 | 第 __ 组：邝代盛（组长，202405734048）、朱昊天、刘泽霖、胡日升 |
-| 技术栈 | C++ / Qt（课件约束：必须使用 C++） |
-| 当前阶段 | **需求分析** —— 编写《软件需求规格说明书》 |
+| 技术栈 | C++ / Qt |
+| 当前阶段 | 需求分析 —— 编写《软件需求规格说明书》 |
 
----
+## 目录
 
-## 一、目录结构
-
-```
+```text
 hexdivision/
-├── README.md                本文件
-├── CONTRIBUTING.md          ★ 工程规范（过程·文档·编号·Git·编码·伦理）
-├── CHANGELOG.md             变更记录（基线登记在此）
-├── .clang-format            C++ 代码风格（机器约束，不靠人工记忆）
-├── .clang-tidy              静态检查规则
-├── docs/                    项目级文档
-│   ├── README.md            文档索引与生命周期对照
-│   ├── requirements.md      《软件需求规格说明书》★
-│   ├── requirements-baseline.md   需求基线附件（v1.0）
-│   └── reference/           调研材料（文明六机制、开源调研、课件核对）
-├── src/                     源代码：按子系统分目录，头文件与实现同目录
-├── tests/                   测试代码
-├── tools/                   辅助脚本
-└── assets/                  图片与想定数据
+├── README.md                       项目说明
+├── CONTRIBUTING.md                 工程规范（过程·文档·编号·Git·编码·伦理·写作）
+├── CHANGELOG.md                    版本与基线变更
+├── .clang-format  .clang-tidy      C++ 风格与静态检查
+├── docs/
+│   ├── requirements.md             《软件需求规格说明书》
+│   ├── requirements-baseline.md    需求基线（SRS 附件 A1~A3）
+│   ├── reference.md                调研参考材料（课件核对·文明六机制·开源调研）
+│   └── process-log.md              分工、会议、评审、变更
+└── src/                            源代码（模块划分待概要设计确定；头文件与实现同目录）
 ```
 
-## 二、为什么这样组织
+文档只有六份。生命周期阶段体现在文档内容里，不体现在目录层级上；只对某个子系统有意义的说明与代码放一起（`src/<子系统>/README.md`）。
 
-**不按课程章节分目录，也不按生命周期分目录。** 参照真实开源项目的做法：
+## 为什么这样组织
 
-| 参照项目 | 其结构 | 我们采纳的做法 |
+参照三个同类开源项目的实际做法：
+
+| 项目 | 其做法 | 采纳 |
 |---|---|---|
-| [wesnoth](https://github.com/wesnoth/wesnoth)（C++ 六边形回合制战棋，与本项目形态最接近） | 根目录只有 `src/ data/ images/ sounds/ doc/` + README/CONTRIBUTING/COPYING/changelog + `.clang-tidy/.editorconfig` | 代码与素材分根；工具化配置放根目录；文档集中在一个 `docs/`，不再细分阶段目录 |
-| [fheroes2](https://github.com/ihhub/fheroes2) | `src/{dist,engine,fheroes2,resources,thirdparty,tools}`，**按子系统分**，头文件与实现同目录 | `src/<子系统>/` 组织代码，`.h` 与 `.cpp` 同目录 |
-| [triplea](https://github.com/triplea-game/triplea) | `docs/{admin,development,infrastructure,map-making,project}`，**按主题分，不按阶段** | `docs/` 扁平化，少量文档各管一个大主题 |
+| [wesnoth](https://github.com/wesnoth/wesnoth) | 根目录只分代码/素材/文档，工具配置（`.clang-tidy`、`.editorconfig`）放根；`doc/` 不分阶段 | 工具配置放根；文档收在一个 `docs/` |
+| [fheroes2](https://github.com/ihhub/fheroes2) | `src/` 按子系统分，**头文件与实现同目录** | 同 |
+| [triplea](https://github.com/triplea-game/triplea) | `docs/` 按主题分，不按阶段 | 同 |
 
-**三条原则**：
+三条原则：**路径全用 ASCII**（中文只出现在文档内容里）；**文档按主题分不按阶段分**；**文档与代码就近放置**。
 
-1. **路径全用 ASCII**——中文只出现在文档内容里。中文路径在构建工具、CI、跨平台协作中是隐患。
-2. **文档按主题分，不按阶段分**——生命周期体现在文档**内容**与 `docs/README.md` 的对照表里，不体现在目录结构上。
-3. **文档与代码就近放置**——项目级文档进 `docs/`；只管某个子系统的文档放 `src/<子系统>/README.md`，跟代码一起改。
+## 课件要求的知识点覆盖
 
-**文档求少不求多**：一份文档能覆盖的绝不拆成两份；不为空目录建占位 README。
-当前全仓库文档 8 份，随生命周期推进逐份补齐。
+课件第 1 章 1.4 节要求实践项目覆盖九个知识点，逐一落到子系统（子系统名待概要设计确定）：
 
-## 三、参与方式
+| # | 知识点 | 本项目落点 |
+|---|---|---|
+| 1 | GUI 程序设计 | Qt 六边形地图渲染、指令面板、态势显示 |
+| 2 | OOP 程序设计实践 | 单元 / 兵力 / 地形 / 设施 / 推演引擎类层次 |
+| 3 | 人机交互 | 选中、路径预览、交战预测、白板筹算 |
+| 4 | 并发程序设计 | 网络收发线程、推演计算线程 |
+| 5 | 数据结构 | 六边形网格、A\* 优先队列（堆）、图 |
+| 6 | 网络交互 | 确定性同步联机 |
+| 7 | 面向对象建模与分析 | 需求三类模型 + 概要设计类图 |
+| 8 | 资源管理 | 线程、内存、素材与想定文件管理 |
+| 9 | 数据库管理 | SQLite 推演记录与复盘 |
 
-1. 动手前先读 [CONTRIBUTING.md](CONTRIBUTING.md)；
-2. 文档按 [docs/README.md](docs/README.md) 的清单编号与状态推进；
-3. 提交信息格式：`<类型>: <简述>`；
-4. 已冻结为基线的内容不要直接改，走变更流程。
+## 参与方式
 
-## 四、许可与版权
+动手前读 [CONTRIBUTING.md](CONTRIBUTING.md)。提交信息格式 `<类型>: <简述>`；基线冻结后的内容改动走变更流程。
 
-课程课件及其转写件**不入库、不外传**（版权归授课教员）；不使用商业游戏素材；
-参考的开源项目均为传染性许可证（GPL/AGPL），**只借鉴思路、不复制代码**。
-详见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 6 节。
+## 许可与版权
+
+课程课件及其转写件不入库、不外传（版权归授课教员）；不使用商业游戏素材；参考的开源项目均为传染性许可证，只借鉴思路、不复制代码。详见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 6 节。

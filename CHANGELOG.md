@@ -1,5 +1,12 @@
 ﻿# 变更记录
 
+## 2026-10-08 · 需求规格说明书补 ER 模型并出 Word 版
+
+- 需求建模补 **ER 图**（实体-属性-关系），与 UML 类图并列作为数据模型的两种表达；图源 7 张。
+- 新增 Word 交付件 `docs/HD-SRS-001-requirements-v0.1.docx`（30 页 / 32 表 / 7 图 / 约 9400 字）：
+  含封面、目录（域，可 F9 更新）、页码、图表编号与题注。
+- 新增 `tools/build_srs_docx.py`：由 `docs/requirements.md` 与 `assets/` 自动生成该 Word 件，可复现。
+- 新增 `assets/images/`（图表导出件，供 Word 引用）。
 ## 2026-10-08 · 软件需求规格说明书初稿
 
 新增 `docs/requirements.md`（HD-SRS-001，v0.1）：三层需求条目化——约束条件 12 条、

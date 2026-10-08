@@ -367,14 +367,14 @@
 
 ## 7 需求建模
 
-四类模型均在 Gitee 上可渲染；源文件存放在 `assets/diagrams/`，与本节同名。
+模型源文件存放在 `assets/diagrams/`，与本节的图同名。
 
 ### 7.1 数据流图
 
 四要素对应关系：外部实体＝矩形，加工＝圆角矩形，数据流＝箭头，数据存储＝圆柱。
 
 ```mermaid
-flowchart LR
+flowchart TD
   R[红方指挥员] -->|命令| P1([1 红方筹划])
   B[蓝方指挥员] -->|命令| P2([2 蓝方筹划])
   P1 -->|红方计划| P3([3 红方部署])
@@ -398,29 +398,10 @@ flowchart LR
 ### 7.2 用例模型
 
 ```mermaid
-flowchart TB
-  subgraph 参与者
-    C1[红方指挥员]
-    C2[蓝方指挥员]
-    D[导调]
-  end
-  subgraph 系统
-    U1((加载想定))
-    U2((部署兵力))
-    U3((下达机动指令))
-    U4((下达攻击指令))
-    U5((工程作业))
-    U6((结束回合))
-    U7((查看态势))
-    U8((查看交战预测))
-    U9((联机对战))
-    U10((回放复盘))
-  end
-  C1 --- U2 & U3 & U4 & U5 & U6 & U7 & U8
-  C2 --- U2 & U3 & U4 & U5 & U6 & U7 & U8
-  C1 --- U9
-  C2 --- U9
-  D --- U1 & U7 & U10
+flowchart LR
+  C1[红方指挥员] --> U2((部署兵力)) & U3((下达机动指令)) & U4((下达攻击指令)) & U5((工程作业)) & U6((结束回合)) & U7((查看态势)) & U8((查看交战预测)) & U9((联机对战))
+  C2[蓝方指挥员] --> U2 & U3 & U4 & U5 & U6 & U7 & U8 & U9
+  D[导调] --> U1((加载想定)) & U7 & U10((回放复盘))
 ```
 
 用例描述（择要，其余同类）：
@@ -432,6 +413,75 @@ flowchart TB
 | 工程作业 | 指挥员 | 选中工兵，作业次数大于 0，处于己方或中立格 | 选择工程类型 → 选择目标格 → 确认 | 设施建成或道路开始铺设，作业次数 −1 |
 
 ### 7.3 数据模型
+
+数据模型用两张图表达：**ER 图**描述实体、属性与关系；**UML 类图**描述对象结构与操作。
+
+**ER 图**：
+
+```mermaid
+erDiagram
+  COMMANDER ||--|{ FORCE : "指挥"
+  FORCE ||--|{ UNIT : "编成"
+  ARM ||--o{ UNIT : "兵种"
+  HEXGRID ||--|{ TILE : "包含"
+  TERRAIN ||--o{ TILE : "地形"
+  TILE ||--o| FACILITY : "设施"
+  MODIFIER }o--o{ UNIT : "交战装载"
+
+  COMMANDER {
+    string code PK "代号"
+    string name "姓名/军衔"
+    string side "阵营"
+    string level "指挥层级"
+  }
+  FORCE {
+    string designation PK "番号"
+    int strength "兵力数量"
+    string position "部署位置"
+    string state "状态"
+  }
+  UNIT {
+    int id PK "单元编号"
+    string arm "兵种"
+    int hp "生命值"
+    int attack "攻击力"
+    int defense "防御力"
+    int range "射程"
+    int moves "机动点"
+    string state "状态"
+  }
+  TILE {
+    string coord PK "坐标"
+    string terrain "地形类型"
+    int moveCost "机动消耗"
+    int defenseBonus "防御加成"
+  }
+  TERRAIN {
+    string name PK "地形名"
+    int moveCost "机动消耗"
+    int defenseBonus "防御加成"
+  }
+  FACILITY {
+    string id PK "设施编号"
+    string type "设施类型"
+    int fortifyHP "工事耐久"
+  }
+  ARM {
+    string name PK "兵种名"
+    int firepower "火力指数"
+  }
+  HEXGRID {
+    string id PK "地图编号"
+    int width "格数宽"
+    int height "格数高"
+  }
+  MODIFIER {
+    string source PK "修正来源"
+    int value "数值"
+    string scope "作用域"
+  }
+```
+**UML 类图**：
 
 ```mermaid
 classDiagram

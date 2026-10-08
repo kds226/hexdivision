@@ -27,8 +27,11 @@ hexdivision/
 │   ├── requirements.md             《软件需求规格说明书》
 │   ├── requirements-baseline.md    需求基线（SRS 附件 A1~A3）
 │   ├── reference.md                调研参考材料
+│   ├── HD-SRS-001-requirements-v0.1.docx   《软件需求规格说明书》Word 交付件
 │   └── process-log.md              分工、待办、会议、评审、变更
-├── assets/diagrams/                图表源文件（mermaid）
+├── assets/diagrams/                图表源文件（mermaid，7 张）
+├── assets/images/                  图表导出件（供 Word 引用）
+├── tools/                          脚本（build_srs_docx.py 生成 Word 件）
 └── src/                            源代码
 ```
 

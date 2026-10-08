@@ -307,7 +307,7 @@ while i < len(lines):
         continue
 
     # 标题
-    m = re.match(r"^(#{1,3})\s+(.*)$", s)
+    m = re.match(r"^(#{1,4})\s+(.*)$", s)
     if m:
         lvl, txt = len(m.group(1)), m.group(2).strip()
         if lvl == 1:
@@ -321,7 +321,8 @@ while i < len(lines):
                     chapter = mc.group(1)
                     tab_seq = 0
             h = doc.add_heading(level=lvl)
-            set_run_font(h.add_run(txt), ea="黑体", size=14 if lvl == 2 else 12, bold=True)
+            size4 = {2: 14, 3: 12, 4: 12}.get(lvl, 12)
+            set_run_font(h.add_run(txt), ea="黑体", size=size4, bold=True)
             if lvl >= 2:
                 current_section = re.sub(r'^\d+(\.\d+)*\s*', '', txt)
         i += 1

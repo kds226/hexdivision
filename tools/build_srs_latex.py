@@ -107,7 +107,7 @@ while i < len(lines):
         continue
 
     # 标题
-    m = re.match(r"^(#{1,3})\s+(.*)$", s)
+    m = re.match(r"^(#{1,4})\s+(.*)$", s)
     if m:
         lvl, txt = len(m.group(1)), m.group(2).strip()
         if lvl == 1:
@@ -116,8 +116,10 @@ while i < len(lines):
         cur_sec = txt
         if lvl == 2:
             body.append(r"\section{" + inline(txt) + "}")
-        else:
+        elif lvl == 3:
             body.append(r"\subsection{" + inline(txt) + "}")
+        else:
+            body.append(r"\subsubsection*{" + inline(txt) + "}")
         i += 1
         continue
 

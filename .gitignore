@@ -5,7 +5,7 @@
 å‚è€ƒèµ„æ–™/
 **/å‚è€ƒ*.pdf
 
-# ---- OCR / è½¬å†™ä¸­é—´äº§ç‰© ----
+# ---- è½¬å†™ä¸­é—´äº§ç‰© ----
 _ocr/
 _check/
 _extract_*.txt
@@ -61,20 +61,6 @@ bin/
 Thumbs.db
 desktop.ini
 .DS_Store
-
-# ---- ¹¹½¨Êä³ö ----
-build/
-
-# ---- Node£¨ÎÄµµ¼ì²é¹¤¾ß£© ----
-node_modules/
-package-lock.json
-
-# ---- LaTeX ÖĞ¼ä²úÎï£¨±£Áô .tex Óëµ¼³öµÄ .pdf£© ----
-*.aux
-*.log
-*.out
-*.toc
-*.synctex.gz
 
 # ---- Python ----
 __pycache__/

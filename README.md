@@ -32,26 +32,11 @@ hexdivision/
 │   ├── HD-SRS-001-requirements-v0.1.pdf    PDF 交付件
 │   └── process-log.md              分工、待办、会议、评审、变更
 ├── assets/diagrams/                图表源文件（mermaid，8 张）
-├── assets/images/                  图表导出件（PNG，供两种交付件引用）
-├── tools/                          生成脚本（图表 / Word / LaTeX PDF）
-├── build/                          构建中间产物（不入库）
+├── assets/images/                  图表导出件（PNG，两种交付件引用）
 └── src/                            源代码（概要设计阶段起建立）
 ```
 
 全仓库六份文档。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
-
-## 生成交付件
-
-Word 与 PDF 两种交付件都由 `docs/requirements.md` 与 `assets/diagrams/` 生成，改动正文后重跑：
-
-```powershell
-pwsh tools/build_figures.ps1        # 图表：assets/diagrams/*.mmd -> assets/images/*.png
-python tools/build_srs_docx.py      # Word 交付件
-python tools/build_srs_latex.py     # PDF 交付件（需 xelatex）
-```
-
-依赖：Python 3（python-docx、Pillow、PyMuPDF）、draw.io Desktop、TeX Live（xelatex + ctex）。
-Word 交付件的目录是域，打开后按 F9 更新即可。
 
 ## 参与方式
 
@@ -60,8 +45,7 @@ Word 交付件的目录是域，打开后按 F9 更新即可。
 3. 新增文档先取编号（规范 §2.2），写完在 `CHANGELOG.md` 登记；
 4. 提交信息写 `<类型>: <简述>`（规范 §6.1）；
 5. 基线冻结后的内容要改动，走变更流程（规范 §6.2）；
-6. 提交前对照规范 §8.2 的自检清单逐条过一遍；
-7. 提交前跑 `npm run lint:docs` 检查文档结构。
+6. 提交前对照规范 §8.2 的自检清单逐条过一遍。
 
 课程知识点要求与本项目的逐条对照见
 `D:\虚拟C盘\大学计算\计算机软件基础\课程要求与知识点对照.md`——属课程侧材料，不在本仓库内。

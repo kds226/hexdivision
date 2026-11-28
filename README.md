@@ -30,7 +30,7 @@ hexdivision/
 │   └── HD-SRS-001-requirements-v0.2.pdf    PDF 交付件
 ├── assets/diagrams/                图表源文件（mermaid，8 张）
 ├── assets/images/                  图表导出件（PNG，供两种交付件引用）
-└── src/                            源代码（概要设计阶段起建立）
+└── src/                            Qt 工程（qmake），构建见 src/README.md
 ```
 
 全仓库 4 份文档。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。

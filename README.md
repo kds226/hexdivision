@@ -25,6 +25,7 @@ hexdivision/
 ├── CONTRIBUTING.md                 工程规范（协作、文档、代码、质量、参考资源）
 ├── docs/
 │   ├── requirements.md             软件需求规格说明书（含附录 A 型号表、附录 B 脚本格式）
+│   ├── assignment.md               大作业要求梳理与知识点对照（组内开发依据）
 │   ├── records.md                  小组分工、待办与变更记录
 │   ├── HD-SRS-001-requirements-v0.2.docx   Word 交付件
 │   └── HD-SRS-001-requirements-v0.2.pdf    PDF 交付件
@@ -33,7 +34,7 @@ hexdivision/
 └── src/                            Qt 工程（qmake），构建见 src/README.md
 ```
 
-全仓库 4 份文档。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
+全仓库 5 份文档。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
 
 ## 参与方式
 

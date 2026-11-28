@@ -85,7 +85,7 @@
 
 | 概念 | 类型 | 单位 | 说明 |
 |---|---|---|---|
-| 位置 | `struct Vec2 { double x, y; }` | 长度单位 | 原点在战场左上角，x 向右、y 向下 |
+| 位置 | `struct Vec2 { double x, y; }`（定义在 `domain/geometry.h`） | 长度单位 | 原点在战场左上角，x 向右、y 向下 |
 | 方向 | `double heading` | 度 | 0 为 +x 方向，顺时针为正 |
 | 速度 | `double speed` | 长度单位/步 | 每步移动的距离 |
 | 射程、视野 | `double` | 长度单位 | 与位置同一量纲 |
@@ -172,6 +172,20 @@
 | `RunState` | `Idle`、`Running`、`Paused`、`Finished` | 推演运行状态 |
 | `Result` | `None`、`RedWin`、`BlueWin`、`Draw` | 结局 |
 
+### 3.6 纯几何接口
+
+几何运算集中为 `domain/geometry`，全部是**无状态纯函数**，只依赖标准库数学函数，不引用任何业务头文件。
+按课程第 2 章第 15 页的示例组织：距离计算与范围判断各自独立，互不依赖。
+
+| 函数 | 语义 | 复杂度 |
+|---|---|---|
+| `double distanceSquared(Vec2 a, Vec2 b)` | 两点距离的平方 | O(1) |
+| `bool withinRange(Vec2 a, Vec2 b, double range)` | 两点距离是否不超过 `range`，内部比较平方值 | O(1) |
+| `bool rectContains(Rect r, Vec2 p)` | 点是否在轴对齐矩形内 | O(1) |
+| `bool segmentHitsRect(Vec2 a, Vec2 b, Rect r)` | 线段是否穿过轴对齐矩形 | O(1) |
+
+**全程不开方**：射程与视野判定一律比较平方值，避免每步对每个候选目标做开方运算。
+
 ## 4 领域层详细设计
 
 ### 4.1 `domain/weapon`
@@ -226,16 +240,13 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 |---|---|
 | `bool isInOwnHalf(Side, Vec2)` | 红方 `x < width/2`，蓝方 `x > width/2` |
 | `bool blocked(Vec2)` | 点落在任一障碍物矩形内即被阻挡 |
-| `bool blockedSegment(Vec2 a, Vec2 b)` | 线段与任一障碍物矩形相交即被阻挡 |
+| `bool blockedSegment(Vec2 a, Vec2 b)` | 对每个障碍物调用 `geometry::segmentHitsRect`，任一命中即阻挡 |
 | `Vec2 toPixel(Vec2)` / `Vec2 fromPixel(Vec2)` | 战场坐标与像素坐标互换 |
 
 **像素换算**：视图维护 `double scale`（像素/长度单位）与 `Vec2 origin`（平移量），
 `toPixel(p) = (p - origin) * scale`。缩放时保持鼠标位置对应的战场点不变。
 
-**线段与矩形求交**采用分离轴法（slab method），对轴对齐矩形只需 4 次除法，复杂度 O(1)：
-
-  判断方法：把线段两端点代入矩形四条边所在的直线方程，若两个端点在某条边两侧异号，
-  说明线段与该边相交；四条边都满足异号则线段穿过矩形。
+本模块只做「战场语义」判定，几何计算一律委托 `domain/geometry`，自身不含求交算法。
 
 ### 4.4 `domain/targeting`
 
@@ -245,9 +256,9 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 |---|---|
 | 1 | 跳过同阵营、非活动态、未到上场步号的单元 |
 | 2 | 目标领域与自身攻击方式兼容：防空只打空中，其余默认打地面 |
-| 3 | 用**平方距离**与射程平方比较，避免开方 |
-| 4 | 直射武器额外要求 `blockedSegment` 为假（视线通畅）；曲射不要求 |
-| 5 | 取平方距离最小者；距离相等时取 ID 字典序较小者，保证结果确定 |
+| 3 | 调用 `geometry::withinRange` 判定是否在射程内（内部比较平方值，不开方） |
+| 4 | 直射武器额外要求 `battlefield::blockedSegment` 为假（视线通畅）；曲射不要求 |
+| 5 | 取 `geometry::distanceSquared` 最小者；相等时取 ID 字典序较小者，保证结果确定 |
 
 **复杂度**：单元数 n 时单次索敌 O(n)，一步内全部单元索敌 O(n²)。默认 n=20，即每步 400 次比较，
 可忽略。若规模上升，可引入网格桶分区，把候选集限定在目标所在格及相邻格。
@@ -275,8 +286,9 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 **可解释性**：`resolve()` 除返回伤害值外，同时返回每条修正项的名称与数值，界面据此展示
 「为什么打出这个数」。这是需求中「事后可解释」的落点（FR-COMBAT-06）。
 
-**随机数的确定性**：随机数由全局种子驱动的 `QRandomGenerator` 产生。同一脚本、同一指令序列、
-同一种子必须得到同一结果（NFR-REL-01）。
+**随机数的归属与确定性**：随机数发生器由 `StepRunner` **持有实例**并逐局播种，**不使用全局实例**
+——全局随机会构成公共耦合，多个模块共用同一状态，既破坏可测性也破坏可复现性。
+同一脚本、同一指令序列、同一种子必须得到同一结果（NFR-REL-01）。
 
 ## 5 推演层详细设计
 
@@ -464,7 +476,10 @@ CREATE TABLE unit_state (
 | `weapon` | 30 个型号全部可查；未知型号返回空 | 全部命中，未知返回 `nullptr` |
 | `unit` | 生命值满、半、零三点的当前速度 | 分别为初始速度、0.75 倍、0.5 倍 |
 | `battlefield` | 点在自身半场、对方半场、边界线上 | 前两者真，边界按红方归属 |
-| `battlefield` | 线段穿过矩形、擦过顶点、完全在外 | 前两者判为阻挡 |
+| `geometry` | 两点距离平方：同点、水平、对角 | 依次为 0、边长平方、2 倍边长平方 |
+| `geometry` | 射程判定：边界值、略小、略大 | 边界判在射程内 |
+| `geometry` | 线段穿过矩形、擦过顶点、完全在外 | 前两者为真，后者为假 |
+| `battlefield` | 线段穿过障碍物、擦过顶点、完全在外 | 前两者判为阻挡 |
 | `targeting` | 无目标、单目标、多目标取最近、距离相等取小 ID | 依次为无、该目标、最近者、小 ID 者 |
 | `targeting` | 目标在射程外、弹药为零、目标已阵亡 | 均不选中 |
 | `combat` | 攻守同值（强度差 0）、攻方强 10、守方强 10 | 系数分别约为 1、1.49、0.67 |

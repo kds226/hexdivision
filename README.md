@@ -25,9 +25,11 @@ hexdivision/
 ├── CONTRIBUTING.md                 工程规范（协作、文档、代码、质量、参考资源）
 ├── docs/
 │   ├── requirements.md             软件需求规格说明书（含附录 A 型号表、附录 B 脚本格式）
+│   ├── design.md                   概要设计说明书
 │   ├── records.md                  小组分工、待办与变更记录
 │   ├── HD-SRS-001-requirements-v0.2.docx   Word 交付件
-│   └── HD-SRS-001-requirements-v0.2.pdf    PDF 交付件
+│   ├── HD-SRS-001-requirements-v0.2.pdf    需求规格说明书 PDF
+│   └── HD-HLD-001-design-v0.1.pdf          概要设计说明书 PDF
 ├── course/                         课程材料：大作业要求梳理、原页截图、知识库
 ├── assets/diagrams/                图表源文件（mermaid，8 张）
 ├── assets/images/                  图表导出件（PNG，供两种交付件引用）

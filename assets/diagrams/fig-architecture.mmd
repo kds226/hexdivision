@@ -1,0 +1,12 @@
+flowchart TD
+  UI["表现层 ui/<br/>mainwindow · battleview · panels"]
+  SIM["推演层 sim/<br/>steprunner · scriptloader"]
+  DOM["领域层 domain/<br/>unit · weapon · battlefield · targeting · combat"]
+  INF["基础层 infra/<br/>recordstore · nettransfer"]
+  QTCORE["Qt Core / Qt Widgets"]
+
+  UI -->|"信号槽传递快照"| SIM
+  SIM -->|"读写单元与战场"| DOM
+  SIM -->|"记录与传输"| INF
+  DOM --> QTCORE
+  INF --> QTCORE

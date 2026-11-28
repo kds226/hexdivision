@@ -65,3 +65,6 @@ desktop.ini
 # ---- Python ----
 __pycache__/
 *.pyc
+
+# ---- 调研参考仓库（本地查阅用，不入库、不推送） ----
+_ref/

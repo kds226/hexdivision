@@ -1,46 +1,55 @@
 erDiagram
-  COMMANDER ||--|{ FORCE : "指挥"
-  FORCE ||--|{ UNIT : "编成"
-  ARM ||--o{ UNIT : "兵种"
-  HEXGRID ||--|{ TILE : "包含"
-  TERRAIN ||--o{ TILE : "地形"
-  TILE ||--o| FACILITY : "设施"
-  MODIFIER }o--o{ UNIT : "交战装载"
-  COMMANDER {
-    string code PK "代号"
-    string name "姓名/军衔"
-    string side "阵营"
-    string level "指挥层级"
-  }
-  FORCE {
-    string designation PK "番号"
-    int strength "兵力数量"
-    string position "部署位置"
-    string state "状态"
+  BATTLEFIELD ||--o{ UNIT : "承载"
+  BATTLEFIELD ||--o{ OBSTACLE : "含"
+  WEAPONTYPE ||--|{ MODEL : "含型号"
+  MODEL ||--o{ UNIT : "实例化"
+  SCRIPT ||--|{ UNIT : "生成"
+  UNIT ||--o| UNIT : "锁定目标"
+  STEP ||--|{ SNAPSHOT : "产生"
+  BATTLEFIELD {
+    string id PK "战场编号"
+    double width "宽"
+    double height "高"
   }
   UNIT {
-    int id PK "单元编号"
-    string arm "兵种"
+    string id PK "单元编号"
+    double x "横坐标"
+    double y "纵坐标"
+    double speed "当前速度"
+    double heading "行进方向"
     int hp "生命值"
-    int attack "攻击力"
-    int defense "防御力"
-    int range "射程"
-    int moves "机动点"
+    int ammo "剩余弹药"
     string state "状态"
   }
-  TILE {
-    string coord PK "坐标"
-    string terrain "地形类型"
-    int moveCost "机动消耗"
-    int defenseBonus "防御加成"
+  WEAPONTYPE {
+    string name PK "类型名"
+    string kind "直射或曲射"
   }
-  TERRAIN {
-    string name PK "地形名"
-    int moveCost "机动消耗"
-    int defenseBonus "防御加成"
+  MODEL {
+    string name PK "型号名"
+    int cost "造价"
+    double range "射程"
+    int attack "攻击力"
+    int defense "防御力"
+    double maxSpeed "初始速度"
+    int maxHp "初始生命值"
+    int maxAmmo "弹药上限"
   }
-  FACILITY {
-    string id PK "设施编号"
-    string type "设施类型"
-    int fortifyHP "工事耐久"
+  SCRIPT {
+    string path PK "脚本路径"
+    double costLimit "造价上限"
+  }
+  OBSTACLE {
+    string id PK "障碍编号"
+    double x "中心横坐标"
+    double y "中心纵坐标"
+    double w "宽"
+    double h "高"
+  }
+  STEP {
+    int no PK "步序号"
+  }
+  SNAPSHOT {
+    int stepNo FK "步序号"
+    string summary "状态摘要"
   }

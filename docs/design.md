@@ -48,6 +48,9 @@
 四层单向依赖：表现层只依赖推演层，推演层依赖领域层与基础层，领域层不反向依赖任何上层。
 **领域层不包含任何 Qt Widgets 代码**，可脱离界面单独测试。
 
+基础层内部再分两组：`core/` 放不依赖外部系统的横切能力（日志等），
+`infra/` 放对外部系统的隔离（数据库、网络）。日志被各层调用，因此不反向依赖任何业务模块。
+
 ### 3.2 模块清单
 
 | # | 模块 | 层 | 职责一句话 | 对应需求域 |
@@ -59,11 +62,12 @@
 | 5 | `domain/combat` | 领域 | 伤害裁决与修正项链 | COMBAT |
 | 6 | `sim/steprunner` | 推演 | 按固定步长推进、暂停/单步/重置、产出行状态报告 | STEP、CONC |
 | 7 | `sim/scriptloader` | 推演 | 解析脚本、校验半场与造价 | SCRIPT |
-| 8 | `infra/recordstore` | 基础 | 推演记录写入 SQLite 与按局查询 | DATA |
-| 9 | `infra/nettransfer` | 基础 | 脚本与想定的 TCP 单向下发 | NET |
-| 10 | `ui/mainwindow` | 表现 | 四块布局的装配与菜单 | UI |
-| 11 | `ui/battleview` | 表现 | 战场渲染、缩放平移与点选 | UI、MAP |
-| 12 | `ui/panels` | 表现 | 单元信息、推演控制、状态报告三块面板 | UI |
+| 8 | `core/log` | 基础 | 分级日志输出，供裁决与推进留可追溯记录 | MAINT |
+| 9 | `infra/recordstore` | 基础 | 推演记录写入 SQLite 与按局查询 | DATA |
+| 10 | `infra/nettransfer` | 基础 | 脚本与想定的 TCP 单向下发 | NET |
+| 11 | `ui/mainwindow` | 表现 | 四块布局的装配与菜单 | UI |
+| 12 | `ui/battleview` | 表现 | 战场渲染、缩放平移与点选 | UI、MAP |
+| 13 | `ui/panels` | 表现 | 单元信息、推演控制、状态报告三块面板 | UI |
 
 ### 3.3 模块依赖
 
@@ -77,9 +81,22 @@
 | `domain/combat` | `domain/unit`、`domain/weapon` | 只读 |
 | `domain/unit` | `domain/weapon` | 只读型号数据 |
 | `domain/targeting` | `domain/unit`、`domain/battlefield` | 只读 |
+| 各层 | `core/log` | 单向调用 |
 | `domain/weapon`、`domain/battlefield` | 无（仅 Qt Core） | — |
 
 无循环依赖。领域层四模块之间只有单向只读依赖。
+
+### 3.4 测试组织
+
+单元测试与被测代码分目录存放，与源码同仓库：
+
+| 目录 | 内容 |
+|---|---|
+| `tests/` | 单元测试工程，用 Qt Test（`QT += testlib`），按被测模块命名 `test_<模块>.cpp` |
+| `tests/main.cpp` | 测试入口，聚合各测试类 |
+
+可测性由分层保证：领域层不依赖 Qt Widgets，五个领域模块都能脱离界面直接构造与断言。
+基础层中 `core/log` 与 `infra/*` 允许在测试中被替换或跳过（数据库用临时文件、网络用回环）。
 
 ## 4 模块设计
 
@@ -149,7 +166,17 @@
 - **内聚**：功能内聚。
 - **耦合**：外部耦合（依赖脚本格式），按工程规范 §4.3 已抽成独立的 IO 模块。
 
-### 4.8 `infra/recordstore`
+### 4.8 `core/log`
+
+- **职责**：提供分级日志（ERROR / WARN / INFO / DEBUG），供各层输出可追溯的运行记录。
+- **输入**：级别、模块名、消息。
+- **输出**：格式化后的日志行，默认写标准错误，可配置写文件。
+- **对外接口**：`Log::error(module, msg)`、`warn`、`info`、`debug`；`Log::setLevel(level)`。
+- **内聚**：功能内聚。
+- **耦合**：无外部耦合；各层通过它输出日志，形成单向依赖（各层 → core/log）。
+- **约定**：默认级别 INFO；交战裁决、机动消耗、视野判定必须输出可追溯日志（工程规范 §4.7）。
+
+### 4.9 `infra/recordstore`
 
 - **职责**：把每步快照写入 SQLite；按局查询历史；读出某局全部快照用于回放。
 - **输入**：局标识、快照。
@@ -158,7 +185,7 @@
 - **内聚**：功能内聚。
 - **耦合**：外部耦合（依赖 SQLite 表结构）；表结构变更只影响本模块。
 
-### 4.9 `infra/nettransfer`
+### 4.10 `infra/nettransfer`
 
 - **职责**：把脚本与想定通过 TCP 单向下发给另一台主机；接收端校验完整性。
 - **输入**：发送端——文件路径与目标地址；接收端——监听端口。
@@ -167,7 +194,7 @@
 - **内聚**：功能内聚。
 - **耦合**：外部耦合（依赖传输协议）；协议变更只影响本模块。
 
-### 4.10 `ui/mainwindow`
+### 4.11 `ui/mainwindow`
 
 - **职责**：装配四块布局、菜单与状态栏；连接推演层信号。
 - **输入**：用户操作、推演快照。
@@ -176,7 +203,7 @@
 - **内聚**：功能内聚。
 - **耦合**：数据耦合；只通过信号槽与推演层交互，不直接调用其内部方法。
 
-### 4.11 `ui/battleview`
+### 4.12 `ui/battleview`
 
 - **职责**：绘制战场、障碍物、单元与射程圈；处理点选与视图缩放平移。
 - **输入**：快照、选中状态、视图参数。
@@ -184,7 +211,7 @@
 - **内聚**：功能内聚。
 - **耦合**：数据耦合；只读 `battlefield` 与快照。
 
-### 4.12 `ui/panels`
+### 4.13 `ui/panels`
 
 - **职责**：单元信息面板、推演控制区、状态报告区三块。
 - **输入**：快照、选中单元、控制命令。
@@ -192,7 +219,7 @@
 - **内聚**：功能内聚（三块各自单一职责，合为一个目录便于复用快照）。
 - **耦合**：数据耦合。
 
-### 4.13 耦合与内聚汇总
+### 4.14 耦合与内聚汇总
 
 | 模块 | 内聚等级 | 耦合等级 | 说明 |
 |---|---|---|---|
@@ -203,6 +230,7 @@
 | `domain/combat` | 功能 | 数据 | 修正项接口注入 |
 | `sim/steprunner` | 过程 | 数据 | 每步固定顺序 |
 | `sim/scriptloader` | 功能 | 外部 | 依赖脚本格式，已隔离 |
+| `core/log` | 功能 | 无 | 只被调用，不反向依赖业务模块 |
 | `infra/recordstore` | 功能 | 外部 | 依赖表结构，已隔离 |
 | `infra/nettransfer` | 功能 | 外部 | 依赖协议，已隔离 |
 | `ui/mainwindow` | 功能 | 数据 | 信号槽交互 |
@@ -258,6 +286,7 @@
 | combat | `domain/combat.h` | `Damage`、`DamageModifier`、`ModifierChain`、`CombatResolver` |
 | steprunner | `sim/steprunner.h` | `StepRunner`、`Snapshot` |
 | scriptloader | `sim/scriptloader.h` | `ScriptLoader`、`LoadResult` |
+| log | `core/log.h` | `Log`、`LogLevel` |
 | recordstore | `infra/recordstore.h` | `RecordStore` |
 | nettransfer | `infra/nettransfer.h` | `NetTransfer` |
 | battleview | `ui/battleview.h` | `BattleView` |
@@ -346,4 +375,5 @@ public:
 | CONC 并发 | `sim/steprunner` 与界面线程的分工 |
 | NET 网络交互 | `infra/nettransfer` |
 | DATA 推演记录与回放 | `infra/recordstore` |
+| 日志与可追溯 | `core/log`（对应 NFR-MAINT-03） |
 | VIS / EW / FAC / AIR | 二期，接口预留：视野以回调注入 `TargetSelector`，设施以 `Battlefield` 扩展 |

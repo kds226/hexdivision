@@ -48,8 +48,10 @@
 四层单向依赖：表现层只依赖推演层，推演层依赖领域层与基础层，领域层不反向依赖任何上层。
 **领域层不包含任何 Qt Widgets 代码**，可脱离界面单独测试。
 
-基础层内部再分两组：`core/` 放不依赖外部系统的横切能力（日志等），
-`infra/` 放对外部系统的隔离（数据库、网络）。日志被各层调用，因此不反向依赖任何业务模块。
+基础层内部再分三组：`core/` 放不依赖外部系统的横切能力（日志等），
+`infra/` 放对外部系统（数据库）的隔离，`net/` 放联机通信。
+`net/` 拆成协议、服务端、客户端三个模块，因为联机是必须实现项：
+主机托管推演并广播快照，客户端只渲染与上传指令（FR-NET-01 ~ 05）。
 
 ### 3.2 模块清单
 
@@ -64,19 +66,21 @@
 | 7 | `sim/scriptloader` | 推演 | 解析脚本、校验半场与造价 | SCRIPT |
 | 8 | `core/log` | 基础 | 分级日志输出，供裁决与推进留可追溯记录 | MAINT |
 | 9 | `infra/recordstore` | 基础 | 推演记录写入 SQLite 与按局查询 | DATA |
-| 10 | `infra/nettransfer` | 基础 | 脚本与想定的 TCP 单向下发 | NET |
-| 11 | `ui/mainwindow` | 表现 | 四块布局的装配与菜单 | UI |
-| 12 | `ui/battleview` | 表现 | 战场渲染、缩放平移与点选 | UI、MAP |
-| 13 | `ui/panels` | 表现 | 单元信息、推演控制、状态报告三块面板 | UI |
+| 10 | `net/protocol` | 基础 | 消息类型定义与快照/指令的序列化 | NET |
+| 11 | `net/server` | 基础 | 主机侧：监听、客户端管理、快照广播 | NET |
+| 12 | `net/client` | 基础 | 客户端：连接、指令上传、快照接收 | NET |
+| 13 | `ui/mainwindow` | 表现 | 四块布局的装配与菜单 | UI |
+| 14 | `ui/battleview` | 表现 | 战场渲染、缩放平移与点选 | UI、MAP |
+| 15 | `ui/panels` | 表现 | 单元信息、推演控制、状态报告三块面板 | UI |
 
 ### 3.3 模块依赖
 
 | 模块 | 依赖 | 依赖方式 |
 |---|---|---|
-| `ui/mainwindow` | `ui/battleview`、`ui/panels`、`sim/steprunner` | 组装与信号槽 |
+| `ui/mainwindow` | `ui/battleview`、`ui/panels`、`sim/steprunner`、`net/server`、`net/client` | 组装与信号槽 |
 | `ui/battleview` | `domain/battlefield`、`domain/unit` | 只读 |
 | `ui/panels` | `sim/steprunner`、`domain/unit` | 只读快照 |
-| `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting` | 调用 |
+| `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting`、`net/protocol` | 调用；快照交协议层序列化 |
 | `sim/scriptloader` | `domain/weapon`、`domain/battlefield` | 构造对象 |
 | `domain/combat` | `domain/unit`、`domain/weapon` | 只读 |
 | `domain/unit` | `domain/weapon` | 只读型号数据 |
@@ -185,16 +189,40 @@
 - **内聚**：功能内聚。
 - **耦合**：外部耦合（依赖 SQLite 表结构）；表结构变更只影响本模块。
 
-### 4.10 `infra/nettransfer`
+### 4.10 `net/protocol`
 
-- **职责**：把脚本与想定通过 TCP 单向下发给另一台主机；接收端校验完整性。
-- **输入**：发送端——文件路径与目标地址；接收端——监听端口。
-- **输出**：接收端落盘的文件；或错误。
-- **对外接口**：`send(host, port, files)`、`listen(port)`、`receive()`。
+- **职责**：定义联机消息类型与序列化格式，服务端与客户端共用。
+- **输入**：快照、指令、脚本等业务对象。
+- **输出**：可传输的字节流；或反向解析出的业务对象。
+- **对外接口**：`encodeSnapshot(Snapshot)`、`decodeSnapshot(bytes)`、`encodeCommand(Command)`、
+  `decodeCommand(bytes)`、`MessageType`。
 - **内聚**：功能内聚。
-- **耦合**：外部耦合（依赖传输协议）；协议变更只影响本模块。
+- **耦合**：数据耦合；服务端与客户端都只依赖本模块的类型，彼此不直接依赖。
+- **说明**：协议的版本字段随消息发送，服务端与客户端版本不一致时拒绝连接，避免静默错配。
 
-### 4.11 `ui/mainwindow`
+### 4.11 `net/server`
+
+- **职责**：主机侧联机——监听端口、管理客户端、每步广播快照、接收并校验客户端指令。
+- **输入**：本步快照、客户端连接与上传的指令。
+- **输出**：广播字节流；交给 `StepRunner` 的指令队列。
+- **对外接口**：`listen(port)`、`broadcastSnapshot(snapshot)`、信号 `commandReceived(Command)`、
+  `clientJoined/Left(side)`。
+- **内聚**：功能内聚。
+- **耦合**：数据耦合；只经 `net/protocol` 与外界交换数据，不感知领域模型细节。
+- **约定**：客户端只能指挥本方；越权指令丢弃并记 WARN 日志。断线不影响主机继续推演。
+
+### 4.12 `net/client`
+
+- **职责**：客户端联机——连接主机、上传本方指令、接收并渲染快照。
+- **输入**：主机地址与端口、本地操作。
+- **输出**：上传的指令；交给界面的快照。
+- **对外接口**：`connectTo(host, port)`、`sendCommand(Command)`、信号 `snapshotReceived(Snapshot)`、
+  `disconnected()`。
+- **内聚**：功能内聚。
+- **耦合**：数据耦合；只依赖 `net/protocol`。
+- **约定**：客户端**不本地计算推演**，只渲染主机下发的快照；步号跳号时提示并中止同步（FR-NET-06）。
+
+### 4.13 `ui/mainwindow`
 
 - **职责**：装配四块布局、菜单与状态栏；连接推演层信号。
 - **输入**：用户操作、推演快照。
@@ -203,7 +231,7 @@
 - **内聚**：功能内聚。
 - **耦合**：数据耦合；只通过信号槽与推演层交互，不直接调用其内部方法。
 
-### 4.12 `ui/battleview`
+### 4.14 `ui/battleview`
 
 - **职责**：绘制战场、障碍物、单元与射程圈；处理点选与视图缩放平移。
 - **输入**：快照、选中状态、视图参数。
@@ -211,7 +239,7 @@
 - **内聚**：功能内聚。
 - **耦合**：数据耦合；只读 `battlefield` 与快照。
 
-### 4.13 `ui/panels`
+### 4.15 `ui/panels`
 
 - **职责**：单元信息面板、推演控制区、状态报告区三块。
 - **输入**：快照、选中单元、控制命令。
@@ -219,7 +247,7 @@
 - **内聚**：功能内聚（三块各自单一职责，合为一个目录便于复用快照）。
 - **耦合**：数据耦合。
 
-### 4.14 耦合与内聚汇总
+### 4.16 耦合与内聚汇总
 
 | 模块 | 内聚等级 | 耦合等级 | 说明 |
 |---|---|---|---|
@@ -232,7 +260,9 @@
 | `sim/scriptloader` | 功能 | 外部 | 依赖脚本格式，已隔离 |
 | `core/log` | 功能 | 无 | 只被调用，不反向依赖业务模块 |
 | `infra/recordstore` | 功能 | 外部 | 依赖表结构，已隔离 |
-| `infra/nettransfer` | 功能 | 外部 | 依赖协议，已隔离 |
+| `net/protocol` | 功能 | 数据 | 只定义消息格式 |
+| `net/server` | 功能 | 外部 | 依赖传输，已隔离 |
+| `net/client` | 功能 | 外部 | 依赖传输，已隔离 |
 | `ui/mainwindow` | 功能 | 数据 | 信号槽交互 |
 | `ui/battleview` | 功能 | 数据 | 只读快照 |
 | `ui/panels` | 功能 | 数据 | 只读快照 |
@@ -288,7 +318,9 @@
 | scriptloader | `sim/scriptloader.h` | `ScriptLoader`、`LoadResult` |
 | log | `core/log.h` | `Log`、`LogLevel` |
 | recordstore | `infra/recordstore.h` | `RecordStore` |
-| nettransfer | `infra/nettransfer.h` | `NetTransfer` |
+| protocol | `net/protocol.h` | `MessageType`、`encodeSnapshot`、`encodeCommand` |
+| server | `net/server.h` | `GameServer` |
+| client | `net/client.h` | `GameClient` |
 | battleview | `ui/battleview.h` | `BattleView` |
 | panels | `ui/panels.h` | `InfoPanel`、`ControlPanel`、`ReportPanel` |
 
@@ -348,6 +380,9 @@ public:
 - 主线程只读快照，**不持有任何推演对象的指针**。
 - 停止推演：主线程置停止标志，推演线程在步边界检查后退出，保证不会停在半路。
 - 步进严格串行：`StepRunner` 内部不并发，单步与连续推进走同一条代码路径（FR-CONC-03）。
+- 联机不额外开线程：Qt 的 `QTcpServer` / `QTcpSocket` 是异步非阻塞的，跑在主线程事件循环里。
+  主机侧每步的快照直接交给 `net/server` 编码广播，不跨线程。
+- 客户端收到的快照与本地推演产出的快照是同一种类型，因此界面渲染代码只需一套。
 
 ## 9 出错处理
 
@@ -373,7 +408,7 @@ public:
 | WIN 胜负 | `sim/steprunner` |
 | UI 界面与人机交互 | `ui/mainwindow`、`ui/battleview`、`ui/panels` |
 | CONC 并发 | `sim/steprunner` 与界面线程的分工 |
-| NET 网络交互 | `infra/nettransfer` |
+| NET 网络与联机 | `net/protocol`、`net/server`、`net/client` |
 | DATA 推演记录与回放 | `infra/recordstore` |
 | 日志与可追溯 | `core/log`（对应 NFR-MAINT-03） |
 | VIS / EW / FAC / AIR | 二期，接口预留：视野以回调注入 `TargetSelector`，设施以 `Battlefield` 扩展 |

@@ -3,14 +3,18 @@ flowchart TD
   SIM["推演层 sim/<br/>steprunner · scriptloader"]
   DOM["领域层 domain/<br/>unit · weapon · battlefield · targeting · combat"]
   CORE["基础层 core/<br/>log"]
-  INF["基础层 infra/<br/>recordstore · nettransfer"]
+  INF["基础层 infra/<br/>recordstore"]
+  NET["基础层 net/<br/>protocol · server · client"]
   QTCORE["Qt Core / Qt Widgets"]
 
   UI -->|"信号槽传递快照"| SIM
   SIM -->|"读写单元与战场"| DOM
-  SIM -->|"记录与传输"| INF
+  SIM -->|"推演记录"| INF
+  SIM -->|"快照交协议层"| NET
+  UI -->|"接管与接入"| NET
   UI -.->|"日志"| CORE
   SIM -.->|"日志"| CORE
   DOM -.->|"日志"| CORE
   DOM --> QTCORE
   INF --> QTCORE
+  NET --> QTCORE

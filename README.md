@@ -38,7 +38,7 @@ hexdivision/
 │   ├── HD-HLD-001-design-v0.1.pdf          概要设计说明书 PDF
 │   └── HD-DLD-001-detailed-design-v0.1.pdf 详细设计说明书 PDF
 ├── course/                         课程材料：大作业要求梳理、原页截图、知识库
-├── assets/diagrams/                图表源文件（mermaid，9 张）
+├── assets/diagrams/                图表源文件（mermaid，8 张）
 ├── assets/images/                  图表导出件（PNG，供两种交付件引用）
 └── src/                            Qt 工程（qmake），构建见 src/README.md
 ```

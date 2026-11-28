@@ -150,6 +150,7 @@
 | `ammo` / `maxAmmo` | `int` | 弹药 |
 | `targetId` | `QString` | 当前索敌目标；空串表示无目标 |
 | `state` | `UnitState` | `Waiting` / `Moving` / `Engaging` / `Stopped` / `Dead` |
+| `deathCause` | `DeathCause` | 失效原因，仅 `Dead` 时有值；状态报告据此说明「为什么没了」 |
 | `spawnStep` | `int` | 上场步号 |
 
 **快照必须是不可变值语义**：跨线程传递时不加锁，界面与网络层各自持有一份副本。
@@ -164,9 +165,22 @@
 | `type` | `CmdType` | `SetHeading` / `SetTarget` / `Hold` / `ClearOverride` |
 | `heading` | `double` | 仅 `SetHeading` 使用 |
 | `targetId` | `QString` | 仅 `SetTarget` 使用 |
+| `id` | `QString` | 指令标识，由下达方生成，用于匹配回执 |
 
 指令是**人对自动索敌的覆盖**：不指令则按自动索敌交战，一旦 `SetTarget` 则优先该目标，
 目标失效后自动退回自动索敌；`ClearOverride` 清除覆盖。
+
+**指令执行有回执**。每条指令携带 `id`，执行方回一条结果：
+
+| 回执字段 | 含义 |
+|---|---|
+| `id` | 与指令的 `id` 对应 |
+| `appliedStep` | 实际生效的步号；未生效时为空 |
+| `accepted` | 是否执行 |
+| `reason` | 未执行的原因：单元已失效 / 越权 / 目标不可见 / 目标已在射程外 |
+
+回执让界面能告诉用户「这条指令到底生效没有」，而不是发出去就没了；联机时客户端也据此确认。
+来源：参考项目 `Command-Control-Simulation` 的 `on_command_completed(command_id, success)`。
 
 ### 3.5 枚举约定
 
@@ -177,6 +191,7 @@
 | `AttackKind` | `Direct`、`Indirect`、`None` | 直射需视线通畅，曲射不要求 |
 | `UnitDomain` | `Ground`、`Air` | 空中单元越障；防空武器只打空中目标 |
 | `RunState` | `Idle`、`Running`、`Paused`、`Finished` | 推演运行状态 |
+| `DeathCause` | `None`、`Destroyed`、`OutOfBounds`、`Retired` | 失效原因：被击毁 / 越界后滞留 / 按想定撤出 |
 | `Result` | `None`、`RedWin`、`BlueWin`、`Draw` | 结局 |
 
 ### 3.6 纯几何接口
@@ -328,6 +343,10 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 **执行顺序对结果的影响**：第 2 段全部推进完成后再进入第 3 段索敌，避免「先动的单位先看到目标」
 造成的顺序偏差。这条是确定性的前提。
 
+**单一节拍驱动**：全局只有一个定时器触发 `step()`，不在模块内另设定时器。
+参考项目 `Tanks` 用两个定时器分别驱动移动（450 毫秒）与射击（550 毫秒），两者不同步，
+会出现「移动了但本步没射击」的中间态。本系统每步必须整体推进、产出统一快照，因此只用一个节拍。
+
 **运行状态机**：`Idle` → `Running` ⇄ `Paused` → `Finished`；任意态可 `reset()` 回 `Idle`。
 
 **停止的时机**：主线程置停止标志后，推演线程在**步边界**检查并退出，保证不会停在半步中间（FR-CONC-04）。
@@ -471,8 +490,25 @@ CREATE TABLE unit_state (
 | `InfoPanel` | `commandIssued(Command)` | 本地 `StepRunner` 或 `net/client` | `applyCommand` |
 | `net/server` | `remoteCommand(Command)` | `StepRunner` | `enqueueCommand` |
 
+**信号槽一律用函数指针语法**：`connect(timer, &QTimer::timeout, this, &StepRunner::step)`，
+不用 `SIGNAL()` / `SLOT()` 字符串宏。后者在运行时才检查拼写，写错不报编译错，只在控制台打一行警告。
+参考项目 `Tanks` 与 `TankBattle` 仍在用字符串宏。
+
 **同一份界面代码服务单机与联机**：`MainWindow` 在启动时决定指令发往本地 `StepRunner` 还是
 `net/client`，其余逻辑不分叉。
+
+## 7.4 从参考项目看到但未采纳的做法
+
+| 做法 | 出处 | 不采纳的理由 |
+|---|---|---|
+| 多目标锁定列表（`locked_id_list[]`） | `Fast-Combat-Simulation` 的 `Aircraft_Object_C` | 一期每单元只锁定一个目标已满足要求；多目标锁定要配套的威胁排序与切换策略，属二期能力 |
+| 把弹药建成独立飞行单元 | 同上，`Missile_Object_C` 有 `father_id`、`destroy_range`、`max_journey` | 弹药在本项目中按发数计、攻击即时结算；要建模飞行物还需弹道、拦截、飞行时间三项，成本远高于收益 |
+| 位置与速度用分量存储（`velocity_north/east`） | 同上，`Unit_Object_C` | 本系统只有二维平面、单元数为 20，每步两次三角函数可忽略；且脚本按「速度 + 方向」输入，存分量为省这点开销要多一层换算。若将来单元数上千再改 |
+| 六自由度姿态（滚转 / 俯仰 / 偏航） | 同上 | 二维平面战场只需朝向角 |
+| 自行实现观察者接口 | `Command-Control-Simulation` 的 `observer.h` | Qt 信号槽即为观察者，且是课程「Qt 功能」评分项的落点 |
+| 用字符串宏连接信号槽 | `Tanks`、`TankBattle` | 失去编译期检查，写错只在运行时报一行警告 |
+
+**采纳的是两条思路**：状态码区分失效原因，以及指令执行要有回执。
 
 ## 8 出错处理
 

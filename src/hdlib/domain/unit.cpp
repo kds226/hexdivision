@@ -113,6 +113,22 @@ void Unit::update(double dt, const TerrainProbe &probe) {
         return;
     }
 
+    if (m_hasMoveTo) {
+        const double dx = m_moveTo.x - m_pos.x;
+        const double dy = m_moveTo.y - m_pos.y;
+        const double dist = std::sqrt(dx * dx + dy * dy);
+        if (dist <= step + 0.01 || dist < 0.5) {
+            if (!probe.blocked(m_moveTo)) {
+                m_pos = m_moveTo;
+            }
+            m_hasMoveTo = false;
+            m_holding = true;
+            m_state = UnitState::Stopped;
+            return;
+        }
+        setHeading(std::atan2(dy, dx) * 180.0 / kPi);
+    }
+
     const double radians = m_heading * kPi / 180.0;
     const Vec2 next{m_pos.x + std::cos(radians) * step, m_pos.y + std::sin(radians) * step};
 

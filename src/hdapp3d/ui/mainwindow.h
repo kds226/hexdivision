@@ -45,6 +45,7 @@ public:
     void replayLast();
     void autoDeploy();
     void selectFirstUnit();
+    void moveTest();
     void startDeployRun();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);

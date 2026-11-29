@@ -11,6 +11,7 @@ enum class CmdType {
     SetTarget,      // 指定攻击目标，覆盖自动索敌
     Hold,           // 原地待命
     ClearOverride,  // 清除目标覆盖与待命状态
+    MoveTo,         // 向指定点行进
 };
 
 struct Command {
@@ -20,6 +21,8 @@ struct Command {
     CmdType type = CmdType::SetHeading;
     double heading = 0.0;  // 度，0 为 +x 方向
     QString targetId;      // 仅 SetTarget 使用
+    double pointX = 0.0;   // 仅 MoveTo 使用，战场坐标
+    double pointY = 0.0;
 };
 
 // 指令回执。accepted 为假时 reason 说明原因；为真时 appliedStep 给出生效步号。

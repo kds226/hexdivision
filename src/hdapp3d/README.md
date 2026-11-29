@@ -1,6 +1,6 @@
 # hdapp3d
 
-3D 战场视图。独立可执行，链接 hdlib，与 2D 版 hdapp 共用推演与脚本。
+2.5D 等距战场视图。独立可执行，链接 hdlib；2D 版存档在 `legacy-2d` 分支。
 
 ## 构建
 
@@ -27,6 +27,9 @@ mingw32-make -j4
 | `--steps <n>` | 启动后先推演 n 步 |
 | `--god` | 关闭战争迷雾 |
 | `--deploydemo` | 进入部署模式并放 3 个演示单位 |
+| `--deployauto` | 按剩余预算自动部署 |
+| `--deploystart` | 自动部署后直接开战 |
+| `--selectfirst` | 选中首个在场单位 |
 | `--combatdemo` | 循环播放曳光弹与爆炸特效（截图/演示用） |
 | `--host <端口>` | 以主机身份开房监听 |
 | `--join <主机:端口>` | 以客户端身份加入 |
@@ -57,17 +60,18 @@ assets/
 1. 可执行文件同级 `assets/`
 2. 仓库内 `src/hdapp3d/assets/`（源码树运行）
 3. 构建机绝对路径兜底
+
 ## 模块
 
 | 文件 | 职责 |
 |---|---|
-| \`app/main.cpp\` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
-| \`view/scene.h\` / \`scene.cpp\` | 场景：地形布局、模型加载、GLW 渲染与相机；对外只暴露 \`BattleScene\` 接口与 \`createBattleScene()\` |
-| \`ui/mainwindow.h\` / \`mainwindow.cpp\` | 主窗口：推演控制、部署、指令、日志 |
-| \`ui/widgets.h\` / \`widgets.cpp\` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
-| \`core/assets.h\` / \`assets.cpp\` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |
+| `app/main.cpp` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
+| `view/scene.h` / `scene.cpp` | 场景：地形布局、模型加载、GLW 渲染与相机；对外只暴露 `BattleScene` 接口与 `createBattleScene()` |
+| `ui/mainwindow.h` / `mainwindow.cpp` | 主窗口：推演控制、部署、指令、日志、联机与回放 |
+| `ui/widgets.h` / `widgets.cpp` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
+| `core/assets.h` / `assets.cpp` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |
 
-\`scene.h\` 只含 \`SimUnit\`、\`BattleScene\` 接口与 \`registerMapObstacles()\`；GLW 及地形实现都在 \`scene.cpp\`，主窗口不依赖具体渲染类。
+`scene.h` 只含 `SimUnit`、`BattleScene` 接口与 `registerMapObstacles()`；GLW 及地形实现都在 `scene.cpp`，主窗口不依赖具体渲染类。
 
 ## 部署
 
@@ -89,3 +93,14 @@ assets/
 | 顶栏按钮 | 待命 / 改向90° / 指定目标 / 取消覆盖 |
 
 河道与溪流为通行障碍，只有两座桥处留缺口，单位必须走桥。
+
+## 视角
+
+等距正交相机（固定 45° 方位、38° 俯角），不支持旋转：
+
+| 操作 | 效果 |
+|---|---|
+| 左键/中键/右键拖拽 | 平移战场 |
+| 滚轮 | 缩放（视野半高 55–260） |
+
+单位使用低多边形 3D 模型，与地形/植被同一套素材；阴影 pass 已移除，植被合并为单次绘制。

@@ -44,6 +44,12 @@ public:
     double heading() const { return m_heading; }
     void setHeading(double degrees);  // 归一化到 [0, 360)
 
+    // 点到点行进：设置后每步朝目标点转向并前进，到达即清除。
+    void setMoveTo(const Vec2 &point) { m_moveTo = point; m_hasMoveTo = true; }
+    void clearMoveTo() { m_hasMoveTo = false; }
+    bool hasMoveTo() const { return m_hasMoveTo; }
+    const Vec2 &moveToPoint() const { return m_moveTo; }
+
     // 初始速度，单位：长度单位/步。默认取型号的 maxSpeed，可由脚本覆盖。
     double baseSpeed() const { return m_baseSpeed; }
     void setBaseSpeed(double speed);
@@ -117,5 +123,7 @@ private:
     DeathCause m_deathCause = DeathCause::None;
     QString m_overrideTarget;
     bool m_holding = false;
+    Vec2 m_moveTo{0.0, 0.0};
+    bool m_hasMoveTo = false;
     int m_enduranceSteps = -1;
 };

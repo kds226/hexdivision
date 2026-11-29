@@ -180,6 +180,10 @@ void StepRunner::applyCommands() {
             unit->clearOverrideTarget();
             unit->setHolding(false);
             break;
+        case CmdType::MoveTo:
+            unit->setMoveTo(Vec2{cmd.pointX, cmd.pointY});
+            unit->setHolding(false);
+            break;
         }
 
         receipt.accepted = true;

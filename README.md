@@ -6,23 +6,20 @@
 |---|---|
 | 项目代号 | HD |
 | 小组 | 第 1 组：邝代盛（组长，202405734048）、朱昊天、刘泽霖、胡日升 |
-| 技术栈 | C++17 / Qt 5.14（Widgets + SQL + Network） |
-| 当前阶段 | 需求分析——需求规格说明书按课件第 4 章大作业要求重构为 v0.2 |
+| 技术栈 | C++17 / Qt 5.14（Widgets + OpenGL + SQL + Network） |
+| 当前阶段 | 编码与测试完成，3D 战场视图已并入主工程；需求、概要设计与详细设计待评审，交付件 PDF 待重出 |
 
 ## 进度
 
-- **已完成**：
-  - 课程要求梳理：课件第 1、2、3、4 章与大作业相关的内容，逐条标注页码与原文；
-  - 《软件需求规格说明书》v0.2：15 个功能域、77 条功能需求、13 条约束、21 条非功能需求，
-    采用「矩形战场 + 脚本部署 + 实时步进 + 自动索敌 + 弹药与造价约束 + 10 类武器 × 3 型号」，
-    双人联机为必须实现项；
-  - 《概要设计说明书》v0.1：四层结构、16 个模块、耦合内聚分析与接口设计；
-  - 《详细设计说明书》v0.1：数据结构选型、公共数据定义、各模块算法与测试用例设计；
-  - 《测试报告》v0.1：四级测试、黑盒与白盒用例设计、九条硬性要求逐条验证、缺陷记录；
-  - 源代码：15 个模块，111 项单元测试通过，构建零告警，联机可双进程对推；
-  - 工程骨架：`src/` 下 Qt 工程可编译运行，编译零告警。
-- **已完成**：16 个模块全部实现，118 项单元测试通过。
-- **下一步**：按「领域模型 → 战场 → 脚本 → 步进 → 索敌裁决 → 界面 → 联机」顺序推进。
+- 需求：HD-SRS-001 v0.2——15 个功能域、77 条功能需求、13 条约束、21 条非功能需求，
+  采用「矩形战场 + 脚本部署 + 实时步进 + 自动索敌 + 弹药与造价约束 + 10 类武器 × 3 型号」，
+  双人联机为必须实现项。
+- 设计：HD-HLD-001 概要设计 v0.1（四层结构、16 个模块，清单待与 3D 版对照）、HD-DLD-001 详细设计 v0.1（数据结构、接口、算法）。
+- 代码：`hdlib` 14 个模块（domain 6、sim 3、core 1、infra 1、net 3）与 3 个头文件型公共定义；
+  `hdapp3d` 5 个模块（入口、资源、场景、主窗口、自绘控件）。编译零告警。
+- 测试：HD-STR-001 测试报告 v0.1；13 个套件、121 项单元测试全部通过。
+- 联机：双进程主从对推已跑通，每步快照写入 SQLite（`hddivision.db`），支持回放。
+- 待办、已知差异与变更记录：[docs/records.md](docs/records.md)。
 
 ## 目录
 
@@ -35,20 +32,22 @@ hexdivision/
 │   ├── design.md                   概要设计说明书
 │   ├── detailed-design.md          详细设计说明书
 │   ├── test-report.md              测试报告
-│   ├── records.md                  小组分工、待办与变更记录
-│   ├── HD-SRS-001-requirements-v0.2.docx   Word 交付件
-│   ├── HD-SRS-001-requirements-v0.2.pdf    需求规格说明书 PDF
-│   ├── HD-HLD-001-design-v0.1.pdf          概要设计说明书 PDF
-│   ├── HD-DLD-001-detailed-design-v0.1.pdf 详细设计说明书 PDF
-│   └── HD-STR-001-test-report-v0.1.pdf     测试报告 PDF
+│   ├── 3d-migration.md             3D 战场迁移计划与已知问题
+│   ├── records.md                  阶段进度、分工、待办与变更记录
+│   ├── HD-SRS-001-requirements-v0.2.docx / .pdf
+│   ├── HD-HLD-001-design-v0.1.pdf
+│   ├── HD-DLD-001-detailed-design-v0.1.pdf
+│   └── HD-STR-001-test-report-v0.1.pdf
 ├── course/                         课程材料：大作业要求梳理、原页截图、知识库
-├── assets/diagrams/                图表源文件（mermaid，8 张）
-├── assets/images/                  图表导出件（PNG，供两种交付件引用）
+├── assets/
+│   ├── diagrams/                   图表源文件（mermaid，8 张）
+│   ├── images/                     图表导出件（PNG，供交付件引用）
+│   └── scripts/                    想定脚本（bigmap.json、example.json）
 └── src/                            Qt 工程（qmake subdirs）
     ├── hddivision.pro              顶层工程
     ├── hdlib/                      静态库：领域层、推演层、基础层
     ├── hdapp3d/                    3D 战场视图应用
-    └── tests/                      单元测试（Qt Test）
+    └── tests/                      单元测试（Qt Test，13 套件）
 ```
 
 项目文档 7 份（README、工程规范、需求、概要设计、详细设计、测试报告、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
@@ -56,13 +55,16 @@ hexdivision/
 ## 构建与运行
 
 ```bash
-cd build
+# 先把 Qt 与 MinGW 的 bin 加进 PATH；Windows 可先运行 E:\Qt\qt-env.cmd
+mkdir -p build && cd build
 qmake ../src/hddivision.pro
 mingw32-make -j4
-./hdapp3d/release/hddivision3d.exe
+./hdapp3d/release/hddivision3d.exe    # 3D 主程序
+./tests/release/tests.exe             # 13 套件 121 项
 ```
 
-main 分支只构建 3D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。
+main 分支只构建 3D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。运行参数、联机与回放见
+[src/hdapp3d/README.md](src/hdapp3d/README.md)。
 
 ## 参与方式
 

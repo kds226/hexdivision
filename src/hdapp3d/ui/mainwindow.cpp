@@ -130,7 +130,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_log = new QTextEdit;
         m_log->setReadOnly(true);
         m_log->setFrameShape(QFrame::NoFrame);
-        m_log->setMaximumHeight(96);
+        m_log->setMinimumHeight(120);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(12,10,12,10);
         lay->setSpacing(10);
@@ -453,6 +453,16 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         rebuildDeployView();
     }
 
+void MainWindow::moveTest() {
+    selectFirstUnit();
+    if (m_selected.isEmpty()) return;
+    Command c;
+    c.id=StepRunner::makeCommandId();
+    c.side=Side::Red; c.unitId=m_selected;
+    c.type=CmdType::MoveTo; c.pointX=400.0; c.pointY=600.0;
+    if (m_runner) m_runner->submit(c);
+}
+
 void MainWindow::onGroundOrder(const QVector3D &world) {
     if (m_deploy) return;
     if (m_selected.isEmpty()) { netNote(QString::fromUtf8("先选中一个单位再右键点地面")); return; }
@@ -462,9 +472,19 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     const double bx=(world.x()+250.0)*4.0, by=(world.z()+150.0)*4.0;
     const double dx=bx-ux, dy=by-uy;
     if (dx*dx+dy*dy < 1.0) return;
-    const double heading=std::atan2(dy,dx)*180.0/M_PI;
-    sendCommand(CmdType::SetHeading, heading);
-    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已下达改向：%1°</span>").arg(heading,0,'f',0));
+    Command c;
+    c.id=StepRunner::makeCommandId();
+    c.side=Side::Red; c.unitId=m_selected;
+    c.type=CmdType::MoveTo; c.pointX=bx; c.pointY=by;
+    if (m_client && m_client->isAccepted()) {
+        m_client->sendCommand(c);
+        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>移动指令已发往主机</span>"));
+        return;
+    }
+    const CommandReceipt r=m_runner->submit(c);
+    m_log->append(r.accepted
+        ? QString::fromUtf8("<span style='color:#e0a030'>已下达移动指令</span><span style='color:#8fa3b8'> 目标 (%1, %2)</span>").arg(bx,0,'f',0).arg(by,0,'f',0)
+        : QString::fromUtf8("<span style='color:#e06a5a'>移动指令被拒：%1</span>").arg(r.reason));
 }
 
 void MainWindow::selectFirstUnit() {

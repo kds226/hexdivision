@@ -114,6 +114,8 @@ QString cmdTypeToText(CmdType type) {
         return QStringLiteral("hold");
     case CmdType::ClearOverride:
         return QStringLiteral("clearOverride");
+    case CmdType::MoveTo:
+        return QStringLiteral("moveTo");
     }
     return QStringLiteral("hold");
 }
@@ -127,6 +129,9 @@ CmdType cmdTypeFromText(const QString &text) {
     }
     if (text == QLatin1String("clearOverride")) {
         return CmdType::ClearOverride;
+    }
+    if (text == QLatin1String("moveTo")) {
+        return CmdType::MoveTo;
     }
     return CmdType::Hold;
 }
@@ -315,6 +320,8 @@ QJsonObject commandToJson(const Command &command) {
     o.insert(QStringLiteral("cmdType"), cmdTypeToText(command.type));
     o.insert(QStringLiteral("heading"), command.heading);
     o.insert(QStringLiteral("targetId"), command.targetId);
+    o.insert(QStringLiteral("pointX"), command.pointX);
+    o.insert(QStringLiteral("pointY"), command.pointY);
     return o;
 }
 
@@ -329,6 +336,8 @@ bool jsonToCommand(const QJsonObject &object, Command *command) {
     c.type = cmdTypeFromText(object.value(QStringLiteral("cmdType")).toString());
     c.heading = object.value(QStringLiteral("heading")).toDouble();
     c.targetId = object.value(QStringLiteral("targetId")).toString();
+    c.pointX = object.value(QStringLiteral("pointX")).toDouble();
+    c.pointY = object.value(QStringLiteral("pointY")).toDouble();
 
     if (c.id.isEmpty() || c.unitId.isEmpty()) {
         return false;

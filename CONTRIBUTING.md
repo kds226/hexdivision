@@ -28,14 +28,14 @@
 
 | 阶段 | 产出物 | 文档 |
 |---|---|---|
-| 问题定义 | 系统目标和范围说明书 | `docs/scope.md` |
-| 可行性研究 | 可行性研究报告 | `docs/feasibility.md` |
+| 问题定义 | 系统目标和范围说明书 | `docs/requirements.md` §2.4 |
+| 可行性研究 | 可行性研究报告 | 未单独立文档，说明见 `docs/records.md` 阶段进度 |
 | 需求分析 | 软件需求规格说明书 | `docs/requirements.md` |
 | 概要设计 | 概要设计说明书 | `docs/design.md` |
 | 详细设计 | 详细设计说明书 | `docs/detailed-design.md` |
 | 编码实现 | 源程序代码 | `src/` |
 | 测试 | 测试报告 | `docs/test-report.md` |
-| 运行维护 | 维护记录 | `docs/maintenance.md` |
+| 运行维护 | 维护记录 | 课程作业不适用，见 `docs/records.md` 阶段进度 |
 
 三条纪律：
 
@@ -297,7 +297,7 @@ int calculateDamage(int attacker, int defender);
 
 **软件质量保证 = 通过过程控制与工程方法预防缺陷的系统性活动。** 本项目参照 GB/T 8566、
 GJB 5000A，并落到各环节：需求与设计各有一次评审，实现按 §4 编码规范并做代码评审，
-测试按 §5.3、§5.4，运维在 `docs/maintenance.md` 记录反馈。
+测试按 §5.3、§5.4，运维在 `docs/records.md` 记录反馈。
 
 ### 5.2 缺陷成本
 

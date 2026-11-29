@@ -20,8 +20,16 @@ CONFIG(debug, debug|release) {
 
 HEADERS += \
     version.h \
-    ui/mainwindow.h
+    ui/battleview.h \
+    ui/mainwindow.h \
+    ui/panels.h \
+    ui/theme.h
 
 SOURCES += \
     main.cpp \
-    ui/mainwindow.cpp
+    ui/battleview.cpp \
+    ui/mainwindow.cpp \
+    ui/panels.cpp
+
+RESOURCES += \
+    resources.qrc

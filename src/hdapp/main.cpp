@@ -1,8 +1,12 @@
 // 程序入口：解析命令行标志，创建主窗口。
 
 #include <QApplication>
+#include <QFile>
+#include <QFont>
+#include <QPixmap>
 #include <QStringList>
 #include <QTextStream>
+#include <QTimer>
 
 #include "core/log.h"
 #include "domain/battlefield.h"
@@ -78,6 +82,47 @@ int main(int argc, char *argv[]) {
             steps = args.at(stepsIndex + 1).toInt();
         }
         return runSimulation(args.at(simulateIndex + 1), steps);
+    }
+
+    // 字体按视觉方案的优先级选择，缺字体时回退系统默认
+    QFont font = QApplication::font();
+    font.setFamilies({QStringLiteral("Source Han Sans SC"), QStringLiteral("Microsoft YaHei"),
+                      QStringLiteral("SimHei")});
+    font.setPointSize(10);
+    QApplication::setFont(font);
+
+    // 统一样式表来自资源文件
+    QFile styleFile(QStringLiteral(":/ui/theme.qss"));
+    if (styleFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        app.setStyleSheet(QString::fromUtf8(styleFile.readAll()));
+        styleFile.close();
+    }
+
+    // 截图模式：载入脚本、推进若干步、抓图后退出，用于核对界面效果
+    const int shotIndex = args.indexOf(QStringLiteral("--screenshot"));
+    if (shotIndex >= 0 && shotIndex + 1 < args.size()) {
+        const QString shotPath = args.at(shotIndex + 1);
+        int steps = 0;
+        const int shotStepsIndex = args.indexOf(QStringLiteral("--steps"));
+        if (shotStepsIndex >= 0 && shotStepsIndex + 1 < args.size()) {
+            steps = args.at(shotStepsIndex + 1).toInt();
+        }
+        MainWindow shotWindow;
+        shotWindow.show();
+        const int scriptIndex = args.indexOf(QStringLiteral("--script"));
+        if (scriptIndex >= 0 && scriptIndex + 1 < args.size()) {
+            shotWindow.loadScript(args.at(scriptIndex + 1));
+        }
+        if (steps > 0) {
+            shotWindow.advanceSteps(steps);
+        }
+        shotWindow.selectFirstUnit();
+        QTimer::singleShot(400, &app, [&shotWindow, shotPath, &app]() {
+            const QPixmap pixmap = shotWindow.grab();
+            pixmap.save(shotPath, "PNG");
+            app.quit();
+        });
+        return app.exec();
     }
 
     MainWindow window;

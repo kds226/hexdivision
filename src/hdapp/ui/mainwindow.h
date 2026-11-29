@@ -1,13 +1,60 @@
 #pragma once
 
+// 主窗口：装配四块区域并把推演驱动的信号接到各面板。
+// 推演以固定节拍推进，一步完成后刷新界面。
+
 #include <QMainWindow>
 
-// 主窗口：承载战场视图、单元信息面板、推演控制区与状态报告区四块布局（SRS FR-UI-01）。
-// 当前为零号骨架，仅验证工程可构建、可运行。
+#include <memory>
+
+#include "core/log.h"
+#include "domain/battlefield.h"
+#include "sim/steprunner.h"
+
+class BattleView;
+class ControlPanel;
+class InfoPanel;
+class QTimer;
+class ReportPanel;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-    ~MainWindow() override = default;
+    ~MainWindow() override;
+
+    // 加载脚本并重置推演。失败时把错误写进报告区并返回 false。
+    bool loadScript(const QString &path);
+
+    // 命令行截图模式使用：推进若干步后刷新界面。
+    void advanceSteps(int count);
+
+    // 选中第一个在场单元，用于截图与演示。
+    void selectFirstUnit();
+
+private slots:
+    void onStart();
+    void onPause();
+    void onStep();
+    void onReset();
+    void onLoadScript();
+    void onUnitPicked(const QString &unitId);
+    void onTick();
+
+private:
+    void buildUi();
+    void refresh();
+    void appendReport(const QString &line);
+
+    BattleView *m_view = nullptr;
+    InfoPanel *m_info = nullptr;
+    ControlPanel *m_control = nullptr;
+    ReportPanel *m_report = nullptr;
+    QTimer *m_timer = nullptr;
+
+    Battlefield m_field{2000.0, 1200.0};
+    Log m_log{LogLevel::Info};
+    std::unique_ptr<StepRunner> m_runner;
+    QString m_scriptPath;
 };

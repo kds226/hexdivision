@@ -24,6 +24,10 @@
 #include "view/scene.h"
 #include "ui/widgets.h"
 
+class GameClient;
+class RecordStore;
+class GameServer;
+
 class MainWindow : public QWidget {
 public:
     explicit MainWindow(QWidget *parent=nullptr);
@@ -32,6 +36,15 @@ public:
     void advance(int n);
     void setGodView();
     void combatDemo();
+    void hostGame();
+    void hostAt(int port);
+    void joinAt(const QString &addr);
+    void play();
+    void joinGame();
+    void disconnectNet();
+    void replayLast();
+    void applyRemoteSnapshot(const Snapshot &snapshot);
+    void netNote(const QString &message);
     void demoDeploy();
 private:
     void loadScript(const QString &path);
@@ -62,6 +75,10 @@ private:
     QSet<QString> m_lastIds;
     QStringList m_eventLog;
     QHash<QString,QVector3D> m_lastPos;
+    GameClient *m_client=nullptr; GameServer *m_server=nullptr;
+    RecordStore *m_store=nullptr; int m_runId=-1;
+    Snapshot m_viewSnap; bool m_externalSnapshot=false;
+    QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;
     struct Dep { QString type, model; double x, y, speed; int cost; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;

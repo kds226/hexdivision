@@ -2,6 +2,12 @@
 #include "core/assets.h"
 #include <QPropertyAnimation>
 #include <QLabel>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QCoreApplication>
+#include "net/client.h"
+#include "net/server.h"
+#include "infra/recordstore.h"
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
@@ -58,6 +64,22 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         connect(btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
         deployRow->addWidget(btnExport);
         deployRow->addStretch();
+        auto *bHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
+        bHost->setFixedWidth(84);
+        connect(bHost,&QAbstractButton::clicked,this,[this]{ hostGame(); });
+        deployRow->addWidget(bHost);
+        auto *bJoin=makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("加入"));
+        bJoin->setFixedWidth(84);
+        connect(bJoin,&QAbstractButton::clicked,this,[this]{ joinGame(); });
+        deployRow->addWidget(bJoin);
+        auto *bReplay=makeButton(this, QString::fromUtf8("⟲"), QString::fromUtf8("回放"));
+        bReplay->setFixedWidth(84);
+        connect(bReplay,&QAbstractButton::clicked,this,[this]{ replayLast(); });
+        deployRow->addWidget(bReplay);
+        auto *bOff=makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("断开"));
+        bOff->setFixedWidth(84);
+        connect(bOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
+        deployRow->addWidget(bOff);
         m_budgetLabel = new QLabel(QString::fromUtf8("预算 1200"));
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
@@ -132,6 +154,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_timer=new QTimer(this);
         connect(m_timer,&QTimer::timeout,this,[this]{ stepOnce(); });
         loadScript(asset("scripts/bigmap.json"));
+        m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
     }
 
 void MainWindow::tick() { m_gl->requestUpdate(); }
@@ -186,6 +209,107 @@ void MainWindow::loadScript(const QString &path) {
         m_selected.clear();
         refresh();
     }
+
+void MainWindow::hostAt(int port) {
+    if (m_server != nullptr) return;
+    m_server=new GameServer(this);
+    if (!m_server->listen(quint16(port))) { netNote(QString::fromUtf8("监听端口失败")); delete m_server; m_server=nullptr; return; }
+    connect(m_server,&GameServer::commandReceived,this,[this](const Command &c){
+        if (!m_runner) return;
+        const CommandReceipt r=m_runner->submit(c);
+        m_server->broadcastReceipt(r);
+    });
+    netNote(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+}
+
+void MainWindow::joinAt(const QString &addr) {
+    if (m_client != nullptr) return;
+    const QStringList parts=addr.split(QLatin1Char(':'));
+    if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
+    m_client=new GameClient(this);
+    connect(m_client,&GameClient::accepted,this,[this]{
+        netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+    });
+    connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
+    connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
+    connect(m_client,&GameClient::errorOccurred,this,[this](const QString &e){ netNote(QString::fromUtf8("联机错误：%1").arg(e)); });
+    m_client->connectTo(parts.at(0),quint16(parts.at(1).toUShort()),Side::Blue);
+}
+
+void MainWindow::play() {
+    if (m_timer) m_timer->start(250);
+    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+}
+
+void MainWindow::hostGame() {
+    if (m_client != nullptr) { netNote(QString::fromUtf8("客户端模式下不能开房")); return; }
+    bool ok=false;
+    const int port=QInputDialog::getInt(this,QString::fromUtf8("作为主机开房"),QString::fromUtf8("监听端口"),45454,1024,65535,1,&ok);
+    if (!ok) return;
+    if (m_server==nullptr) m_server=new GameServer(this);
+    if (!m_server->listen(quint16(port))) { netNote(QString::fromUtf8("监听端口失败")); return; }
+    netNote(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+}
+
+void MainWindow::joinGame() {
+    if (m_server != nullptr) { netNote(QString::fromUtf8("主机模式下不能加入")); return; }
+    bool ok=false;
+    const QString addr=QInputDialog::getText(this,QString::fromUtf8("作为客户端加入"),QString::fromUtf8("主机地址与端口"),QLineEdit::Normal,QStringLiteral("127.0.0.1:45454"),&ok);
+    if (!ok || addr.isEmpty()) return;
+    const QStringList parts=addr.split(QLatin1Char(':'));
+    if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
+    if (m_client==nullptr) m_client=new GameClient(this);
+    connect(m_client,&GameClient::accepted,this,[this]{
+        netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+    });
+    connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
+    connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
+    connect(m_client,&GameClient::errorOccurred,this,[this](const QString &e){ netNote(QString::fromUtf8("联机错误：%1").arg(e)); });
+    connect(m_client,&GameClient::disconnected,this,[this]{ netNote(QString::fromUtf8("与主机断开")); });
+    m_client->connectTo(parts.at(0),quint16(parts.at(1).toUShort()),Side::Blue);
+    netNote(QString::fromUtf8("正在连接 %1 …").arg(addr));
+}
+
+void MainWindow::disconnectNet() {
+    if (m_server) { m_server->close(); m_server->deleteLater(); m_server=nullptr; }
+    if (m_client) { m_client->disconnectFromHost(); m_client->deleteLater(); m_client=nullptr; }
+    if (m_replayTimer) { m_replayTimer->stop(); m_replayTimer->deleteLater(); m_replayTimer=nullptr; }
+    m_externalSnapshot=false;
+    netNote(QString::fromUtf8("已断开联机"));
+}
+
+void MainWindow::netNote(const QString &message) {
+    m_eventLog << QString::fromUtf8("联机：")+message;
+    while (m_eventLog.size() > 8) m_eventLog.removeFirst();
+    refresh();
+}
+
+void MainWindow::applyRemoteSnapshot(const Snapshot &snap) {
+    m_viewSnap=snap; m_externalSnapshot=true;
+    refresh();
+}
+
+void MainWindow::replayLast() {
+    RecordStore store(QCoreApplication::applicationDirPath()+"/hddivision.db");
+    const QVector<RunInfo> runs=store.listRuns();
+    if (runs.isEmpty()) { netNote(QString::fromUtf8("没有可回放的记录")); return; }
+    RunInfo chosen;
+    for (const auto &r : runs) {
+        m_replay=store.loadRun(r.id);
+        if (!m_replay.isEmpty()) { chosen=r; break; }
+    }
+    if (m_replay.isEmpty()) { netNote(QString::fromUtf8("记录为空")); return; }
+    m_replayPos=0; m_externalSnapshot=true; m_viewSnap=m_replay.first(); refresh();
+    if (m_replayTimer==nullptr) {
+        m_replayTimer=new QTimer(this);
+        connect(m_replayTimer,&QTimer::timeout,this,[this]{
+            if (m_replayPos>=m_replay.size()) { m_replayTimer->stop(); return; }
+            m_viewSnap=m_replay[m_replayPos++]; refresh();
+        });
+    }
+    m_replayTimer->start(250);
+    netNote(QString::fromUtf8("回放第 %1 局，共 %2 步").arg(chosen.id).arg(m_replay.size()));
+}
 
 void MainWindow::toggleDeploy() {
         m_deploy=!m_deploy;
@@ -296,8 +420,8 @@ void MainWindow::startDeployRun() {
 
 void MainWindow::refresh() {
         if (m_deploy) return;
-        if (!m_runner) return;
-        m_snap=m_runner->snapshot();
+        if (!m_externalSnapshot && !m_runner) return;
+        m_snap = m_externalSnapshot ? m_viewSnap : m_runner->snapshot();
         std::vector<SimUnit> units;
         for (const auto &u : m_snap.units) {
             int model=1;
@@ -382,6 +506,11 @@ void MainWindow::stepOnce() {
         if (!m_runner || m_runner->finished()) { m_timer->stop(); m_btnPlay->setText("开始"); return; }
         m_runner->step();
         refresh();
+        if (m_store && !m_externalSnapshot) {
+            if (m_runId<0) m_runId=m_store->beginRun(6,6);
+            m_store->appendSnapshot(m_runId,m_snap);
+        }
+        if (m_server) m_server->broadcastSnapshot(m_snap);
     }
 
 void MainWindow::togglePlay() {
@@ -397,7 +526,8 @@ void MainWindow::resetRun() {
     }
 
 void MainWindow::sendCommand(CmdType type, double heading) {
-        if (!m_runner || m_selected.isEmpty()) return;
+        if (m_runner==nullptr || m_selected.isEmpty()) return;
+        if (m_externalSnapshot) return;
         Side side=Side::Red;
         Vec2 selectPos;
         for (const auto &u : m_snap.units) if (u.id==m_selected) { side=u.side; selectPos=u.pos; }
@@ -414,6 +544,11 @@ void MainWindow::sendCommand(CmdType type, double heading) {
         Command c;
         c.id=StepRunner::makeCommandId();
         c.side=side; c.unitId=m_selected; c.type=type; c.heading=heading; c.targetId=target;
+        if (m_client && m_client->isAccepted()) {
+            m_client->sendCommand(c);
+            m_log->append(QString::fromUtf8("<span style='color:#e0a030'>指令已发往主机</span>"));
+            return;
+        }
         const CommandReceipt r=m_runner->submit(c);
         m_log->append(r.accepted
             ? QString("<span style='color:#e0a030'>指令 %1</span><span style='color:#8fa3b8'> 已受理，第 %2 步生效</span>").arg(c.id).arg(r.appliedStep)

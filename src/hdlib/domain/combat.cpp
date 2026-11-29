@@ -69,6 +69,10 @@ QString FlankModifier::name() const {
 }
 
 int FlankModifier::attackerBonus(const CombatContext &ctx) const {
+    // 干扰区内协同失效：侧翼这类依赖通信的加成归零
+    if (ctx.attackerJammed) {
+        return 0;
+    }
     // 目标附近近战友军达到两个以上才形成侧翼，每多一个加 2
     if (ctx.flankCount < 2) {
         return 0;

@@ -8,6 +8,10 @@ bool AlwaysVisible::canSee(const Unit &observer, const Unit &target) const {
     return true;
 }
 
+bool OccludedVisibility::canSee(const Unit &observer, const Unit &target) const {
+    return !m_field.blockedSegment(observer.position(), target.position());
+}
+
 Unit *TargetSelector::nearest(Unit &self, const QVector<Unit *> &all, const Battlefield &field,
                               const Visibility &visibility) {
     const WeaponType *weapon = self.weapon();

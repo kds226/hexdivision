@@ -13,6 +13,8 @@ StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
       m_log(log),
       m_chain(ModifierChain::standard()),
       m_rng(QRandomGenerator::global()->generate()) {
+    // 视野带遮挡：目标与观察者之间被障碍物挡住即不可见
+    m_visibility.reset(new OccludedVisibility(m_field));
     if (!script.ok || script.units.isEmpty()) {
         m_finished = true;
         m_state = RunState::Finished;
@@ -67,6 +69,7 @@ void StepRunner::buildUnits(const LoadResult &script) {
         unit->setPosition(Vec2{s.x, s.y});
         unit->setHeading(s.heading);
         unit->setBaseSpeed(s.speed);
+        unit->setEnduranceSteps(s.endurance);
         // spawnStep 为 0 表示开局即在场（需求文档附录 B），构造时就置为行进态
         if (s.spawnStep <= 0) {
             unit->activate();
@@ -221,9 +224,18 @@ void StepRunner::phaseSpawn() {
 // 第二段：逐个单元推进。全部推进完成后再索敌，避免先动的单元先看到目标。
 void StepRunner::phaseMove() {
     for (const std::unique_ptr<Unit> &u : m_units) {
-        if (u->isAlive()) {
-            u->update(1.0, m_field);
+        if (!u->isAlive()) {
+            continue;
         }
+        // 空中单元按步消耗滞空时间，归零即撤出战场
+        if (u->enduranceSteps() >= 0) {
+            u->consumeEndurance();
+            if (u->enduranceSteps() == 0) {
+                u->retire(DeathCause::Retired);
+                continue;
+            }
+        }
+        u->update(1.0, m_field);
     }
 }
 
@@ -269,7 +281,7 @@ void StepRunner::phaseTarget() {
         }
 
         if (target == nullptr) {
-            target = TargetSelector::nearest(*u, raw, m_field, m_visibility);
+            target = TargetSelector::nearest(*u, raw, m_field, *m_visibility);
         }
 
         u->setTargetId(target != nullptr ? target->id() : QString());
@@ -303,6 +315,10 @@ void StepRunner::phaseResolve() {
         ctx.defenderHpLossPercent =
             target->maxHp() > 0 ? (target->maxHp() - target->currentHp()) * 100 / target->maxHp() : 0;
         ctx.randomFactor = nextRandomFactor();
+        // 干扰区内协同失效；守方处于本方工事内时获得防御加成
+        ctx.attackerJammed = m_field.jammedAt(u->side(), u->position());
+        ctx.defenderInFortification =
+            m_field.fortificationBonus(target->side(), target->position()) > 0;
 
         // 侧翼：目标周围 100 单位内与本方同阵营的单元数
         int flank = 0;

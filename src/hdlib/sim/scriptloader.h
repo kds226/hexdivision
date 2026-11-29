@@ -20,6 +20,7 @@ struct ScriptUnit {
     double speed = 0.0;   // 未指定时取型号的初始速度
     double heading = 0.0;  // 度，0 为 +x 方向
     int spawnStep = 0;
+    int endurance = -1;  // 滞空步数，负数表示不限（地面单元）
 };
 
 // 一条校验错误。unitIndex 为 -1 表示与具体单元无关的整体错误。

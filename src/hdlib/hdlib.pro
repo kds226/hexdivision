@@ -30,7 +30,8 @@ HEADERS += \
     net/protocol.h \
     net/server.h \
     sim/scriptloader.h \
-    sim/steprunner.h
+    sim/steprunner.h \
+    sim/stepworker.h
 
 SOURCES += \
     core/log.cpp \
@@ -43,6 +44,7 @@ SOURCES += \
     domain/weapon.cpp \
     sim/scriptloader.cpp \
     sim/steprunner.cpp \
+    sim/stepworker.cpp \
     net/client.cpp \
     net/protocol.cpp \
     net/server.cpp

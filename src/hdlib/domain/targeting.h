@@ -21,6 +21,16 @@ public:
     bool canSee(const Unit &observer, const Unit &target) const override;
 };
 
+// 考虑遮挡的视野：目标与观察者之间被障碍物挡住即视为不可见。
+class OccludedVisibility : public Visibility {
+public:
+    explicit OccludedVisibility(const Battlefield &field) : m_field(field) {}
+    bool canSee(const Unit &observer, const Unit &target) const override;
+
+private:
+    const Battlefield &m_field;
+};
+
 class TargetSelector {
 public:
     // 返回射程内最近的可见敌方单元；没有合格目标时返回 nullptr。

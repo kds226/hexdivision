@@ -9,6 +9,20 @@
 #include "domain/types.h"
 #include "domain/unit.h"  // TerrainProbe
 
+// 干扰区：圆形范围，区内协同类修正失效。
+struct JamZone {
+    Vec2 center;
+    double radius = 0.0;
+    Side owner = Side::Red;  // 施放方；只压制对方
+};
+
+// 工事：矩形范围，区内本方单元获得防御加成。
+struct Facility {
+    Rect area;
+    int defenseBonus = 5;
+    Side owner = Side::Red;
+};
+
 // 战场坐标与像素坐标的换算。缩放与平移由界面维护，以值的方式传入，战场本身不持有视图状态。
 struct ViewTransform {
     double scale = 1.0;  // 像素 / 长度单位
@@ -41,8 +55,22 @@ public:
     // 线段是否被任一障碍物阻挡。
     bool blockedSegment(const Vec2 &a, const Vec2 &b) const;
 
+    void setJamZones(const QVector<JamZone> &zones) { m_jamZones = zones; }
+    const QVector<JamZone> &jamZones() const { return m_jamZones; }
+
+    // 该阵营的单元在给定点是否处于敌方干扰区内。
+    bool jammedAt(Side side, const Vec2 &p) const;
+
+    void setFacilities(const QVector<Facility> &facilities) { m_facilities = facilities; }
+    const QVector<Facility> &facilities() const { return m_facilities; }
+
+    // 给定点处该阵营可获得的工事防御加成，无工事返回 0。
+    int fortificationBonus(Side side, const Vec2 &p) const;
+
 private:
     double m_width;
     double m_height;
     QVector<Rect> m_obstacles;
+    QVector<JamZone> m_jamZones;
+    QVector<Facility> m_facilities;
 };

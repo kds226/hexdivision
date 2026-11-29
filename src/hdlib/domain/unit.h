@@ -77,6 +77,11 @@ public:
     void setOverrideTarget(const QString &id) { m_overrideTarget = id; }
     void clearOverrideTarget() { m_overrideTarget.clear(); }
 
+    // 滞空步数。负数表示不限（地面单元）。由推演层每步递减，归零即撤出。
+    int enduranceSteps() const { return m_enduranceSteps; }
+    void setEnduranceSteps(int steps) { m_enduranceSteps = steps; }
+    void consumeEndurance() { if (m_enduranceSteps > 0) { --m_enduranceSteps; } }
+
     // 待命：为真时本步不位移。改变方向或清除覆盖即解除。
     bool isHolding() const { return m_holding; }
     void setHolding(bool holding) { m_holding = holding; }
@@ -112,4 +117,5 @@ private:
     DeathCause m_deathCause = DeathCause::None;
     QString m_overrideTarget;
     bool m_holding = false;
+    int m_enduranceSteps = -1;
 };

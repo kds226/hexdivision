@@ -12,6 +12,7 @@
 #include "tst_recordstore.h"
 #include "tst_scriptloader.h"
 #include "tst_steprunner.h"
+#include "tst_stepworker.h"
 #include "tst_targeting.h"
 #include "tst_unit.h"
 #include "tst_weapon.h"
@@ -48,6 +49,9 @@ int main(int argc, char *argv[]) {
 
     TestStepRunner stepRunner;
     status |= QTest::qExec(&stepRunner, argc, argv);
+
+    TestStepWorker stepWorker;
+    status |= QTest::qExec(&stepWorker, argc, argv);
 
     TestTargeting targeting;
     status |= QTest::qExec(&targeting, argc, argv);

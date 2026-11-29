@@ -86,7 +86,7 @@ private:
     QVector<CommandReceipt> m_receipts;
 
     ModifierChain m_chain;
-    AlwaysVisible m_visibility;
+    std::unique_ptr<OccludedVisibility> m_visibility;
 
     int m_stepNo = 0;
     int m_maxSteps = 5000;

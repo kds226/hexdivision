@@ -45,3 +45,28 @@ bool Battlefield::blockedSegment(const Vec2 &a, const Vec2 &b) const {
     }
     return false;
 }
+
+bool Battlefield::jammedAt(Side side, const Vec2 &p) const {
+    for (const JamZone &zone : m_jamZones) {
+        // 干扰区只压制对方
+        if (zone.owner == side) {
+            continue;
+        }
+        if (geometry::withinRange(zone.center, p, zone.radius)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int Battlefield::fortificationBonus(Side side, const Vec2 &p) const {
+    for (const Facility &facility : m_facilities) {
+        if (facility.owner != side) {
+            continue;
+        }
+        if (geometry::rectContains(facility.area, p)) {
+            return facility.defenseBonus;
+        }
+    }
+    return 0;
+}

@@ -146,6 +146,9 @@ LoadResult ScriptLoader::parse(const QByteArray &json, const Battlefield &field)
             continue;
         }
 
+        const QJsonValue enduranceValue = obj.value(QStringLiteral("endurance"));
+        unit.endurance = enduranceValue.isDouble() ? enduranceValue.toInt() : -1;
+
         if (unit.side == Side::Red) {
             result.redCost += spec->cost;
         } else {

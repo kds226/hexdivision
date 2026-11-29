@@ -5,6 +5,8 @@
 #include "tst_battlefield.h"
 #include "tst_combat.h"
 #include "tst_geometry.h"
+#include "tst_log.h"
+#include "tst_scriptloader.h"
 #include "tst_targeting.h"
 #include "tst_unit.h"
 #include "tst_weapon.h"
@@ -20,6 +22,12 @@ int main(int argc, char *argv[]) {
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);
+
+    TestLog logSuite;
+    status |= QTest::qExec(&logSuite, argc, argv);
+
+    TestScriptLoader scriptLoader;
+    status |= QTest::qExec(&scriptLoader, argc, argv);
 
     TestTargeting targeting;
     status |= QTest::qExec(&targeting, argc, argv);

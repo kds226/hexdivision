@@ -15,6 +15,7 @@ QMAKE_CXXFLAGS += -Wall -Wextra
 INCLUDEPATH += $$PWD
 
 HEADERS += \
+    core/log.h \
     domain/battlefield.h \
     domain/combat.h \
     domain/geometry.h \
@@ -22,12 +23,15 @@ HEADERS += \
     domain/targeting.h \
     domain/types.h \
     domain/unit.h \
-    domain/weapon.h
+    domain/weapon.h \
+    sim/scriptloader.h
 
 SOURCES += \
+    core/log.cpp \
     domain/battlefield.cpp \
     domain/combat.cpp \
     domain/geometry.cpp \
     domain/targeting.cpp \
     domain/unit.cpp \
-    domain/weapon.cpp
+    domain/weapon.cpp \
+    sim/scriptloader.cpp

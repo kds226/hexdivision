@@ -31,6 +31,7 @@ public:
     QImage grabScene();
     void advance(int n);
     void setGodView();
+    void combatDemo();
     void demoDeploy();
 private:
     void loadScript(const QString &path);
@@ -60,6 +61,7 @@ private:
     QHash<QString,int> m_lastHp;
     QSet<QString> m_lastIds;
     QStringList m_eventLog;
+    QHash<QString,QVector3D> m_lastPos;
     struct Dep { QString type, model; double x, y, speed; int cost; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;

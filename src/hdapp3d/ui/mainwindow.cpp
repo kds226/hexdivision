@@ -1,5 +1,7 @@
 #include "ui/mainwindow.h"
 #include "core/assets.h"
+#include <QPropertyAnimation>
+#include <QLabel>
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
@@ -137,6 +139,25 @@ void MainWindow::tick() { m_gl->requestUpdate(); }
 QImage MainWindow::grabScene() { return m_gl->grab(); }
 
 void MainWindow::advance(int n) { for (int i=0;i<n;++i) stepOnce(); }
+
+void MainWindow::combatDemo() {
+    auto spawnFx=[this]{
+        std::vector<SimUnit> live;
+        for (const auto &u : m_snap.units) live.push_back({u.id,QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0)),float(u.heading),0,QVector3D(),u.side,QString()});
+        for (const auto &r : live) {
+            if (r.side!=Side::Red) continue;
+            for (const auto &b : live) {
+                if (b.side==Side::Blue) { m_gl->addShot(r.pos+QVector3D(0,3,0), b.pos+QVector3D(0,3,0)); break; }
+            }
+        }
+        static int n=0;
+        if (++n%2==0 && !live.empty()) m_gl->addExplosion(live[live.size()/2].pos+QVector3D(0,2,0));
+    };
+    spawnFx();
+    auto *t=new QTimer(this);
+    connect(t,&QTimer::timeout,this,spawnFx);
+    t->start(200);
+}
 
 void MainWindow::setGodView() { m_gl->setFogEnabled(false); if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角")); }
 
@@ -290,17 +311,40 @@ void MainWindow::refresh() {
         m_gl->requestUpdate();
         QStringList fresh;
         QSet<QString> nowIds;
+        QHash<QString,QVector3D> nowPos;
         for (const auto &u : m_snap.units) {
             nowIds.insert(u.id);
+            const QVector3D wp(float(u.pos.x/4.0-250.0), 5.0f, float(u.pos.y/4.0-150.0));
+            nowPos.insert(u.id, wp);
             auto it = m_lastHp.find(u.id);
-            if (it != m_lastHp.end() && u.hp < it.value())
+            if (it != m_lastHp.end() && u.hp < it.value()) {
+                const int dmg = it.value()-u.hp;
                 fresh << QString::fromUtf8("%1 损失 %2 HP（余 %3/%4）")
-                              .arg(u.id).arg(it.value()-u.hp).arg(u.hp).arg(u.maxHp);
+                              .arg(u.id).arg(dmg).arg(u.hp).arg(u.maxHp);
+                const QPoint sp = m_gl->projectToScreen(wp);
+                if (sp.x()>=0 && m_gl->widget()) {
+                    auto *lab = new QLabel(QString("-%1").arg(dmg), m_gl->widget());
+                    lab->setStyleSheet("color:#ffd27a;font:bold 15px 'Rajdhani';background:transparent;");
+                    lab->adjustSize();
+                    lab->move(sp.x()-12, sp.y()-18);
+                    lab->show();
+                    auto *anim = new QPropertyAnimation(lab,"pos",lab);
+                    anim->setDuration(750);
+                    anim->setStartValue(lab->pos());
+                    anim->setEndValue(lab->pos()-QPoint(0,46));
+                    connect(anim,&QPropertyAnimation::finished,lab,&QLabel::deleteLater);
+                    anim->start(QAbstractAnimation::DeleteWhenStopped);
+                }
+            }
             m_lastHp[u.id] = u.hp;
         }
         for (const auto &oldId : m_lastIds)
-            if (!nowIds.contains(oldId)) fresh << QString::fromUtf8("%1 被击毁").arg(oldId);
+            if (!nowIds.contains(oldId)) {
+                fresh << QString::fromUtf8("%1 被击毁").arg(oldId);
+                if (m_lastPos.contains(oldId)) m_gl->addExplosion(m_lastPos.value(oldId));
+            }
         m_lastIds = nowIds;
+        m_lastPos = nowPos;
         for (const auto &e : fresh) {
             m_eventLog << e;
             while (m_eventLog.size() > 8) m_eventLog.removeFirst();

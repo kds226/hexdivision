@@ -26,6 +26,7 @@ int main(int argc,char**argv){
         if (args[i]=="--deploydemo") w.demoDeploy();
         if (args[i]=="--steps" && i+1<args.size()) w.advance(args[i+1].toInt());
         if (args[i]=="--god") w.setGodView();
+        if (args[i]=="--combatdemo") w.combatDemo();
     }
     if (!hudPath.isEmpty()) {
         QTimer::singleShot(3000,[&]{ w.grab().save(hudPath); app.quit(); });

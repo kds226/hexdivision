@@ -2,6 +2,7 @@
 #include <QString>
 #include <QVector3D>
 #include <QImage>
+#include <QPoint>
 #include <functional>
 #include <vector>
 #include "domain/types.h"
@@ -23,6 +24,9 @@ public:
     virtual void setOnGroundRightClick(std::function<void(const QVector3D &)> f) = 0;
     virtual void requestUpdate() = 0;
     virtual QImage grab() = 0;
+    virtual void addShot(const QVector3D &from, const QVector3D &to) = 0;
+    virtual void addExplosion(const QVector3D &pos) = 0;
+    virtual QPoint projectToScreen(const QVector3D &world) = 0;
 };
 
 BattleScene *createBattleScene();

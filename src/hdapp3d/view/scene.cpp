@@ -1,5 +1,9 @@
 #include "domain/battlefield.h"
 #include "view/scene.h"
+#include <QTimer>
+#include <QElapsedTimer>
+#include <QHash>
+#include <algorithm>
 #pragma once
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions_3_3_Core>
@@ -335,6 +339,7 @@ public:
             }
         }
         m_lineDirty=true;
+        spawnCombatShots();
         applyFog();
     }
     void setFogEnabled(bool on) override { m_fog = on; applyFog(); update(); }
@@ -348,6 +353,61 @@ public:
     void setOnGroundRightClick(std::function<void(const QVector3D &)> f) override { onGroundRightClick = std::move(f); }
     void requestUpdate() override { update(); }
     QImage grab() override { return grabFramebuffer(); }
+
+    struct Shot { QVector3D a, b; float t=0.0f; };
+    struct Boom { QVector3D p; float t=0.0f; };
+    std::vector<Shot> m_shots;
+    std::vector<Boom> m_booms;
+    QHash<QString,float> m_shotCd;
+    QTimer *m_fxTimer=nullptr;
+    QElapsedTimer m_fxClock;
+    qint64 m_fxLast=0;
+
+    void ensureFxTimer() {
+        if (m_fxTimer) return;
+        m_fxTimer=new QTimer(this);
+        m_fxClock.start(); m_fxLast=0;
+        connect(m_fxTimer,&QTimer::timeout,this,[this]{ fxTick(); });
+        m_fxTimer->start(33);
+    }
+    void addShot(const QVector3D &from, const QVector3D &to) override {
+        m_shots.push_back({from,to,0.0f});
+        ensureFxTimer();
+    }
+    void addExplosion(const QVector3D &pos) override {
+        m_booms.push_back({pos,0.0f});
+        ensureFxTimer();
+    }
+    QPoint projectToScreen(const QVector3D &world) override {
+        const QVector4D clip=m_lastProj*m_lastView*QVector4D(world,1.0f);
+        if (qFuzzyIsNull(clip.w())) return QPoint(-1,-1);
+        const QVector3D ndc=clip.toVector3DAffine();
+        return QPoint(int((ndc.x()*0.5f+0.5f)*width()), int((1.0f-(ndc.y()*0.5f+0.5f))*height()));
+    }
+    void spawnCombatShots() {
+        for (const auto &u : m_simUnits) {
+            if (u.targetId.isEmpty() || !unitVisible(u)) continue;
+            float cd=m_shotCd.value(u.id,0.0f)-1.0f;
+            if (cd>0.0f) { m_shotCd[u.id]=cd; continue; }
+            for (const auto &t : m_simUnits) {
+                if (t.id!=u.targetId || !unitVisible(t)) continue;
+                addShot(u.pos+QVector3D(0,3.0f,0), t.pos+QVector3D(0,3.0f,0));
+                break;
+            }
+            m_shotCd[u.id]=2.0f;
+        }
+    }
+    void fxTick() {
+        const qint64 now=m_fxClock.elapsed();
+        const float dt=m_fxLast?float(now-m_fxLast)*0.001f:0.033f;
+        m_fxLast=now;
+        for (auto &s : m_shots) s.t += dt/0.16f;
+        m_shots.erase(std::remove_if(m_shots.begin(),m_shots.end(),[](const Shot &s){ return s.t>=1.0f; }),m_shots.end());
+        for (auto &b : m_booms) b.t += dt/0.55f;
+        m_booms.erase(std::remove_if(m_booms.begin(),m_booms.end(),[](const Boom &b){ return b.t>=1.0f; }),m_booms.end());
+        if (m_shots.empty() && m_booms.empty()) { m_fxTimer->stop(); m_fxTimer->deleteLater(); m_fxTimer=nullptr; }
+        update();
+    }
 
     std::function<void(const QString &)> onPick;
     ~GLW() override { makeCurrent(); m_prog.removeAllShaders(); m_skyProg.removeAllShaders(); doneCurrent(); }
@@ -831,6 +891,42 @@ void main(){}
         }
         const float usize[4]={10.0f,9.0f,8.5f,9.5f};
         for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading,usize[u.model],u.color);
+        if (!m_shots.empty() || !m_booms.empty()) {
+            auto drawFxBox=[&](const QVector3D &p,const QVector3D &size,const QVector3D &col){
+                QMatrix4x4 mm; mm.translate(p-QVector3D(size.x()*0.5f,size.y()*0.5f,size.z()*0.5f)); mm.scale(size);
+                m_prog.setUniformValue(m_useColorLoc,0.0f);
+                m_prog.setUniformValue(m_colorLoc,col);
+                m_prog.setUniformValue(m_modelLoc,mm);
+                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                glDisableVertexAttribArray(2);
+                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+            };
+            for (const auto &sh : m_shots) {
+                const QVector3D p=sh.a+(sh.b-sh.a)*qBound(0.0f,sh.t,1.0f);
+                QVector3D dir=sh.b-sh.a;
+                if (dir.length()>0.01f) dir.normalize();
+                for (int k=0;k<3;++k) {
+                    const QVector3D q=p-dir*float(k)*1.6f;
+                    const float fade=1.0f-0.28f*float(k);
+                    drawFxBox(q,QVector3D(2.0f,2.0f,2.0f)*fade,QVector3D(1.0f,0.9f-0.12f*float(k),0.4f));
+                }
+                if (sh.t<0.22f) drawFxBox(sh.a,QVector3D(4.5f,4.5f,4.5f),QVector3D(1.0f,0.78f,0.28f));
+            }
+            for (const auto &bm : m_booms) {
+                const float k=qBound(0.0f,bm.t,1.0f);
+                if (k<0.35f) drawFxBox(bm.p+QVector3D(0,3.0f,0),QVector3D(7.0f,7.0f,7.0f)*(1.0f-k*1.6f),QVector3D(1.0f,0.88f,0.45f));
+                for (int i=0;i<10;++i) {
+                    const float a=float(i)*2.39996f;
+                    const float r=2.0f+26.0f*k*(0.55f+0.45f*std::sin(float(i)*1.7f));
+                    const QVector3D off(std::cos(a)*r, 2.0f+14.0f*k*(0.5f+0.5f*std::sin(float(i)*2.3f)), std::sin(a)*r);
+                    const QVector3D col(1.0f-0.5f*k,0.62f-0.38f*k,0.2f-0.12f*k);
+                    const float sz=3.2f*(1.0f-0.65f*k);
+                    drawFxBox(bm.p+off,QVector3D(sz,sz,sz),col);
+                }
+            }
+        }
         if (!m_lineData.empty()) {
             m_prog.setUniformValue(m_useColorLoc,1.0f);
             m_prog.setUniformValue(m_modelLoc,QMatrix4x4());

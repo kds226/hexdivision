@@ -20,12 +20,14 @@ CONFIG(debug, debug|release) {
 }
 
 HEADERS += \
+    tst_battlefield.h \
     tst_geometry.h \
     tst_unit.h \
     tst_weapon.h
 
 SOURCES += \
     main_tests.cpp \
+    tst_battlefield.cpp \
     tst_geometry.cpp \
     tst_unit.cpp \
     tst_weapon.cpp

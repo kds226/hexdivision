@@ -2,12 +2,16 @@
 
 #include <QtTest>
 
+#include "tst_battlefield.h"
 #include "tst_geometry.h"
 #include "tst_unit.h"
 #include "tst_weapon.h"
 
 int main(int argc, char *argv[]) {
     int status = 0;
+
+    TestBattlefield battlefield;
+    status |= QTest::qExec(&battlefield, argc, argv);
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);

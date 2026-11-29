@@ -22,6 +22,7 @@ CONFIG(debug, debug|release) {
 HEADERS += \
     tst_battlefield.h \
     tst_combat.h \
+    tst_command.h \
     tst_geometry.h \
     tst_log.h \
     tst_scriptloader.h \
@@ -34,6 +35,7 @@ SOURCES += \
     main_tests.cpp \
     tst_battlefield.cpp \
     tst_combat.cpp \
+    tst_command.cpp \
     tst_geometry.cpp \
     tst_log.cpp \
     tst_scriptloader.cpp \

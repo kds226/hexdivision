@@ -80,7 +80,106 @@ void StepRunner::reset() {
     m_result = Result::None;
     m_state = RunState::Idle;
     m_rng.seed(m_seed);
+    m_pending.clear();
+    m_receipts.clear();
     buildUnits(m_script);
+}
+
+CommandReceipt StepRunner::submit(const Command &command) {
+    CommandReceipt receipt;
+    receipt.id = command.id;
+    receipt.appliedStep = m_stepNo + 1;
+
+    Unit *unit = findUnit(command.unitId);
+    if (unit == nullptr) {
+        receipt.reason = QString::fromUtf8("单元不存在");
+        return receipt;
+    }
+    if (unit->side() != command.side) {
+        receipt.reason = QString::fromUtf8("不能指挥敌方单元");
+        return receipt;
+    }
+    if (!unit->isAlive()) {
+        receipt.reason = QString::fromUtf8("单元已失效");
+        return receipt;
+    }
+    if (command.type == CmdType::SetTarget) {
+        Unit *target = findUnit(command.targetId);
+        if (target == nullptr) {
+            receipt.reason = QString::fromUtf8("目标不存在");
+            return receipt;
+        }
+        if (target->side() == command.side) {
+            receipt.reason = QString::fromUtf8("目标不是敌方单元");
+            return receipt;
+        }
+        if (!target->isAlive()) {
+            receipt.reason = QString::fromUtf8("目标已失效");
+            return receipt;
+        }
+    }
+
+    m_pending.append(command);
+    receipt.accepted = true;
+    return receipt;
+}
+
+QVector<CommandReceipt> StepRunner::takeReceipts() {
+    QVector<CommandReceipt> out = m_receipts;
+    m_receipts.clear();
+    return out;
+}
+
+QString StepRunner::makeCommandId() {
+    static int counter = 0;
+    return QStringLiteral("cmd-%1").arg(++counter);
+}
+
+Unit *StepRunner::findUnit(const QString &unitId) const {
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->id() == unitId) {
+            return u.get();
+        }
+    }
+    return nullptr;
+}
+
+// 每步开头应用待执行指令。放在投放与推进之前，本步即可生效。
+void StepRunner::applyCommands() {
+    for (const Command &cmd : m_pending) {
+        CommandReceipt receipt;
+        receipt.id = cmd.id;
+        receipt.appliedStep = m_stepNo;
+
+        Unit *unit = findUnit(cmd.unitId);
+        if (unit == nullptr || !unit->isAlive()) {
+            receipt.reason = QString::fromUtf8("单元已不存在");
+            m_receipts.append(receipt);
+            continue;
+        }
+
+        switch (cmd.type) {
+        case CmdType::SetHeading:
+            unit->setHeading(cmd.heading);
+            unit->setHolding(false);
+            break;
+        case CmdType::SetTarget:
+            unit->setOverrideTarget(cmd.targetId);
+            unit->setHolding(false);
+            break;
+        case CmdType::Hold:
+            unit->setHolding(true);
+            break;
+        case CmdType::ClearOverride:
+            unit->clearOverrideTarget();
+            unit->setHolding(false);
+            break;
+        }
+
+        receipt.accepted = true;
+        m_receipts.append(receipt);
+    }
+    m_pending.clear();
 }
 
 void StepRunner::step() {
@@ -95,6 +194,7 @@ void StepRunner::step() {
     }
 
     ++m_stepNo;
+    applyCommands();
     phaseSpawn();
     phaseMove();
     phaseTarget();
@@ -140,7 +240,35 @@ void StepRunner::phaseTarget() {
             u->setTargetId(QString());
             continue;
         }
-        Unit *target = TargetSelector::nearest(*u, raw, m_field, m_visibility);
+
+        Unit *target = nullptr;
+
+        // 玩家指定过目标时优先它；一旦不合格即清除覆盖，退回自动索敌
+        if (!u->overrideTarget().isEmpty()) {
+            Unit *picked = findUnit(u->overrideTarget());
+            const bool usable =
+                picked != nullptr && picked->isAlive() &&
+                picked->side() != u->side() &&
+                u->weapon()->canEngage(picked->spec().domain) &&
+                geometry::withinRange(u->position(), picked->position(), u->spec().range) &&
+                (!u->weapon()->requiresLineOfSight() ||
+                 !m_field.blockedSegment(u->position(), picked->position()));
+            if (usable) {
+                target = picked;
+            } else {
+                u->clearOverrideTarget();
+                if (m_log != nullptr) {
+                    m_log->debug(QStringLiteral("command"),
+                                 QString::fromUtf8("%1 的指定目标不再可用，退回自动索敌")
+                                     .arg(u->id()));
+                }
+            }
+        }
+
+        if (target == nullptr) {
+            target = TargetSelector::nearest(*u, raw, m_field, m_visibility);
+        }
+
         u->setTargetId(target != nullptr ? target->id() : QString());
         u->setEngaging(target != nullptr);
     }

@@ -4,6 +4,7 @@
 
 #include "tst_battlefield.h"
 #include "tst_combat.h"
+#include "tst_command.h"
 #include "tst_geometry.h"
 #include "tst_log.h"
 #include "tst_scriptloader.h"
@@ -20,6 +21,9 @@ int main(int argc, char *argv[]) {
 
     TestCombat combat;
     status |= QTest::qExec(&combat, argc, argv);
+
+    TestCommand command;
+    status |= QTest::qExec(&command, argc, argv);
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);

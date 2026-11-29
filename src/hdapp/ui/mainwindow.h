@@ -9,6 +9,7 @@
 
 #include "core/log.h"
 #include "domain/battlefield.h"
+#include "domain/command.h"
 #include "sim/steprunner.h"
 
 class BattleView;
@@ -41,10 +42,16 @@ private slots:
     void onLoadScript();
     void onUnitPicked(const QString &unitId);
     void onTick();
+    void onHeadingRequested(double degrees);
+    void onHoldRequested();
+    void onPickTargetRequested();
+    void onClearOverrideRequested();
 
 private:
     void buildUi();
     void refresh();
+    void submitCommand(int type, double heading, const QString &targetId);
+    const UnitSnapshot *selectedUnit() const;
     void appendReport(const QString &line);
 
     BattleView *m_view = nullptr;
@@ -57,4 +64,6 @@ private:
     Log m_log{LogLevel::Info};
     std::unique_ptr<StepRunner> m_runner;
     QString m_scriptPath;
+    QString m_selectedUnitId;
+    bool m_pickingTarget = false;
 };

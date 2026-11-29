@@ -1,5 +1,6 @@
 #include "ui/panels.h"
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -76,7 +77,51 @@ InfoPanel::InfoPanel(QWidget *parent) : QWidget(parent) {
     m_table->verticalHeader()->setDefaultSectionSize(26);
     layout->addWidget(m_table, 1);
 
-    layout->addWidget(makeLabel(QString::fromUtf8("点击战场上的单元查看属性"), this));
+    // 指令区：改向、待命、指定目标、取消覆盖
+    auto *directionRow = new QHBoxLayout();
+    directionRow->setSpacing(6);
+    m_direction = new QComboBox(this);
+    m_direction->addItem(QString::fromUtf8("东"), 0.0);
+    m_direction->addItem(QString::fromUtf8("东南"), 45.0);
+    m_direction->addItem(QString::fromUtf8("南"), 90.0);
+    m_direction->addItem(QString::fromUtf8("西南"), 135.0);
+    m_direction->addItem(QString::fromUtf8("西"), 180.0);
+    m_direction->addItem(QString::fromUtf8("西北"), 225.0);
+    m_direction->addItem(QString::fromUtf8("北"), 270.0);
+    m_direction->addItem(QString::fromUtf8("东北"), 315.0);
+    m_headingButton = new QPushButton(QString::fromUtf8("改向"), this);
+    directionRow->addWidget(m_direction, 1);
+    directionRow->addWidget(m_headingButton);
+    layout->addLayout(directionRow);
+
+    auto *actionRow = new QHBoxLayout();
+    actionRow->setSpacing(6);
+    m_holdButton = new QPushButton(QString::fromUtf8("待命"), this);
+    m_targetButton = new QPushButton(QString::fromUtf8("指定目标"), this);
+    m_clearButton = new QPushButton(QString::fromUtf8("取消覆盖"), this);
+    actionRow->addWidget(m_holdButton);
+    actionRow->addWidget(m_targetButton);
+    actionRow->addWidget(m_clearButton);
+    layout->addLayout(actionRow);
+
+    layout->addWidget(makeLabel(QString::fromUtf8("选中在场单元后可下达指令"), this));
+
+    connect(m_headingButton, &QPushButton::clicked, this, [this]() {
+        emit headingRequested(m_direction->currentData().toDouble());
+    });
+    connect(m_holdButton, &QPushButton::clicked, this, &InfoPanel::holdRequested);
+    connect(m_targetButton, &QPushButton::clicked, this, &InfoPanel::pickTargetRequested);
+    connect(m_clearButton, &QPushButton::clicked, this, &InfoPanel::clearOverrideRequested);
+
+    setCommandEnabled(false);
+}
+
+void InfoPanel::setCommandEnabled(bool enabled) {
+    m_headingButton->setEnabled(enabled);
+    m_holdButton->setEnabled(enabled);
+    m_targetButton->setEnabled(enabled);
+    m_clearButton->setEnabled(enabled);
+    m_direction->setEnabled(enabled);
 }
 
 void InfoPanel::setRow(int row, const QString &value) {

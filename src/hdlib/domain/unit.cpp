@@ -54,6 +54,8 @@ void Unit::applyDamage(int damage) {
         m_state = UnitState::Dead;
         m_deathCause = DeathCause::Destroyed;
         m_targetId.clear();
+        m_overrideTarget.clear();
+        m_holding = false;
     }
 }
 
@@ -89,10 +91,19 @@ void Unit::retire(DeathCause cause) {
     m_state = UnitState::Dead;
     m_deathCause = cause;
     m_targetId.clear();
+    m_overrideTarget.clear();
 }
 
 void Unit::update(double dt, const TerrainProbe &probe) {
     if (!isAlive() || m_state == UnitState::Waiting) {
+        return;
+    }
+
+    // 待命：不位移，但保持存活并可交战
+    if (m_holding) {
+        if (m_state == UnitState::Moving) {
+            m_state = UnitState::Stopped;
+        }
         return;
     }
 

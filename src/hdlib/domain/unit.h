@@ -72,6 +72,15 @@ public:
     const QString &targetId() const { return m_targetId; }
     void setTargetId(const QString &id) { m_targetId = id; }
 
+    // 玩家指定的目标。非空时优先于自动索敌；目标失效后由推演层清除。
+    const QString &overrideTarget() const { return m_overrideTarget; }
+    void setOverrideTarget(const QString &id) { m_overrideTarget = id; }
+    void clearOverrideTarget() { m_overrideTarget.clear(); }
+
+    // 待命：为真时本步不位移。改变方向或清除覆盖即解除。
+    bool isHolding() const { return m_holding; }
+    void setHolding(bool holding) { m_holding = holding; }
+
     // ---- 状态机 ----
     // 到上场步号时由推演层调用，Waiting → Moving。
     void activate();
@@ -101,4 +110,6 @@ private:
     QString m_targetId;
     UnitState m_state = UnitState::Waiting;
     DeathCause m_deathCause = DeathCause::None;
+    QString m_overrideTarget;
+    bool m_holding = false;
 };

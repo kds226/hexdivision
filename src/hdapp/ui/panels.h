@@ -7,6 +7,7 @@
 
 #include "domain/snapshot.h"
 
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -21,10 +22,24 @@ public:
     void showUnit(const UnitSnapshot &unit);
     void clear();
 
+    // 只有选中本方单元时才允许下达指令
+    void setCommandEnabled(bool enabled);
+
+signals:
+    void headingRequested(double degrees);
+    void holdRequested();
+    void pickTargetRequested();
+    void clearOverrideRequested();
+
 private:
     void setRow(int row, const QString &value);
 
     QTableWidget *m_table = nullptr;
+    QComboBox *m_direction = nullptr;
+    QPushButton *m_headingButton = nullptr;
+    QPushButton *m_holdButton = nullptr;
+    QPushButton *m_targetButton = nullptr;
+    QPushButton *m_clearButton = nullptr;
 };
 
 // 推演控制区：开始、暂停、继续、单步、重置与载入脚本。

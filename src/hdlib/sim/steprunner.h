@@ -13,6 +13,7 @@
 
 #include "core/log.h"
 #include "domain/battlefield.h"
+#include "domain/command.h"
 #include "domain/combat.h"
 #include "domain/snapshot.h"
 #include "domain/targeting.h"
@@ -39,6 +40,15 @@ public:
     // 回到开局状态。步号归零、单元复原、随机数按当前种子重新播种。
     void reset();
 
+    // 提交一条指令。立即校验并返回回执，指令在下一步生效。
+    CommandReceipt submit(const Command &command);
+
+    // 取走待读回执。
+    QVector<CommandReceipt> takeReceipts();
+
+    // 生成指令编号。界面用。
+    static QString makeCommandId();
+
     // 推进一步。
     void step();
 
@@ -55,6 +65,8 @@ public:
 
 private:
     void buildUnits(const LoadResult &script);
+    void applyCommands();
+    Unit *findUnit(const QString &unitId) const;
     void phaseSpawn();
     void phaseMove();
     void phaseTarget();
@@ -69,6 +81,9 @@ private:
     // 型号对象长期持有，单元只保存其指针。
     std::vector<std::unique_ptr<WeaponType>> m_weapons;
     std::vector<std::unique_ptr<Unit>> m_units;
+
+    QVector<Command> m_pending;
+    QVector<CommandReceipt> m_receipts;
 
     ModifierChain m_chain;
     AlwaysVisible m_visibility;

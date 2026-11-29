@@ -18,6 +18,7 @@ HEADERS += \
     core/log.h \
     domain/battlefield.h \
     domain/combat.h \
+    domain/command.h \
     domain/geometry.h \
     domain/snapshot.h \
     domain/targeting.h \

@@ -72,6 +72,11 @@ void MainWindow::buildUi() {
     connect(m_control, &ControlPanel::resetRequested, this, &MainWindow::onReset);
     connect(m_control, &ControlPanel::loadScriptRequested, this, &MainWindow::onLoadScript);
     connect(m_view, &BattleView::unitPicked, this, &MainWindow::onUnitPicked);
+    connect(m_info, &InfoPanel::headingRequested, this, &MainWindow::onHeadingRequested);
+    connect(m_info, &InfoPanel::holdRequested, this, &MainWindow::onHoldRequested);
+    connect(m_info, &InfoPanel::pickTargetRequested, this, &MainWindow::onPickTargetRequested);
+    connect(m_info, &InfoPanel::clearOverrideRequested, this,
+            &MainWindow::onClearOverrideRequested);
     connect(m_timer, &QTimer::timeout, this, &MainWindow::onTick);
 }
 
@@ -156,12 +161,89 @@ void MainWindow::onUnitPicked(const QString &unitId) {
         return;
     }
     const Snapshot s = m_runner->snapshot();
+    const UnitSnapshot *picked = nullptr;
     for (const UnitSnapshot &u : s.units) {
         if (u.id == unitId) {
-            m_info->showUnit(u);
-            return;
+            picked = &u;
+            break;
         }
     }
+    if (picked == nullptr) {
+        return;
+    }
+
+    // 指定目标模式：这一下点选用来选目标，不改变当前选中的单元
+    if (m_pickingTarget) {
+        m_pickingTarget = false;
+        statusBar()->showMessage(QString::fromUtf8("就绪"));
+        submitCommand(static_cast<int>(CmdType::SetTarget), 0.0, picked->id);
+        return;
+    }
+
+    m_selectedUnitId = unitId;
+    m_info->showUnit(*picked);
+    m_info->setCommandEnabled(picked->state != UnitState::Dead);
+}
+
+const UnitSnapshot *MainWindow::selectedUnit() const {
+    if (!m_runner || m_selectedUnitId.isEmpty()) {
+        return nullptr;
+    }
+    const Snapshot s = m_runner->snapshot();
+    for (const UnitSnapshot &u : s.units) {
+        if (u.id == m_selectedUnitId) {
+            static UnitSnapshot cache;
+            cache = u;
+            return &cache;
+        }
+    }
+    return nullptr;
+}
+
+void MainWindow::submitCommand(int type, double heading, const QString &targetId) {
+    const UnitSnapshot *unit = selectedUnit();
+    if (unit == nullptr) {
+        appendReport(QString::fromUtf8("请先选中一个在场单元"));
+        return;
+    }
+
+    Command command;
+    command.id = StepRunner::makeCommandId();
+    command.side = unit->side;
+    command.unitId = unit->id;
+    command.type = static_cast<CmdType>(type);
+    command.heading = heading;
+    command.targetId = targetId;
+
+    const CommandReceipt receipt = m_runner->submit(command);
+    if (receipt.accepted) {
+        appendReport(QString::fromUtf8("指令 %1 已接受，将于第 %2 步生效")
+                         .arg(command.id)
+                         .arg(receipt.appliedStep));
+    } else {
+        appendReport(QString::fromUtf8("指令 %1 被拒绝：%2").arg(command.id, receipt.reason));
+    }
+}
+
+void MainWindow::onHeadingRequested(double degrees) {
+    submitCommand(static_cast<int>(CmdType::SetHeading), degrees, QString());
+}
+
+void MainWindow::onHoldRequested() {
+    submitCommand(static_cast<int>(CmdType::Hold), 0.0, QString());
+}
+
+void MainWindow::onPickTargetRequested() {
+    if (selectedUnit() == nullptr) {
+        appendReport(QString::fromUtf8("请先选中一个在场单元"));
+        return;
+    }
+    m_pickingTarget = true;
+    statusBar()->showMessage(QString::fromUtf8("请点击战场上的敌方单元作为目标"));
+}
+
+void MainWindow::onClearOverrideRequested() {
+    submitCommand(static_cast<int>(CmdType::ClearOverride), 0.0, QString());
 }
 
 void MainWindow::onTick() {
@@ -201,6 +283,35 @@ void MainWindow::refresh() {
 
     const Snapshot s = m_runner->snapshot();
     m_view->applySnapshot(s);
+
+    // 指令执行回执
+    for (const CommandReceipt &receipt : m_runner->takeReceipts()) {
+        if (receipt.accepted) {
+            appendReport(QString::fromUtf8("指令 %1 已在第 %2 步生效")
+                             .arg(receipt.id)
+                             .arg(receipt.appliedStep));
+        } else {
+            appendReport(
+                QString::fromUtf8("指令 %1 未执行：%2").arg(receipt.id, receipt.reason));
+        }
+    }
+
+    // 选中单元失效后清理状态
+    if (!m_selectedUnitId.isEmpty()) {
+        bool stillAlive = false;
+        for (const UnitSnapshot &u : s.units) {
+            if (u.id == m_selectedUnitId) {
+                stillAlive = true;
+                m_info->showUnit(u);
+                break;
+            }
+        }
+        if (!stillAlive) {
+            m_selectedUnitId.clear();
+            m_info->clear();
+            m_info->setCommandEnabled(false);
+        }
+    }
     m_control->setStepNo(s.stepNo);
     m_control->setFinished(s.finished);
     m_report->appendLine(m_runner->reportText());

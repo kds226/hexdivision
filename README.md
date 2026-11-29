@@ -53,6 +53,17 @@ hexdivision/
 
 项目文档 7 份（README、工程规范、需求、概要设计、详细设计、测试报告、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
 
+## 构建与运行
+
+```bash
+cd build
+qmake ../src/hddivision.pro
+mingw32-make -j4
+./hdapp3d/release/hddivision3d.exe
+```
+
+main 分支只构建 3D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。
+
 ## 参与方式
 
 1. 动手前读一遍 [CONTRIBUTING.md](CONTRIBUTING.md)；

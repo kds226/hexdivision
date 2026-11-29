@@ -374,6 +374,9 @@ public:
         m_shots.push_back({from,to,0.0f});
         ensureFxTimer();
     }
+    std::vector<QVector3D> m_deployCells;
+    void setDeployCells(const std::vector<QVector3D> &freeCells) override { m_deployCells=freeCells; update(); }
+
     void addExplosion(const QVector3D &pos) override {
         m_booms.push_back({pos,0.0f});
         ensureFxTimer();
@@ -890,6 +893,41 @@ void main(){}
             glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
         }
         const float usize[4]={10.0f,9.0f,8.5f,9.5f};
+        if (m_deployMode && !m_deployCells.empty()) {
+            for (const auto &c : m_deployCells) {
+                QMatrix4x4 mm; mm.translate(c.x(), terrainHeight(c.x(),c.z())+0.35f, c.z()); mm.scale(9.0f,0.5f,9.0f);
+                m_prog.setUniformValue(m_useColorLoc,0.0f);
+                m_prog.setUniformValue(m_colorLoc,QVector3D(0.22f,0.52f,0.28f));
+                m_prog.setUniformValue(m_modelLoc,mm);
+                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                glDisableVertexAttribArray(2);
+                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+            }
+        }
+        if (m_deployMode) {
+            for (const auto &u : m_simUnits) {
+                QMatrix4x4 base; base.translate(u.pos+QVector3D(0,0.6f,0)); base.scale(8.0f,0.8f,8.0f);
+                m_prog.setUniformValue(m_useColorLoc,0.0f);
+                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.55f,0.15f));
+                m_prog.setUniformValue(m_modelLoc,base);
+                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                glDisableVertexAttribArray(2);
+                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+                QMatrix4x4 mm; mm.translate(u.pos+QVector3D(0,16.0f,0)); mm.scale(2.0f,26.0f,2.0f);
+                m_prog.setUniformValue(m_useColorLoc,0.0f);
+                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.82f,0.25f));
+                m_prog.setUniformValue(m_modelLoc,mm);
+                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                glDisableVertexAttribArray(2);
+                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+            }
+        }
         for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading,usize[u.model],u.color);
         if (!m_shots.empty() || !m_booms.empty()) {
             auto drawFxBox=[&](const QVector3D &p,const QVector3D &size,const QVector3D &col){

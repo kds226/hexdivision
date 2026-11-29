@@ -43,6 +43,7 @@ public:
     void joinGame();
     void disconnectNet();
     void replayLast();
+    void autoDeploy();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
@@ -53,8 +54,8 @@ private:
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
     void clearDeploy();
-    void autoDeploy();
     void refreshTypeButtons();
+    void refreshDeployCells();
     void exportDeploy();
     void startDeployRun();
     void refresh();

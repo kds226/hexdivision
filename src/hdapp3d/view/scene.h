@@ -27,6 +27,7 @@ public:
     virtual void addShot(const QVector3D &from, const QVector3D &to) = 0;
     virtual void addExplosion(const QVector3D &pos) = 0;
     virtual QPoint projectToScreen(const QVector3D &world) = 0;
+    virtual void setDeployCells(const std::vector<QVector3D> &freeCells) = 0;
 };
 
 BattleScene *createBattleScene();

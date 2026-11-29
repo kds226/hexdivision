@@ -200,6 +200,7 @@ void MainWindow::demoDeploy() {
         m_gl->widget()->setCursor(Qt::CrossCursor);
         m_selType="tank"; m_selModel="medium"; m_selCost=160;
         refreshTypeButtons();
+        refreshDeployCells();
         rebuildDeployView();
         onGroundClick(QVector3D(-120,0,-40));
         onGroundClick(QVector3D(-90,0,-10));
@@ -332,19 +333,46 @@ void MainWindow::refreshTypeButtons() {
     }
 }
 
+void MainWindow::refreshDeployCells() {
+    std::vector<QVector3D> cells;
+    for (int gx=0; gx<50; ++gx) {
+        const double bx=gx*40.0+20.0;
+        if (bx>1000.0) break;
+        for (int gz=0; gz<30; ++gz) {
+            const double by=gz*40.0+20.0;
+            if (m_field.blocked(Vec2{bx,by})) continue;
+            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+        }
+    }
+    m_gl->setDeployCells(cells);
+}
+
 void MainWindow::autoDeploy() {
-    struct P { const char *type; const char *model; int cost; double x, y; double speed; };
+    struct P { const char *type; const char *model; int cost; double speed; };
     static const P ps[] = {
-        {"tank","medium",160,420,380,2.0}, {"tank","medium",160,520,520,2.0},
-        {"armor","ifv",120,380,640,3.0}, {"artillery","light",140,320,820,1.6},
-        {"infantry","rifle",60,600,760,1.4}, {"atgm","portable",100,680,560,2.2}
+        {"tank","medium",160,2.0}, {"tank","medium",160,2.0},
+        {"armor","ifv",120,3.0}, {"artillery","light",140,1.6},
+        {"infantry","rifle",60,1.4}, {"atgm","portable",100,2.2}
     };
+    std::vector<QVector3D> cells;
+    for (int gx=0; gx<50; ++gx) {
+        const double bx=gx*40.0+20.0;
+        if (bx>1000.0) break;
+        for (int gz=0; gz<30; ++gz) {
+            const double by=gz*40.0+20.0;
+            if (m_field.blocked(Vec2{bx,by})) continue;
+            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+        }
+    }
     m_deps.clear();
     m_budgetLeft=1200;
-    for (const auto &p : ps) {
+    const int want=qMin(int(sizeof(ps)/sizeof(ps[0])), int(cells.size()));
+    for (int i=0; i<want; ++i) {
+        const auto &p=ps[i];
         if (p.cost>m_budgetLeft) continue;
-        if (m_field.blocked(Vec2{p.x,p.y})) continue;
-        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),p.x,p.y,p.speed,p.cost});
+        const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
+        const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+150.0)*4.0;
+        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),bx,by,p.speed,p.cost});
         m_budgetLeft-=p.cost;
     }
     rebuildDeployView();
@@ -362,6 +390,7 @@ void MainWindow::toggleDeploy() {
             m_gl->widget()->setCursor(Qt::CrossCursor);
             if (m_deployHint) m_deployHint->show();
             refreshTypeButtons();
+            refreshDeployCells();
             rebuildDeployView();
         } else {
             refresh();
@@ -396,8 +425,10 @@ void MainWindow::rebuildDeployView() {
 
 void MainWindow::onGroundClick(const QVector3D &g) {
         if (!m_deploy) return;
-        const double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
-        if (bx<40.0||bx>960.0||by<40.0||by>1160.0) {
+        double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
+        bx=std::floor(bx/40.0)*40.0+20.0;
+        by=std::floor(by/40.0)*40.0+20.0;
+        if (bx<20.0||bx>980.0||by<20.0||by>1180.0) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左半场</span>"));
             return;
         }

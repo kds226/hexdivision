@@ -31,6 +31,19 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QCoreApplication>
+#include <QStringList>
+
+static QString asset(const QString &rel)
+{
+    const QString app=QCoreApplication::applicationDirPath();
+    const QStringList cands={ app+"/assets/"+rel, app+"/../../src/hdapp3d/assets/"+rel, app+"/../../../src/hdapp3d/assets/"+rel,
+                              QStringLiteral("E:/hexdivision/src/hdapp3d/assets/")+rel };
+    for (const QString &c : cands) if (QFile::exists(c)) return c;
+    return cands.last();
+}
+
+
 #include <QLineF>
 #include <functional>
 #include <QFontDatabase>
@@ -507,13 +520,13 @@ void main(){
             m_groundPos[i] = QVector3D(v[i*9], v[i*9+1], v[i*9+2]);
         }
 
-        const char *paths[]={"E:/hexdivision/_work/models/props/v_tree.obj","E:/hexdivision/_work/models/props/v_rock.obj",
-            "E:/hexdivision/_work/models/props/v_house.obj","E:/hexdivision/_work/models/props/v_grass.obj","E:/hexdivision/_work/models/props/v_bush.obj",
-            "E:/hexdivision/_work/models/props2/house2.obj","E:/hexdivision/_work/models/props2/house3.obj",
-            "E:/hexdivision/_work/models/props2/barrel.obj","E:/hexdivision/_work/models/props2/crate.obj","E:/hexdivision/_work/models/props2/fence.obj"};
-        for (int i=0;i<10;++i) { auto m=std::make_unique<Model>(); loadObj(QString::fromLatin1(paths[i]),*m); m_props.push_back(std::move(m)); }
-        const char *units[]={"E:/hexdivision/_work/models/v_tank.obj","E:/hexdivision/_work/models/v_apc.obj","E:/hexdivision/_work/models/v_mlrs.obj","E:/hexdivision/_work/models/v_radar.obj"};
-        for (int i=0;i<4;++i) { auto m=std::make_unique<Model>(); loadObj(QString::fromLatin1(units[i]),*m); m_units.push_back(std::move(m)); }
+        const QString paths[]={asset("/models/props/v_tree.obj"),asset("/models/props/v_rock.obj"),
+            asset("/models/props/v_house.obj"),asset("/models/props/v_grass.obj"),asset("/models/props/v_bush.obj"),
+            asset("/models/props2/house2.obj"),asset("/models/props2/house3.obj"),
+            asset("/models/props2/barrel.obj"),asset("/models/props2/crate.obj"),asset("/models/props2/fence.obj")};
+        for (int i=0;i<10;++i) { auto m=std::make_unique<Model>(); loadObj(paths[i],*m); m_props.push_back(std::move(m)); }
+        const QString units[]={asset("/models/v_tank.obj"),asset("/models/v_apc.obj"),asset("/models/v_mlrs.obj"),asset("/models/v_radar.obj")};
+        for (int i=0;i<4;++i) { auto m=std::make_unique<Model>(); loadObj(units[i],*m); m_units.push_back(std::move(m)); }
         makeCone(m_mountain, 9, QVector3D(0.13f,0.17f,0.11f), QVector3D(0.25f,0.27f,0.25f), QVector3D(0.58f,0.62f,0.66f));
         makeCone(m_hill, 16, QVector3D(0.17f,0.24f,0.13f), QVector3D(0.21f,0.30f,0.16f), QVector3D(0.24f,0.33f,0.18f));
         makeCone(m_ridge, 14, QVector3D(0.18f,0.17f,0.15f), QVector3D(0.28f,0.27f,0.24f), QVector3D(0.50f,0.51f,0.52f), 0.30f);
@@ -550,9 +563,9 @@ void main(){
         for (const auto &h : villageHouses())
             m_plants.push_back({h.model,QVector3D(h.x,terrainHeight(h.x,h.z)-0.6f,h.z),h.rot,h.scale});
         makeBox(m_box);
-        loadObj("E:/hexdivision/_work/models/mtn/mountains.obj", m_bigMtn);
-        loadObj("E:/hexdivision/_work/models/mtn/mountain.obj", m_smallMtn);
-        loadObj("E:/hexdivision/_work/models/mtn/bridge.obj", m_bridgeModel);
+        loadObj(asset("/models/mtn/mountains.obj"), m_bigMtn);
+        loadObj(asset("/models/mtn/mountain.obj"), m_smallMtn);
+        loadObj(asset("/models/mtn/bridge.obj"), m_bridgeModel);
         {
             unsigned int ms=555u;
             auto mr=[&](){ ms=ms*1664525u+1013904223u; return float(ms%10000)/10000.0f; };
@@ -1243,7 +1256,7 @@ public:
 
         m_timer=new QTimer(this);
         connect(m_timer,&QTimer::timeout,this,[this]{ stepOnce(); });
-        loadScript("E:/hexdivision/assets/scripts/bigmap.json");
+        loadScript(asset("/scripts/bigmap.json"));
     }
     void tick() { m_gl->update(); }
     QImage grabScene() { return m_gl->grabFramebuffer(); }
@@ -1363,13 +1376,13 @@ private:
             arr.append(o);
         }
         QJsonObject root; root["budget"]=1200; root["units"]=arr;
-        QFile f("E:/hexdivision/assets/scripts/deployed.json");
+        QFile f(asset("/scripts/deployed.json"));
         if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(root).toJson()); f.close(); }
         m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位</span>").arg(m_deps.size()));
     }
     void startDeployRun() {
         if (m_deps.empty()) return;
-        LoadResult base=ScriptLoader::load("E:/hexdivision/assets/scripts/bigmap.json",m_field);
+        LoadResult base=ScriptLoader::load(asset("/scripts/bigmap.json"),m_field);
         LoadResult script;
         script.ok=true; script.budget=1200;
         script.redCost=0; script.blueCost=base.blueCost;
@@ -1490,9 +1503,9 @@ int main(int argc,char**argv){
     QSurfaceFormat fmt; fmt.setVersion(3,3); fmt.setProfile(QSurfaceFormat::CoreProfile); fmt.setDepthBufferSize(24);
     QSurfaceFormat::setDefaultFormat(fmt);
     QApplication app(argc,argv);
-    QFontDatabase::addApplicationFont("E:/hexdivision/_work/gl3d/assets/fonts/Rajdhani-SemiBold.ttf");
-    QFontDatabase::addApplicationFont("E:/hexdivision/_work/gl3d/assets/fonts/Rajdhani-Bold.ttf");
-    QFontDatabase::addApplicationFont("E:/hexdivision/_work/gl3d/assets/fonts/ZCOOLQingKeHuangYou-Regular.ttf");
+    QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-SemiBold.ttf"));
+    QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-Bold.ttf"));
+    QFontDatabase::addApplicationFont(asset("/fonts/ZCOOLQingKeHuangYou-Regular.ttf"));
 
     QString shotPath, hudPath;
     const QStringList args = app.arguments();

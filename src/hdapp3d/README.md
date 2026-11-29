@@ -28,11 +28,21 @@ mingw32-make -j4
 | `--god` | 关闭战争迷雾 |
 | `--deploydemo` | 进入部署模式并放 3 个演示单位 |
 
-## 资源依赖
+## 资源
 
-模型、字体、图标当前按绝对路径读取：
+模型、字体、脚本在 `src/hdapp3d/assets/`，随仓库分发：
 
-- 模型：`_work/models/`（单位、道具）、`_work/models/mtn/`（山体、桥）
-- 字体与图标：`_work/gl3d/assets/`
+```
+assets/
+  models/units/   坦克、装甲、火箭炮、雷达
+  models/props/   树、石、房屋、草、木桶、木箱、栅栏
+  models/mtn/     山体、山
+  fonts/          Rajdhani、ZCOOL 庆科黄油体
+  scripts/        bigmap.json 想定
+```
 
-接入资源系统前，移动仓库需同步拷贝上述目录。
+运行期按以下顺序查找资源，找到即用：
+
+1. 可执行文件同级 `assets/`
+2. 仓库内 `src/hdapp3d/assets/`（源码树运行）
+3. 构建机绝对路径兜底

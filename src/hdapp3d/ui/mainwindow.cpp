@@ -388,6 +388,7 @@ void MainWindow::toggleDeploy() {
             m_gl->setFogEnabled(false);
             if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
             m_gl->widget()->setCursor(Qt::CrossCursor);
+            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("⚔  开战"));
             if (m_deployHint) m_deployHint->show();
             refreshTypeButtons();
             refreshDeployCells();
@@ -507,6 +508,11 @@ void MainWindow::startDeployRun() {
         m_selected.clear();
         m_gl->setFogEnabled(true);
         refresh();
+        if (m_deployHint) m_deployHint->hide();
+        m_gl->widget()->unsetCursor();
+        if (m_timer) m_timer->start(250);
+        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+        netNote(QString::fromUtf8("战斗开始：红方 %1 个单位").arg(m_deps.size()));
     }
 
 void MainWindow::refresh() {

@@ -44,6 +44,7 @@ public:
     void disconnectNet();
     void replayLast();
     void autoDeploy();
+    void startDeployRun();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
@@ -57,7 +58,6 @@ private:
     void refreshTypeButtons();
     void refreshDeployCells();
     void exportDeploy();
-    void startDeployRun();
     void refresh();
     void updateInfo();
     void stepOnce();

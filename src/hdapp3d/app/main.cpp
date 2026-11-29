@@ -25,6 +25,7 @@ int main(int argc,char**argv){
     for (int i=1;i<args.size();++i) {
         if (args[i]=="--deploydemo") w.demoDeploy();
         if (args[i]=="--deployauto") w.autoDeploy();
+        if (args[i]=="--deploystart") w.startDeployRun();
         if (args[i]=="--steps" && i+1<args.size()) w.advance(args[i+1].toInt());
         if (args[i]=="--god") w.setGodView();
         if (args[i]=="--replay") w.replayLast();

@@ -1,84 +1,135 @@
 # hexdivision
 
-可视化兵力部署与推演模拟系统。
+课程大作业项目：C++17 / Qt 5.14 的 RTS 式兵力部署与推演模拟系统，当前为 2.5D 等距视图。
 
-| 项 | 内容 |
+## 先看结论（30 秒版）
+
+- 现在能构建、能跑、能部署、能推演、能联机、能回放，13 个套件 121 项单元测试全部通过。
+- 当前 main 是 2.5D 等距视图（等距正交相机 + 低多边形模型），程序入口为 `build/hdapp3d/release/hddivision3d.exe`。
+- 主要短板是**手感与美术**（桥面穿插、单位无寻路、迷雾重建开销）、**交付 PDF 未重出**、**小组分工未填**；这些就是接下来要一起做的事。
+- 分支：`main` 开发用；`legacy-2d` 是旧 2D 版存档，`legacy-3d` 是纯 3D 版存档，**不要在存档分支上开发**。
+
+## 项目要做什么
+
+做一个红警式的实时战术推演：脚本生成红蓝双方兵力，玩家在部署阶段摆兵，开战后实时步进、自动索敌与交战，支持战争迷雾、单位指令、双人联机与回放。课程要求原文与逐条对照见 `course/`（课件材料不入库、不外传）。
+
+核心规则一句话：矩形战场（2000×1200）+ 脚本部署 + 实时步进 + 自动索敌 + 弹药与造价约束 + 10 类武器 × 3 型号 + 视野迷雾 + 联机。
+
+## 当前状态
+
+| 项 | 事实 |
 |---|---|
-| 项目代号 | HD |
-| 小组 | 第 1 组：邝代盛（组长，202405734048）、朱昊天、刘泽霖、胡日升 |
-| 技术栈 | C++17 / Qt 5.14（Widgets + OpenGL + SQL + Network） |
-| 当前阶段 | 编码与测试完成，2.5D 等距战场视图已并入主工程；需求、概要设计与详细设计待评审，交付件 PDF 待重出 |
+| 最新提交 | `4978de7`（main，工作区干净） |
+| 构建 | hdlib + hdapp3d 全量重编 0 错误 0 警告 |
+| 单测 | 13 套件 121 项全部通过（`build/tests/release/tests.exe`） |
+| 主程序 | `build/hdapp3d/release/hddivision3d.exe` |
+| 已完成 | 推演内核、脚本、联机（主机广播/客户端渲染）、SQLite 记录与回放、2.5D 视图、部署阶段、迷雾、单位指令、战报与交战特效 |
+| 未完成 | 交付 PDF 重出、小组分工表、寻路、桥面精细碰撞、迷雾性能优化、UI 自动化测试 |
 
-## 进度
+## 接下来做什么（优先级从高到低）
 
-- 需求：HD-SRS-001 v0.2——15 个功能域、77 条功能需求、13 条约束、21 条非功能需求，
-  采用「矩形战场 + 脚本部署 + 实时步进 + 自动索敌 + 弹药与造价约束 + 10 类武器 × 3 型号」，
-  双人联机为必须实现项。
-- 设计：HD-HLD-001 概要设计 v0.1（四层结构、16 个模块，清单已按 2.5D 版更新）、HD-DLD-001 详细设计 v0.1（数据结构、接口、算法）。
-- 代码：`hdlib` 14 个模块（domain 6、sim 3、core 1、infra 1、net 3）与 3 个头文件型公共定义；
-  `hdapp3d` 5 个模块（入口、资源、场景、主窗口、自绘控件）。编译零告警。
-- 测试：HD-STR-001 测试报告 v0.1；13 个套件、121 项单元测试全部通过。
-- 联机：双进程主从对推已跑通，每步快照写入 SQLite（`hddivision.db`），支持回放。
-- 待办、已知差异与变更记录：[docs/records.md](docs/records.md)。
+| 优先级 | 任务 | 说明 | 相关文档 |
+|---|---|---|---|
+| P0 | 真实双人联机验收 | 两台机器/两个进程跑完整一局，修连接、快照、指令回执中的问题 | `src/hdapp3d/README.md` 联机一节 |
+| P1 | 单位寻路与桥面 | 目前 MoveTo 是直线前进，遇水会卡；桥面高度已按桥抬升但栏杆仍穿插 | `docs/view-migration.md` 已知问题 |
+| P1 | 迷雾性能 | 每步重建植被批次，低配机器掉帧；改分块更新或屏幕空间遮罩 | 同上 |
+| P2 | 战斗手感 | 部署吸附、指令反馈、选中与目标连线、命中/爆炸节奏 | `docs/records.md` 待办 |
+| P2 | 美术统一 | 现有低多边形素材够用但不丰富；若换素材必须同一套风格 | `docs/view-migration.md` |
+| P0 | 交付文档 | SRS/HLD/DLD/STR 四份 PDF 仍是旧版；分工表空 | `docs/` |
 
-## 目录
+## 当前遇到的问题（接手前必看）
 
-```text
-hexdivision/
-├── README.md                       项目说明
-├── CONTRIBUTING.md                 工程规范（协作、文档、代码、质量、参考资源）
-├── docs/
-│   ├── requirements.md             软件需求规格说明书（含附录 A 型号表、附录 B 脚本格式）
-│   ├── design.md                   概要设计说明书
-│   ├── detailed-design.md          详细设计说明书
-│   ├── test-report.md              测试报告
-│   ├── view-migration.md            视图演进记录（3D → 2.5D）与已知问题
-│   ├── records.md                  阶段进度、分工、待办与变更记录
-│   ├── HD-SRS-001-requirements-v0.2.docx / .pdf
-│   ├── HD-HLD-001-design-v0.1.pdf
-│   ├── HD-DLD-001-detailed-design-v0.1.pdf
-│   └── HD-STR-001-test-report-v0.1.pdf
-├── course/                         课程材料：大作业要求梳理、原页截图、知识库
-├── assets/
-│   ├── diagrams/                   图表源文件（mermaid，8 张）
-│   ├── images/                     图表导出件（PNG，供交付件引用）
-│   └── scripts/                    想定脚本（bigmap.json、example.json）
-└── src/                            Qt 工程（qmake subdirs）
-    ├── hddivision.pro              顶层工程
-    ├── hdlib/                      静态库：领域层、推演层、基础层
-    ├── hdapp3d/                    2.5D 等距战场视图应用
-    └── tests/                      单元测试（Qt Test，13 套件）
-```
+1. **无寻路**：单位按方向直线走，遇水/障碍会僵住；跨河不保证走桥，只保证在桥面范围内抬高模型。
+2. **桥面穿插**：桥面加宽后仍可能与栏杆轻微穿插，没有碰撞体。
+3. **迷雾性能**：迷雾按实例重建植被批次，每步执行；低配机器可能掉帧。
+4. **UI 无自动化测试**：121 项都是 `hdlib` 单测，界面/联机靠手动清单（`docs/test-report.md`）。
+5. **交付件落后**：四份 PDF 与 md 正文已不同步，需重出；分工表未填。
+6. **环境固定**：只支持 Windows + Qt 5.14.2 MinGW 7.3；换工具链前先确认可构建。
 
-项目文档 7 份（README、工程规范、需求、概要设计、详细设计、测试报告、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
+## 上手步骤
 
-## 构建与运行
+1. 拉代码并切到 main：`git clone git@gitee.com:kds226/hexdivision.git && cd hexdivision`（私有仓库，先找组长加协作者）。
+2. 准备 Qt 5.14.2 + MinGW 7.3；本机约定路径 `E:\Qt`，命令行入口 `E:\Qt\qt-env.cmd`。
+3. 构建：
 
 ```bash
-# 先把 Qt 与 MinGW 的 bin 加进 PATH；Windows 可先运行 E:\Qt\qt-env.cmd
-mkdir -p build && cd build
+cd build
 qmake ../src/hddivision.pro
 mingw32-make -j4
-./hdapp3d/release/hddivision3d.exe    # 2.5D 主程序
-./tests/release/tests.exe             # 13 套件 121 项
 ```
 
-main 分支只构建 2.5D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。运行参数、联机与回放见
-[src/hdapp3d/README.md](src/hdapp3d/README.md)。
+4. 跑主程序：`./hdapp3d/release/hddivision3d.exe`
+5. 上手操作：
 
-## 参与方式
+| 操作 | 效果 |
+|---|---|
+| 左键点车辆 | 选中，车底出现金色方框 |
+| 右键点地面 | 已选中单位行走到该点（MoveTo，到达后待命） |
+| 左键拖拽 / 滚轮 | 平移 / 缩放视角 |
+| 部署 → 选兵种 → 点绿格 | 部署单位；右键删除；`示例` 一键放 6 个 |
+| `⚔ 开战` | 用部署结果替换红方，自动开始推演 |
+| 开房 / 加入 / 回放 / 断开 | 联机与回放 |
 
-1. 动手前读一遍 [CONTRIBUTING.md](CONTRIBUTING.md)；
-2. 代码写在自己的模块分支上（规范 §9.1、§9.2），**分支下必须有 README 写明输入输出**（规范 §9.3）；
-3. 新增文档先取编号（规范 §2.2），写完在 `docs/records.md` 的变更记录里登记；
-4. 提交信息写 `<类型>: <简述>`（规范 §6.1）；
-5. 基线冻结后的内容要改动，走变更流程（规范 §6.2）；
-6. 提交前对照规范 §8.2 的自检清单逐条过一遍。
+6. 调试参数（截图、跳过推演、开房/加入等）见 `src/hdapp3d/README.md`；常用：`--hud out.png`、`--steps 200 --god`、`--deploydemo --deployauto --deploystart`。
 
-课程知识点要求与本项目的逐条对照见
-`D:\虚拟C盘\大学计算\计算机软件基础\课程要求与知识点对照.md`——属课程侧材料，不在本仓库内。
+## 代码结构（改哪里）
 
-## 版权
+```text
+src/
+├── hdlib/            静态库，与界面无关，可单独测试
+│   ├── domain/       单元、武器、战场、索敌、伤害裁决
+│   ├── sim/          步进器、脚本加载
+│   ├── core/ infra/  日志、SQLite 记录
+│   ├── net/          协议、主机、客户端
+│   └── tests 由 src/tests 驱动
+├── hdapp3d/          2.5D 客户端
+│   ├── app/main.cpp  入口与自检参数
+│   ├── view/         地形、植被、单位、相机、迷雾、特效
+│   ├── ui/           主窗口、自绘控件
+│   ├── core/assets   资源路径解析
+│   └── assets/       模型、字体、想定脚本
+└── tests/            Qt Test 套件
+```
 
-课程课件及其转写件不入库、不外传；不使用商业游戏素材；参考的开源项目只借鉴思路、不复制代码。
-详见 [CONTRIBUTING.md](CONTRIBUTING.md) §7。
+- 改 `domain`/`sim` 的共享结构（快照、指令）要同步**界面、记录、联机**三处，详见 `docs/detailed-design.md`。
+- 构建产物、`_work/`、`build/` 不入库；不引入项目外第三方库。
+- 协作与代码规范见 `CONTRIBUTING.md`。
+
+## 分支与提交
+
+- `main`：唯一开发分支，合并前必须能构建且 121 项单测全过。
+- `legacy-2d` / `legacy-3d`：只存档，不开发。
+- 建议每人开 `feat/<模块>-<简述>` 分支，合并前同步 main。
+- 提交信息：`<type>(<scope>): <中文简述>`，例：`fix(view): 修正桥面高度`。
+- 推送前自检：构建零警告、单测通过、`git status` 干净。
+
+## 建议分工（草案，待组长确认）
+
+| 人 | 方向 | 主要文件 |
+|---|---|---|
+| 邝代盛 | 总体、推演/联机、评审 | `hdlib/sim`、`hdlib/net`、文档 |
+| 朱昊天 | 视图与地图、特效 | `hdapp3d/view` |
+| 刘泽霖 | 部署与指令交互、HUD | `hdapp3d/ui` |
+| 胡日升 | 测试、记录与回放、交付文档 | `src/tests`、`hdlib/infra`、`docs/` |
+
+分工不是硬边界，按当前问题优先级互相补位。
+
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| `docs/requirements.md` | 需求规格（功能域、约束、型号表、脚本格式） |
+| `docs/design.md` | 概要设计（分层、16 个模块、依赖） |
+| `docs/detailed-design.md` | 详细设计（数据结构、接口、算法） |
+| `docs/test-report.md` | 测试报告（环境、用例、缺陷） |
+| `docs/view-migration.md` | 视图演进（2D → 3D → 2.5D）与当前已知问题 |
+| `docs/records.md` | 阶段进度、待办、变更记录 |
+| `src/hdapp3d/README.md` | 客户端构建、参数、操作、联机与部署细节 |
+| `CONTRIBUTING.md` | 协作、文档、代码、质量规范 |
+
+## 环境与素材
+
+- 支持环境：Windows 11 + Qt 5.14.2（MinGW 7.3 64 位）；无 Linux/macOS 构建验证。
+- 模型素材：Quaternius 等 CC0 资源，已入库；课程课件不入库、不外传。
+- 资源查找顺序：程序同级 `assets/` → 源码树 `src/hdapp3d/assets/`。
+- 想定脚本在 `src/hdapp3d/assets/scripts/`，格式见需求文档附录 B。

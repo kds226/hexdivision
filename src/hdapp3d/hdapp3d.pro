@@ -24,4 +24,9 @@ HEADERS += \
     ui/widgets.h \
     ui/mainwindow.h
 
-SOURCES += app/main.cpp
+SOURCES += \
+    app/main.cpp \
+    view/scene.cpp \
+    core/assets.cpp \
+    ui/widgets.cpp \
+    ui/mainwindow.cpp

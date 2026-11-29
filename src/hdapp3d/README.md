@@ -50,8 +50,10 @@ assets/
 
 | 文件 | 职责 |
 |---|---|
-| `app/main.cpp` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
-| `view/scene.h` | 场景：地形/布局、模型加载、GLW 渲染与交互 |
-| `ui/mainwindow.h` | 主窗口：推演控制、部署、指令、日志 |
-| `ui/widgets.h` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
-| `core/assets.h` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |
+| \`app/main.cpp\` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
+| \`view/scene.h\` / \`scene.cpp\` | 场景：地形布局、模型加载、GLW 渲染与相机；对外只暴露 \`BattleScene\` 接口与 \`createBattleScene()\` |
+| \`ui/mainwindow.h\` / \`mainwindow.cpp\` | 主窗口：推演控制、部署、指令、日志 |
+| \`ui/widgets.h\` / \`widgets.cpp\` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
+| \`core/assets.h\` / \`assets.cpp\` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |
+
+\`scene.h\` 只含 \`SimUnit\`、\`BattleScene\` 接口与 \`registerMapObstacles()\`；GLW 及地形实现都在 \`scene.cpp\`，主窗口不依赖具体渲染类。

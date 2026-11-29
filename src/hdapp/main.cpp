@@ -8,7 +8,11 @@
 #include <QTextStream>
 #include <QTimer>
 
+#include <memory>
+
 #include "core/log.h"
+#include "net/client.h"
+#include "net/server.h"
 #include "domain/battlefield.h"
 #include "sim/scriptloader.h"
 #include "sim/steprunner.h"
@@ -60,6 +64,121 @@ int runSimulation(const QString &scriptPath, int steps) {
     return 0;
 }
 
+// 主机模式：载入脚本、按节拍推进、每步广播快照，并把客户端指令转给推演。
+int runHost(const QString &scriptPath, int steps, quint16 port) {
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+
+    Battlefield field(2000.0, 1200.0);
+    Log log(LogLevel::Warn);
+
+    const LoadResult script = ScriptLoader::load(scriptPath, field);
+    if (!script.ok) {
+        for (const ScriptError &error : script.errors) {
+            out << QString::fromUtf8("脚本错误：") << error.message << Qt::endl;
+        }
+        return 1;
+    }
+
+    auto runner = std::make_shared<StepRunner>(field, script, &log);
+    runner->setSeed(12345);
+
+    auto server = std::make_shared<GameServer>();
+    if (!server->listen(port)) {
+        out << QString::fromUtf8("监听失败") << Qt::endl;
+        return 1;
+    }
+    out << QString::fromUtf8("主机已监听端口 %1").arg(server->serverPort()) << Qt::endl;
+
+    // 客户端下发的指令转给推演，回执广播回去
+    QObject::connect(server.get(), &GameServer::commandReceived, server.get(),
+                     [runner, server](const Command &command) {
+                         const CommandReceipt receipt = runner->submit(command);
+                         server->broadcastReceipt(receipt);
+                     });
+
+    server->broadcastSnapshot(runner->snapshot());
+
+    auto stepCount = std::make_shared<int>(0);
+    auto timer = new QTimer();
+    QObject::connect(timer, &QTimer::timeout, timer, [=]() {
+        if (runner->finished() || *stepCount >= steps) {
+            timer->stop();
+            QTextStream stream(stdout);
+            stream.setCodec("UTF-8");
+            stream << runner->reportText() << Qt::endl;
+            stream.flush();
+            // 留出时间把最后一帧发给客户端
+            QTimer::singleShot(400, []() { QCoreApplication::quit(); });
+            return;
+        }
+        runner->step();
+        ++(*stepCount);
+        server->broadcastSnapshot(runner->snapshot());
+        for (const CommandReceipt &receipt : runner->takeReceipts()) {
+            server->broadcastReceipt(receipt);
+        }
+    });
+    timer->start(50);
+    return QCoreApplication::exec();
+}
+
+// 客户端模式：连接主机，打印收到的每一步，满步数或超时后退出。
+int runJoin(const QString &host, quint16 port, int timeoutMs) {
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+
+    auto client = new GameClient();
+    auto received = std::make_shared<int>(0);
+
+    QObject::connect(client, &GameClient::accepted, client, [client, host]() {
+        QTextStream out(stdout);
+        out.setCodec("UTF-8");
+        out << QString::fromUtf8("已接入主机 %1，本端为 %2")
+                   .arg(host, client->side() == Side::Red ? QString::fromUtf8("红方")
+                                                          : QString::fromUtf8("蓝方"))
+            << Qt::endl;
+        out.flush();
+    });
+
+    QObject::connect(client, &GameClient::rejected, client, [](const QString &reason) {
+        QTextStream out(stdout);
+        out.setCodec("UTF-8");
+        out << QString::fromUtf8("主机拒绝：") << reason << Qt::endl;
+        out.flush();
+    });
+
+    QObject::connect(client, &GameClient::snapshotReceived, client,
+                     [received](const Snapshot &snapshot) {
+                         ++(*received);
+                         QTextStream out(stdout);
+                         out.setCodec("UTF-8");
+                         out << QString::fromUtf8("第 %1 步　红方 %2 / 蓝方 %3")
+                                    .arg(snapshot.stepNo)
+                                    .arg(snapshot.redAlive)
+                                    .arg(snapshot.blueAlive)
+                             << Qt::endl;
+                         out.flush();
+                     });
+
+    QObject::connect(client, &GameClient::receiptReceived, client,
+                     [](const CommandReceipt &receipt) {
+                         QTextStream out(stdout);
+                         out.setCodec("UTF-8");
+                         out << QString::fromUtf8("回执 %1：%2")
+                                    .arg(receipt.id,
+                                         receipt.accepted ? QString::fromUtf8("已接受")
+                                                          : receipt.reason)
+                             << Qt::endl;
+                         out.flush();
+                     });
+
+    client->connectTo(host, port, Side::Blue);
+
+    QTimer::singleShot(timeoutMs, []() { QCoreApplication::quit(); });
+    return QCoreApplication::exec();
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -71,6 +190,39 @@ int main(int argc, char *argv[]) {
 
     if (args.contains(QStringLiteral("--version"))) {
         return printVersion();
+    }
+
+    // --serve <脚本路径> [--port N] [--steps N]：作为主机广播推演
+    const int serveIndex = args.indexOf(QStringLiteral("--serve"));
+    if (serveIndex >= 0 && serveIndex + 1 < args.size()) {
+        int steps = 200;
+        const int stepsIndex = args.indexOf(QStringLiteral("--steps"));
+        if (stepsIndex >= 0 && stepsIndex + 1 < args.size()) {
+            steps = args.at(stepsIndex + 1).toInt();
+        }
+        quint16 port = 45454;
+        const int portIndex = args.indexOf(QStringLiteral("--port"));
+        if (portIndex >= 0 && portIndex + 1 < args.size()) {
+            port = static_cast<quint16>(args.at(portIndex + 1).toUShort());
+        }
+        return runHost(args.at(serveIndex + 1), steps, port);
+    }
+
+    // --connect <端口> [--host 地址] [--timeout 毫秒]：作为客户端接入
+    const int connectIndex = args.indexOf(QStringLiteral("--connect"));
+    if (connectIndex >= 0 && connectIndex + 1 < args.size()) {
+        const quint16 port = static_cast<quint16>(args.at(connectIndex + 1).toUShort());
+        QString host = QStringLiteral("127.0.0.1");
+        const int hostIndex = args.indexOf(QStringLiteral("--host"));
+        if (hostIndex >= 0 && hostIndex + 1 < args.size()) {
+            host = args.at(hostIndex + 1);
+        }
+        int timeoutMs = 5000;
+        const int timeoutIndex = args.indexOf(QStringLiteral("--timeout"));
+        if (timeoutIndex >= 0 && timeoutIndex + 1 < args.size()) {
+            timeoutMs = args.at(timeoutIndex + 1).toInt();
+        }
+        return runJoin(host, port, timeoutMs);
     }
 
     // --simulate <脚本路径> [--steps N]

@@ -46,3 +46,12 @@ assets/
 1. 可执行文件同级 `assets/`
 2. 仓库内 `src/hdapp3d/assets/`（源码树运行）
 3. 构建机绝对路径兜底
+## 模块
+
+| 文件 | 职责 |
+|---|---|
+| `app/main.cpp` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
+| `view/scene.h` | 场景：地形/布局、模型加载、GLW 渲染与交互 |
+| `ui/mainwindow.h` | 主窗口：推演控制、部署、指令、日志 |
+| `ui/widgets.h` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
+| `core/assets.h` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |

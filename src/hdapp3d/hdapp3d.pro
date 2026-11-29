@@ -1,4 +1,4 @@
-# 3D 战场视图。链接 hdlib，渲染与交互代码集中在本工程 main.cpp。
+# 3D 战场视图。链接 hdlib，按 view / ui / core / app 分层。
 
 QT += core gui widgets opengl svg network sql
 
@@ -18,4 +18,10 @@ CONFIG(debug, debug|release) {
     LIBS += -L$$OUT_PWD/../hdlib/release -lhdlib
 }
 
-SOURCES += main.cpp
+HEADERS += \
+    core/assets.h \
+    view/scene.h \
+    ui/widgets.h \
+    ui/mainwindow.h
+
+SOURCES += app/main.cpp

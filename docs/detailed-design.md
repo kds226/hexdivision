@@ -18,7 +18,7 @@
 
 ### 1.2 范围
 
-覆盖一期全部模块（`domain/*`、`sim/*`、`core/log`、`net/*`、`ui/*`）与二期预留接口
+覆盖一期全部模块（`domain/*`、`sim/*`、`core/log`、`net/*`、`hdapp3d` 的 `view/*` 与 `ui/*`）与二期预留接口
 （`infra/recordstore`）。不含界面美术细节与部署说明。
 
 ### 1.3 引用

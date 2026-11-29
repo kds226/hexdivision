@@ -7,14 +7,14 @@
 | 项目代号 | HD |
 | 小组 | 第 1 组：邝代盛（组长，202405734048）、朱昊天、刘泽霖、胡日升 |
 | 技术栈 | C++17 / Qt 5.14（Widgets + OpenGL + SQL + Network） |
-| 当前阶段 | 编码与测试完成，3D 战场视图已并入主工程；需求、概要设计与详细设计待评审，交付件 PDF 待重出 |
+| 当前阶段 | 编码与测试完成，2.5D 等距战场视图已并入主工程；需求、概要设计与详细设计待评审，交付件 PDF 待重出 |
 
 ## 进度
 
 - 需求：HD-SRS-001 v0.2——15 个功能域、77 条功能需求、13 条约束、21 条非功能需求，
   采用「矩形战场 + 脚本部署 + 实时步进 + 自动索敌 + 弹药与造价约束 + 10 类武器 × 3 型号」，
   双人联机为必须实现项。
-- 设计：HD-HLD-001 概要设计 v0.1（四层结构、16 个模块，清单待与 3D 版对照）、HD-DLD-001 详细设计 v0.1（数据结构、接口、算法）。
+- 设计：HD-HLD-001 概要设计 v0.1（四层结构、16 个模块，清单已按 2.5D 版更新）、HD-DLD-001 详细设计 v0.1（数据结构、接口、算法）。
 - 代码：`hdlib` 14 个模块（domain 6、sim 3、core 1、infra 1、net 3）与 3 个头文件型公共定义；
   `hdapp3d` 5 个模块（入口、资源、场景、主窗口、自绘控件）。编译零告警。
 - 测试：HD-STR-001 测试报告 v0.1；13 个套件、121 项单元测试全部通过。
@@ -32,7 +32,7 @@ hexdivision/
 │   ├── design.md                   概要设计说明书
 │   ├── detailed-design.md          详细设计说明书
 │   ├── test-report.md              测试报告
-│   ├── 3d-migration.md             3D 战场迁移计划与已知问题
+│   ├── view-migration.md            视图演进记录（3D → 2.5D）与已知问题
 │   ├── records.md                  阶段进度、分工、待办与变更记录
 │   ├── HD-SRS-001-requirements-v0.2.docx / .pdf
 │   ├── HD-HLD-001-design-v0.1.pdf
@@ -46,7 +46,7 @@ hexdivision/
 └── src/                            Qt 工程（qmake subdirs）
     ├── hddivision.pro              顶层工程
     ├── hdlib/                      静态库：领域层、推演层、基础层
-    ├── hdapp3d/                    3D 战场视图应用
+    ├── hdapp3d/                    2.5D 等距战场视图应用
     └── tests/                      单元测试（Qt Test，13 套件）
 ```
 
@@ -59,11 +59,11 @@ hexdivision/
 mkdir -p build && cd build
 qmake ../src/hddivision.pro
 mingw32-make -j4
-./hdapp3d/release/hddivision3d.exe    # 3D 主程序
+./hdapp3d/release/hddivision3d.exe    # 2.5D 主程序
 ./tests/release/tests.exe             # 13 套件 121 项
 ```
 
-main 分支只构建 3D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。运行参数、联机与回放见
+main 分支只构建 2.5D 版；2D 版存档在 `legacy-2d` 分支，不参与构建。运行参数、联机与回放见
 [src/hdapp3d/README.md](src/hdapp3d/README.md)。
 
 ## 参与方式

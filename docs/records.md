@@ -37,16 +37,16 @@
 
 按「体验 → 文档与过程 → 硬性要求 → 加分项 → 交付 → 收尾」推进，完成一项勾一项；括号内为验收依据。
 
-- [x] T1 主分支切换为 3D 单链路；2D 版存档到 `legacy-2d` 分支
-- [x] T2 3D 视图并入主工程（`src/hdapp3d`），qmake 一键构建
-- [x] T3 3D 地图：手工布局山系、村庄、桥、麦田、湖、河
+- [x] T1 主分支切换为 2.5D 单链路；2D 版存档到 `legacy-2d` 分支
+- [x] T2 视图并入主工程（`src/hdapp3d`），qmake 一键构建
+- [x] T3 2.5D 地图：手工布局山系、村庄、桥、麦田、湖、河
 - [x] T4 部署阶段：放置、右键删除、预算、导出 JSON
 - [x] T5 HUD、单位卡、战报、小地图、迷雾、目标连线
 - [x] T6 源码按规范拆分模块（view / ui / core / app，.h/.cpp 分离）
 - [ ] T7 资源改为工程内相对路径或 qrc，去掉 `_work` 依赖
-- [x] T8 联机与回放接入 3D 视图（主机广播、客户端渲染、指令上传、SQLite 记录与回放）
+- [x] T8 联机与回放接入视图（主机广播、客户端渲染、指令上传、SQLite 记录与回放）
 - [x] T9 交战表现：曳光弹、命中闪光、爆炸粒子、伤害数字、损失/击毁事件日志
-- [ ] T10 文档：设计两份的模块清单同步 3D（仍写 `ui/battleview`、`ui/panels`）；重出 PDF；补分工
+- [ ] T10 文档：设计两份模块清单已同步 2.5D；交付 PDF 待重出；小组分工待补
       （README、`src/README`、3D 应用 README、测试报告已同步）
 - [ ] T11 回归：构建零告警、单测全过、演示脚本
 
@@ -62,10 +62,10 @@
 ### 2026-11-29 · 文档与实现对齐（第一轮）
 
 **README**：进度按需求、设计、代码、测试、联机五项列事实；模块数与测试数按当前代码重算——
-`hdlib` 14 个模块、`hdapp3d` 5 个模块、13 套件 121 项；目录树补 `docs/3d-migration.md` 与 `assets/scripts/`。
+`hdlib` 14 个模块、`hdapp3d` 5 个模块、13 套件 121 项；目录树补 `docs/view-migration.md`（原 3d-migration.md）与 `assets/scripts/`。
 
 **`src/README`**：按 3D 单链路重写，产物与运行命令改为 `hddivision3d.exe` 与 `tests.exe`；
-删去 `--version` 冒烟检查（3D 版无此参数）；补「新测试要在 `main_tests.cpp` 注册」。
+删去 `--version` 冒烟检查（应用无此参数）；补「新测试要在 `main_tests.cpp` 注册」。
 
 **`hdapp3d/README`**：补 `--deployauto`、`--deploystart`、`--selectfirst` 三个参数；
 修正被反斜杠转义、显示成字面反引号的模块表；补标题前空行。
@@ -77,8 +77,7 @@
 3D 迁移计划 M6 标为「联机与回放已完成」；工程规范 §1 的 `scope.md`、`feasibility.md`、
 `maintenance.md` 三处不存在的路径改为指向实际位置。
 
-**待做**：概要设计与详细设计的模块清单仍写 2D 版的 `ui/battleview`、`ui/panels`，与
-`view/scene`、`ui/widgets` 不一致；四份交付件 PDF 未重出；小组分工表未填。
+**后续**：两份设计文档的模块清单已同步 2.5D（`view/scene`、`ui/widgets`）；四份交付件 PDF 未重出；小组分工表未填。
 
 ### 2026-11-29 · 3D 视图并入主工程，2D 版存档
 

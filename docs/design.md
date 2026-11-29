@@ -70,28 +70,30 @@
 | 11 | `net/protocol` | 基础 | 消息类型定义与快照/指令的序列化 | NET |
 | 12 | `net/server` | 基础 | 主机侧：监听、客户端管理、快照广播 | NET |
 | 13 | `net/client` | 基础 | 客户端：连接、指令上传、快照接收 | NET |
-| 14 | `ui/mainwindow` | 表现 | 四块布局的装配与菜单 | UI |
-| 15 | `ui/battleview` | 表现 | 战场渲染、缩放平移与点选 | UI、MAP |
-| 16 | `ui/panels` | 表现 | 单元信息、推演控制、状态报告三块面板 | UI |
+| 14 | `ui/mainwindow` | 表现 | 主窗口：推演控制、部署、指令与日志 | UI |
+| 15 | `view/scene` | 表现 | 2.5D 等距场景：地形、植被、单位渲染与相机 | UI、MAP |
+| 16 | `ui/widgets` | 表现 | 自绘控件：图标按钮、状态块、单位卡、小地图 | UI |
+
+表现层工程为 `src/hdapp3d`，另有 `app/main.cpp`（入口）与 `core/assets`（资源路径解析）两个辅助文件，不单列为模块。视图当前为等距正交 2.5D（固定方位俯角、平移缩放），单位与地形同为低多边形模型。
 
 **与课程第 2 章第 13 页的五模块划分对应**：课件把作战推演系统分为战场环境、兵力管理、作战决策、
 武器系统、战场记录五块。本项目的 16 个模块是这五块在实现层的细分，对应关系如下，便于评审时对账。
 
 | 课程的五大模块 | 本项目对应的模块 |
 |---|---|
-| 战场环境模块 | `domain/geometry`、`domain/battlefield`、`ui/battleview` |
+| 战场环境模块 | `domain/geometry`、`domain/battlefield`、`view/scene` |
 | 兵力管理模块 | `domain/weapon`、`domain/unit`、`sim/scriptloader` |
 | 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner` |
 | 武器系统模块 | `domain/weapon` 的型号层、`domain/combat` 的修正项链 |
-| 战场记录模块 | `infra/recordstore`、`core/log`、`ui/panels` 的报告区 |
+| 战场记录模块 | `infra/recordstore`、`core/log`、`ui/widgets` 的报告区 |
 
 ### 3.3 模块依赖
 
 | 模块 | 依赖 | 依赖方式 |
 |---|---|---|
-| `ui/mainwindow` | `ui/battleview`、`ui/panels`、`sim/steprunner`、`net/server`、`net/client` | 组装与信号槽 |
-| `ui/battleview` | `domain/battlefield`、`domain/unit` | 只读 |
-| `ui/panels` | `sim/steprunner`、`domain/unit` | 只读快照 |
+| `ui/mainwindow` | `view/scene`、`ui/widgets`、`sim/steprunner`、`net/server`、`net/client` | 组装与信号槽 |
+| `view/scene` | `domain/battlefield`、`domain/unit` | 只读 |
+| `ui/widgets` | `sim/steprunner`、`domain/unit` | 只读快照 |
 | `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting`、`net/protocol` | 调用；快照交协议层序列化 |
 | `sim/scriptloader` | `domain/weapon`、`domain/battlefield` | 构造对象 |
 | `domain/combat` | `domain/unit`、`domain/weapon` | 只读 |
@@ -136,8 +138,8 @@
 | `net/server` | 本步快照、客户端连接与指令 | 广播字节流、交 `StepRunner` 的指令队列 | 只经协议层交换数据；越权指令丢弃并记 `WARN` |
 | `net/client` | 主机地址、本地操作 | 上传的指令、交界面的快照 | 不本地计算推演 |
 | `ui/mainwindow` | 用户操作、推演快照 | 界面变化 | 只经信号槽与推演层交互 |
-| `ui/battleview` | 快照、选中状态、视图参数 | 绘制结果、选中单元信号 | 只读快照，不改推演状态 |
-| `ui/panels` | 快照、选中单元、控制命令 | 界面更新、控制信号 | 三块面板共用同一份快照引用 |
+| `view/scene` | 快照、选中状态、视图参数 | 绘制结果、选中单元信号 | 只读快照，不改推演状态 |
+| `ui/widgets` | 快照、选中单元、控制命令 | 界面更新、控制信号 | 三块面板共用同一份快照引用 |
 
 ### 4.1 耦合与内聚汇总
 
@@ -161,8 +163,8 @@
 | `net/server` | 功能 | 外部 |
 | `net/client` | 功能 | 外部 |
 | `ui/mainwindow` | 功能 | 数据 |
-| `ui/battleview` | 功能 | 数据 |
-| `ui/panels` | 功能 | 数据 |
+| `view/scene` | 功能 | 数据 |
+| `ui/widgets` | 功能 | 数据 |
 
 #### 4.1.2 被排除的四种耦合
 
@@ -199,7 +201,7 @@
 
 - `sim/steprunner` 为**过程内聚**：每步必须按「投放 → 推进 → 索敌 → 裁决 → 清理」的顺序执行，
   顺序改变会改变结果，这正是过程内聚的定义。不硬标为功能内聚。
-- `ui/panels` 三块面板合并为一个模块，属**功能内聚**的边界情况：三者都只是快照的只读投影，
+- `ui/widgets` 三块面板合并为一个模块，属**功能内聚**的边界情况：三者都只是快照的只读投影，
   合并可共用同一份快照引用。若任一块增长到需要独立状态，应拆为三个模块。
 
 ## 5 面向对象设计
@@ -257,8 +259,8 @@
 | protocol | `net/protocol.h` | `MessageType`、`encodeSnapshot`、`encodeCommand` |
 | server | `net/server.h` | `GameServer` |
 | client | `net/client.h` | `GameClient` |
-| battleview | `ui/battleview.h` | `BattleView` |
-| panels | `ui/panels.h` | `InfoPanel`、`ControlPanel`、`ReportPanel` |
+| scene | `view/scene.h` | `GLW`、`BattleScene` |
+| panels | `ui/widgets.h` | `IconButton`、`StatChip`、`UnitCard`、`MiniMap` |
 
 ### 6.2 关键接口
 
@@ -335,14 +337,14 @@ public:
 
 | 需求域 | 实现模块 |
 |---|---|
-| MAP 战场区域 | `domain/geometry`、`domain/battlefield`、`ui/battleview` |
+| MAP 战场区域 | `domain/geometry`、`domain/battlefield`、`view/scene` |
 | SCRIPT 脚本与部署 | `sim/scriptloader` |
 | UNIT 单元与武器 | `domain/weapon`、`domain/unit` |
 | MOVE 推进 | `domain/unit`、`domain/battlefield` |
 | COMBAT 交战 | `domain/targeting`、`domain/combat` |
 | STEP 推演步进 | `sim/steprunner` |
 | WIN 胜负 | `sim/steprunner` |
-| UI 界面与人机交互 | `ui/mainwindow`、`ui/battleview`、`ui/panels` |
+| UI 界面与人机交互 | `ui/mainwindow`、`view/scene`、`ui/widgets` |
 | CONC 并发 | `sim/steprunner` 与界面线程的分工 |
 | NET 网络与联机 | `net/protocol`、`net/server`、`net/client` |
 | DATA 推演记录与回放 | `infra/recordstore` |

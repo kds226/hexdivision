@@ -12,7 +12,7 @@
 
 ### 1.1 被测对象
 
-`hdlib` 全部 14 个模块（领域 6、推演 3、基础 5）与 `hdapp3d` 的 5 个模块，以及由它们组成的完整推演链路与联机链路。
+`hdlib` 全部 14 个模块（领域 6、推演 3、基础 5）与 `hdapp3d` 的 5 个模块（app/main、view/scene、ui/mainwindow、ui/widgets、core/assets，2.5D 等距视图），以及由它们组成的完整推演链路与联机链路。
 
 ### 1.2 环境
 

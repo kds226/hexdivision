@@ -23,7 +23,7 @@ mingw32-make -j4
 | 参数 | 作用 |
 |---|---|
 | `--hud <png>` | 3 秒后截整窗退出 |
-| `--shot <png>` | 3 秒后截 3D 视口退出 |
+| `--shot <png>` | 3 秒后截视口退出 |
 | `--steps <n>` | 启动后先推演 n 步 |
 | `--god` | 关闭战争迷雾 |
 | `--deploydemo` | 进入部署模式并放 3 个演示单位 |
@@ -59,7 +59,6 @@ assets/
 
 1. 可执行文件同级 `assets/`
 2. 仓库内 `src/hdapp3d/assets/`（源码树运行）
-3. 构建机绝对路径兜底
 
 ## 模块
 
@@ -69,7 +68,7 @@ assets/
 | `view/scene.h` / `scene.cpp` | 场景：地形布局、模型加载、GLW 渲染与相机；对外只暴露 `BattleScene` 接口与 `createBattleScene()` |
 | `ui/mainwindow.h` / `mainwindow.cpp` | 主窗口：推演控制、部署、指令、日志、联机与回放 |
 | `ui/widgets.h` / `widgets.cpp` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
-| `core/assets.h` / `assets.cpp` | 资源路径解析（exe 同级 → 源码树 → 绝对路径） |
+| `core/assets.h` / `assets.cpp` | 资源路径解析（exe 同级 → 源码树） |
 
 `scene.h` 只含 `SimUnit`、`BattleScene` 接口与 `registerMapObstacles()`；GLW 及地形实现都在 `scene.cpp`，主窗口不依赖具体渲染类。
 
@@ -87,12 +86,12 @@ assets/
 | 操作 | 效果 |
 |---|---|
 | 左键点车辆 | 选中，单位底部出现金色方框 |
-| 右键点地面 | 已选中单位改向该点行进（等效 SetHeading） |
-| 左键拖拽 | 旋转相机 |
+| 右键点地面 | 已选中单位向该点行进（MoveTo 指令，到达后自动待命） |
+| 左键拖拽 | 平移相机 |
 | 滚轮 | 缩放 |
 | 顶栏按钮 | 待命 / 改向90° / 指定目标 / 取消覆盖 |
 
-河道与溪流为通行障碍，只有两座桥处留缺口，单位必须走桥。
+单位模型在桥面范围内按桥面高度抬升，避免穿桥；推演层未实现寻路，也可能涉水。
 
 ## 视角
 

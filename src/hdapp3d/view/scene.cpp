@@ -6,7 +6,6 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <algorithm>
-#pragma once
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLShaderProgram>
@@ -788,37 +787,10 @@ void main(){}
         m_prog.setUniformValue(m_shadowLoc,0);
         m_prog.setUniformValue(m_shadowTexelLoc,1.0f/float(kShadowSize));
         buildPropBatch(); m_batchDirty=false; m_glReady=true;
-        buildSprites();
         glEnable(GL_DEPTH_TEST);
     }
     void resizeGL(int w,int h) override { m_aspect=float(w)/qMax(1,h); }
-    void buildSprites() {
-        m_spriteProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(#version 330 core
-layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV;
-uniform mat4 uMVP; uniform mat4 uModel; out vec2 vUV;
-void main(){ vec4 w=uModel*vec4(aPos,1.0); vUV=aUV; gl_Position=uMVP*w; })");
-        m_spriteProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(#version 330 core
-in vec2 vUV; uniform sampler2D uTex; uniform vec3 uTint; out vec4 FragColor;
-void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.rgb*uTint,1.0); })");
-        m_spriteProg.link();
-        const char *names[8]={"player_r_s.png","player_u_s.png","player_l_s.png","player_s.png",
-                              "enemy_r_s.png","enemy_s.png","enemy_l_s.png","enemy_d_s.png"};
-        for (int i=0;i<8;++i) {
-            const QString path=asset(QString("sprites/")+QString::fromLatin1(names[i]));
-            QImage img(path);
-            if (img.isNull()) continue;
-            m_tankAspect[i]=float(img.height())/float(qMax(1,img.width()));
-            m_tankTex[i]=new QOpenGLTexture(img.mirrored());
-            m_tankTex[i]->setMinificationFilter(QOpenGLTexture::Linear);
-            m_tankTex[i]->setMagnificationFilter(QOpenGLTexture::Linear);
-        }
-        const float verts[]={ -0.5f,-0.5f,0, 0,0,  0.5f,-0.5f,0, 1,0,
-                               0.5f, 0.5f,0, 1,1, -0.5f,-0.5f,0, 0,0,
-                               0.5f, 0.5f,0, 1,1, -0.5f, 0.5f,0, 0,1 };
-        m_spriteVao.create(); m_spriteVao.bind();
-        m_spriteVbo.create(); m_spriteVbo.bind();
-        m_spriteVbo.allocate(verts,sizeof(verts));
-    }
+    
 
     void buildPropBatch() {
         static const QVector3D cols[]={{0.16f,0.26f,0.12f},{0.42f,0.42f,0.40f},{0.52f,0.40f,0.28f},{0.24f,0.36f,0.16f},{0.20f,0.31f,0.15f},
@@ -902,8 +874,6 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
             glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
             glDrawArrays(GL_TRIANGLES,0,m.mesh.count);
         };
-        const QVector3D cols[]={{0.16f,0.26f,0.12f},{0.42f,0.42f,0.40f},{0.52f,0.40f,0.28f},{0.24f,0.36f,0.16f},{0.20f,0.31f,0.15f},
-                                 {0.56f,0.44f,0.32f},{0.47f,0.39f,0.29f},{0.34f,0.24f,0.14f},{0.45f,0.35f,0.20f},{0.40f,0.32f,0.22f}};
         if (m_batchCount>0) {
             m_prog.setUniformValue(m_useColorLoc,1.0f);
             m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
@@ -1203,10 +1173,6 @@ private:
     std::vector<float> m_lineData; bool m_lineDirty=false;
     std::vector<Mount> m_mounts, m_hills, m_ridges, m_bigMtnSpots, m_smallMtnSpots, m_bridges;
     QOpenGLVertexArrayObject m_skirtVao; QOpenGLBuffer m_skirtVbo{QOpenGLBuffer::VertexBuffer}; int m_skirtCount=0;
-    QOpenGLShaderProgram m_spriteProg;
-    QOpenGLTexture *m_tankTex[8]={nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr};
-    float m_tankAspect[8]={1,1,1,1,1,1,1,1};
-    QOpenGLVertexArrayObject m_spriteVao; QOpenGLBuffer m_spriteVbo{QOpenGLBuffer::VertexBuffer};
     QOpenGLVertexArrayObject m_batchVao; QOpenGLBuffer m_batchVbo{QOpenGLBuffer::VertexBuffer};
     int m_batchCount=0; std::vector<float> m_batchData; bool m_batchDirty=true; bool m_glReady=false;
     struct Box { QVector3D pos, size; float rot; QVector3D color; };

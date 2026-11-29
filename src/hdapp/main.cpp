@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "core/log.h"
+#include "infra/recordstore.h"
 #include "net/client.h"
 #include "net/server.h"
 #include "domain/battlefield.h"
@@ -30,7 +31,7 @@ int printVersion() {
 }
 
 // 无界面推演：加载脚本、按步推进、输出状态报告。用于命令行核对与演示。
-int runSimulation(const QString &scriptPath, int steps) {
+int runSimulation(const QString &scriptPath, int steps, const QString &recordPath) {
     QTextStream out(stdout);
     out.setCodec("UTF-8");
 
@@ -53,14 +54,84 @@ int runSimulation(const QString &scriptPath, int steps) {
 
     StepRunner runner(field, script, &log);
     runner.setSeed(12345);
+
+    // 需要记录时开一局，每步落库
+    RecordStore *store = nullptr;
+    int runId = -1;
+    if (!recordPath.isEmpty()) {
+        store = new RecordStore(recordPath);
+        if (!store->isOpen()) {
+            out << QString::fromUtf8("打开记录库失败：") << store->lastError() << Qt::endl;
+            delete store;
+            return 1;
+        }
+        runId = store->beginRun(script.redCost > 0 ? 3 : 0, 0);
+        store->appendSnapshot(runId, runner.snapshot());
+    }
+
     out << runner.reportText() << Qt::endl;
 
     for (int i = 0; i < steps && !runner.finished(); ++i) {
         runner.step();
+        if (store != nullptr) {
+            store->appendSnapshot(runId, runner.snapshot());
+        }
         if ((i + 1) % 25 == 0 || runner.finished()) {
             out << runner.reportText() << Qt::endl;
         }
     }
+
+    if (store != nullptr) {
+        store->finishRun(runId, runner.result(), runner.stepNo());
+        out << QString::fromUtf8("已记录到 %1，第 %2 局").arg(recordPath).arg(runId) << Qt::endl;
+        delete store;
+    }
+    return 0;
+}
+
+// 回放：列出历史局，或回放指定局。
+int runReplay(const QString &databasePath, int runId) {
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+
+    RecordStore store(databasePath);
+    if (!store.isOpen()) {
+        out << QString::fromUtf8("打开记录库失败：") << store.lastError() << Qt::endl;
+        return 1;
+    }
+
+    const QVector<RunInfo> runs = store.listRuns();
+    if (runs.isEmpty()) {
+        out << QString::fromUtf8("库中没有推演记录") << Qt::endl;
+        return 0;
+    }
+
+    if (runId <= 0) {
+        out << QString::fromUtf8("历史记录：") << Qt::endl;
+        for (const RunInfo &info : runs) {
+            out << QString::fromUtf8("  第 %1 局　%2　共 %3 步　结局 %4")
+                       .arg(info.id)
+                       .arg(info.startedAt)
+                       .arg(info.steps)
+                       .arg(info.result)
+                << Qt::endl;
+        }
+        return 0;
+    }
+
+    const QVector<Snapshot> snapshots = store.loadRun(runId);
+    if (snapshots.isEmpty()) {
+        out << QString::fromUtf8("第 %1 局没有快照").arg(runId) << Qt::endl;
+        return 1;
+    }
+    for (const Snapshot &s : snapshots) {
+        out << QString::fromUtf8("第 %1 步　红方 %2 / 蓝方 %3")
+                   .arg(s.stepNo)
+                   .arg(s.redAlive)
+                   .arg(s.blueAlive)
+            << Qt::endl;
+    }
+    out << QString::fromUtf8("回放结束，共 %1 步").arg(snapshots.size()) << Qt::endl;
     return 0;
 }
 
@@ -225,7 +296,18 @@ int main(int argc, char *argv[]) {
         return runJoin(host, port, timeoutMs);
     }
 
-    // --simulate <脚本路径> [--steps N]
+    // --replay <库路径> [--run 局号]：列出历史局或回放指定局
+    const int replayIndex = args.indexOf(QStringLiteral("--replay"));
+    if (replayIndex >= 0 && replayIndex + 1 < args.size()) {
+        int runId = 0;
+        const int runIndex = args.indexOf(QStringLiteral("--run"));
+        if (runIndex >= 0 && runIndex + 1 < args.size()) {
+            runId = args.at(runIndex + 1).toInt();
+        }
+        return runReplay(args.at(replayIndex + 1), runId);
+    }
+
+    // --simulate <脚本路径> [--steps N] [--record 库路径]
     const int simulateIndex = args.indexOf(QStringLiteral("--simulate"));
     if (simulateIndex >= 0 && simulateIndex + 1 < args.size()) {
         int steps = 200;
@@ -233,7 +315,12 @@ int main(int argc, char *argv[]) {
         if (stepsIndex >= 0 && stepsIndex + 1 < args.size()) {
             steps = args.at(stepsIndex + 1).toInt();
         }
-        return runSimulation(args.at(simulateIndex + 1), steps);
+        QString recordPath;
+        const int recordIndex = args.indexOf(QStringLiteral("--record"));
+        if (recordIndex >= 0 && recordIndex + 1 < args.size()) {
+            recordPath = args.at(recordIndex + 1);
+        }
+        return runSimulation(args.at(simulateIndex + 1), steps, recordPath);
     }
 
     // 字体按视觉方案的优先级选择，缺字体时回退系统默认

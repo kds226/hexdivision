@@ -1,7 +1,7 @@
 # 领域层、推演层与基础层。QT 只留 core，不含 widgets：
 # 一旦本库中的代码 include 界面头文件，编译即失败，以此强制领域层不依赖界面。
 
-QT += core network
+QT += core network sql
 QT -= gui widgets
 
 CONFIG += c++17 staticlib
@@ -17,6 +17,7 @@ INCLUDEPATH += $$PWD
 HEADERS += \
     core/log.h \
     domain/battlefield.h \
+    infra/recordstore.h \
     domain/combat.h \
     domain/command.h \
     domain/geometry.h \
@@ -34,6 +35,7 @@ HEADERS += \
 SOURCES += \
     core/log.cpp \
     domain/battlefield.cpp \
+    infra/recordstore.cpp \
     domain/combat.cpp \
     domain/geometry.cpp \
     domain/targeting.cpp \

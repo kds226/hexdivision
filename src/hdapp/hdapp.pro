@@ -1,6 +1,6 @@
 # 界面层。链接 hdlib，本工程内只放 Qt Widgets 相关代码。
 
-QT += core gui widgets network
+QT += core gui widgets network sql
 
 CONFIG += c++17
 CONFIG -= app_bundle

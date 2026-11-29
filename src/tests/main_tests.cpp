@@ -9,6 +9,7 @@
 #include "tst_geometry.h"
 #include "tst_log.h"
 #include "tst_protocol.h"
+#include "tst_recordstore.h"
 #include "tst_scriptloader.h"
 #include "tst_steprunner.h"
 #include "tst_targeting.h"
@@ -38,6 +39,9 @@ int main(int argc, char *argv[]) {
 
     TestProtocol protocol;
     status |= QTest::qExec(&protocol, argc, argv);
+
+    TestRecordStore recordStore;
+    status |= QTest::qExec(&recordStore, argc, argv);
 
     TestScriptLoader scriptLoader;
     status |= QTest::qExec(&scriptLoader, argc, argv);

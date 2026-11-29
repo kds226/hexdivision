@@ -28,6 +28,8 @@ public:
     virtual void addExplosion(const QVector3D &pos) = 0;
     virtual QPoint projectToScreen(const QVector3D &world) = 0;
     virtual void setDeployCells(const std::vector<QVector3D> &freeCells) = 0;
+    virtual void setOnGroundOrder(std::function<void(const QVector3D &)> f) = 0;
+    virtual void setSelected(const QString &id) = 0;
 };
 
 BattleScene *createBattleScene();

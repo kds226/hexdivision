@@ -153,9 +153,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             m_gl->setFogEnabled(on);
             m_btnFog->setLabel(on?QString::fromUtf8("己方视角"):QString::fromUtf8("上帝视角"));
         });
-        m_gl->setOnPick([this](const QString &id){ m_selected=id; updateInfo(); });
+        m_gl->setOnPick([this](const QString &id){ m_selected=id; m_gl->setSelected(id); updateInfo(); });
         m_gl->setOnGroundClick([this](const QVector3D &g){ onGroundClick(g); });
         m_gl->setOnGroundRightClick([this](const QVector3D &g){ onGroundRightClick(g); });
+        m_gl->setOnGroundOrder([this](const QVector3D &g){ onGroundOrder(g); });
         m_gl->setFogEnabled(true);
         m_btnFog->setLabel(QString::fromUtf8("己方视角"));
 
@@ -410,6 +411,7 @@ void MainWindow::rebuildDeployView() {
                 QVector3D(0.62f,0.20f,0.16f),Side::Red,QString()});
         }
         m_gl->setUnits(units);
+        m_gl->setSelected(m_selected);
         m_gl->requestUpdate();
         if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetLeft));
         if (m_chipStep) m_chipStep->setValue("0");
@@ -450,6 +452,27 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         m_budgetLeft-=m_selCost;
         rebuildDeployView();
     }
+
+void MainWindow::onGroundOrder(const QVector3D &world) {
+    if (m_deploy) return;
+    if (m_selected.isEmpty()) { netNote(QString::fromUtf8("先选中一个单位再右键点地面")); return; }
+    double ux=0, uy=0; bool found=false;
+    for (const auto &u : m_snap.units) if (u.id==m_selected) { ux=u.pos.x; uy=u.pos.y; found=true; }
+    if (!found) return;
+    const double bx=(world.x()+250.0)*4.0, by=(world.z()+150.0)*4.0;
+    const double dx=bx-ux, dy=by-uy;
+    if (dx*dx+dy*dy < 1.0) return;
+    const double heading=std::atan2(dy,dx)*180.0/M_PI;
+    sendCommand(CmdType::SetHeading, heading);
+    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已下达改向：%1°</span>").arg(heading,0,'f',0));
+}
+
+void MainWindow::selectFirstUnit() {
+    m_selected.clear();
+    for (const auto &u : m_snap.units) if (u.side==Side::Red) { m_selected=u.id; break; }
+    if (m_gl) m_gl->setSelected(m_selected);
+    updateInfo();
+}
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {
         if (!m_deploy) return;

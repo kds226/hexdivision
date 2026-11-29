@@ -346,6 +346,7 @@ public:
     bool fogEnabled() const override { return m_fog; }
     void setDeployMode(bool on) override { m_deployMode = on; applyFog(); update(); }
     std::function<void(const QVector3D &)> onGroundClick;
+    std::function<void(const QVector3D &)> onGroundOrder;
     std::function<void(const QVector3D &)> onGroundRightClick;
     QWidget *widget() override { return this; }
     void setOnPick(std::function<void(const QString &)> f) override { onPick = std::move(f); }
@@ -394,6 +395,9 @@ public:
         }
         m_gridDirty=true; update();
     }
+    void setOnGroundOrder(std::function<void(const QVector3D &)> f) override { onGroundOrder = std::move(f); }
+    void setSelected(const QString &id) override { m_selectedId=id; update(); }
+    QString m_selectedId;
 
     void addExplosion(const QVector3D &pos) override {
         m_booms.push_back({pos,0.0f});
@@ -422,7 +426,7 @@ public:
         const qint64 now=m_fxClock.elapsed();
         const float dt=m_fxLast?float(now-m_fxLast)*0.001f:0.033f;
         m_fxLast=now;
-        for (auto &s : m_shots) s.t += dt/0.16f;
+        for (auto &s : m_shots) s.t += dt/0.42f;
         m_shots.erase(std::remove_if(m_shots.begin(),m_shots.end(),[](const Shot &s){ return s.t>=1.0f; }),m_shots.end());
         for (auto &b : m_booms) b.t += dt/0.55f;
         m_booms.erase(std::remove_if(m_booms.begin(),m_booms.end(),[](const Boom &b){ return b.t>=1.0f; }),m_booms.end());
@@ -948,7 +952,27 @@ void main(){}
                 glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
             }
         }
-        for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading,usize[u.model],u.color);
+        if (!m_selectedId.isEmpty()) {
+            for (const auto &u : m_simUnits) {
+                if (u.id!=m_selectedId) continue;
+                const float y=terrainHeight(u.pos.x(),u.pos.z())+0.55f;
+                const float cx=u.pos.x(), cz=u.pos.z(), r=7.5f, t=1.1f;
+                const float quads[4][3]={{r*2,t,t},{t,r*2,t},{r*2,t,t},{t,r*2,t}};
+                const float offs[4][3]={{-r,0,-r},{0,0,-r},{-r,0,r},{0,0,r}};
+                for (int q=0;q<4;++q) {
+                    QMatrix4x4 mm; mm.translate(QVector3D(cx+offs[q][0],y,cz+offs[q][2])); mm.scale(quads[q][0],quads[q][1],quads[q][2]);
+                    m_prog.setUniformValue(m_useColorLoc,0.0f);
+                    m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.86f,0.25f));
+                    m_prog.setUniformValue(m_modelLoc,mm);
+                    m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                    glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                    glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                    glDisableVertexAttribArray(2);
+                    glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+                }
+            }
+        }
+        for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading+180.0f,usize[u.model],u.color);
         if (!m_shots.empty() || !m_booms.empty()) {
             auto drawFxBox=[&](const QVector3D &p,const QVector3D &size,const QVector3D &col){
                 QMatrix4x4 mm; mm.translate(p-QVector3D(size.x()*0.5f,size.y()*0.5f,size.z()*0.5f)); mm.scale(size);
@@ -971,6 +995,7 @@ void main(){}
                     drawFxBox(q,QVector3D(2.0f,2.0f,2.0f)*fade,QVector3D(1.0f,0.9f-0.12f*float(k),0.4f));
                 }
                 if (sh.t<0.22f) drawFxBox(sh.a,QVector3D(4.5f,4.5f,4.5f),QVector3D(1.0f,0.78f,0.28f));
+                if (sh.t>0.72f) { const float k=(sh.t-0.72f)/0.28f; drawFxBox(sh.b,QVector3D(3.0f+6.0f*k,3.0f+6.0f*k,3.0f+6.0f*k),QVector3D(1.0f,0.92f,0.55f)); }
             }
             for (const auto &bm : m_booms) {
                 const float k=qBound(0.0f,bm.t,1.0f);
@@ -1006,9 +1031,12 @@ void main(){}
             }
             QString id;
             if (pickUnit(e->pos(), id) && onPick) onPick(id);
-        } else if (e->button()==Qt::RightButton && m_deployMode) {
+        } else if (e->button()==Qt::RightButton) {
             QVector3D g;
-            if (screenToGround(e->pos(), g) && onGroundRightClick) onGroundRightClick(g);
+            if (screenToGround(e->pos(), g)) {
+                if (m_deployMode) { if (onGroundRightClick) onGroundRightClick(g); }
+                else if (onGroundOrder) onGroundOrder(g);
+            }
         }
     }
     bool screenToGround(const QPoint &p, QVector3D &out) const {
@@ -1143,6 +1171,17 @@ void registerMapObstacles(Battlefield &field)
         obs.push_back(Rect{(wx-ww*0.5+250.0)*4.0,(wz-wh*0.5+150.0)*4.0,ww*4.0,wh*4.0});
     };
     for (const auto &h : villageHouses()) addRect(h.x,h.z,8.0,8.0);
+    const double slope=std::tan(qDegreesToRadians(12.0));
+    for (double wx=-250.0; wx<=250.0; wx+=18.0) {
+        const double wz=-25.0+slope*wx;
+        if (std::fabs(wx-74.0)<24.0) continue;
+        addRect(wx,wz,22.0,26.0);
+    }
+    for (double wx=-250.0; wx<=250.0; wx+=18.0) {
+        const double wz=70.0-0.22*wx;
+        if (std::fabs(wx-0.0)<22.0) continue;
+        addRect(wx,wz,20.0,16.0);
+    }
     for (const auto &seg : kRanges) {
         const double dx=seg.x2-seg.x1, dz=seg.z2-seg.z1;
         const double len=std::sqrt(dx*dx+dz*dz);

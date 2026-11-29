@@ -44,6 +44,7 @@ public:
     void disconnectNet();
     void replayLast();
     void autoDeploy();
+    void selectFirstUnit();
     void startDeployRun();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
@@ -54,6 +55,7 @@ private:
     void rebuildDeployView();
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
+    void onGroundOrder(const QVector3D &world);
     void clearDeploy();
     void refreshTypeButtons();
     void refreshDeployCells();

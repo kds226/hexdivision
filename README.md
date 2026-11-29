@@ -47,7 +47,7 @@ hexdivision/
 └── src/                            Qt 工程（qmake subdirs）
     ├── hddivision.pro              顶层工程
     ├── hdlib/                      静态库：领域层、推演层、基础层
-    ├── hdapp/                      图形应用
+    ├── hdapp3d/                    3D 战场视图应用
     └── tests/                      单元测试（Qt Test）
 ```
 

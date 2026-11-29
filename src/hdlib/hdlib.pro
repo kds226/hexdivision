@@ -16,6 +16,7 @@ INCLUDEPATH += $$PWD
 
 HEADERS += \
     domain/battlefield.h \
+    domain/combat.h \
     domain/geometry.h \
     domain/snapshot.h \
     domain/targeting.h \
@@ -25,6 +26,7 @@ HEADERS += \
 
 SOURCES += \
     domain/battlefield.cpp \
+    domain/combat.cpp \
     domain/geometry.cpp \
     domain/targeting.cpp \
     domain/unit.cpp \

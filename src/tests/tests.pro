@@ -21,6 +21,7 @@ CONFIG(debug, debug|release) {
 
 HEADERS += \
     tst_battlefield.h \
+    tst_combat.h \
     tst_geometry.h \
     tst_targeting.h \
     tst_unit.h \
@@ -29,6 +30,7 @@ HEADERS += \
 SOURCES += \
     main_tests.cpp \
     tst_battlefield.cpp \
+    tst_combat.cpp \
     tst_geometry.cpp \
     tst_targeting.cpp \
     tst_unit.cpp \

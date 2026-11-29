@@ -288,14 +288,35 @@ void MainWindow::refresh() {
         }
         m_gl->setUnits(units);
         m_gl->requestUpdate();
-        m_log->setHtml(QString("<div style='line-height:150%'>"
+        QStringList fresh;
+        QSet<QString> nowIds;
+        for (const auto &u : m_snap.units) {
+            nowIds.insert(u.id);
+            auto it = m_lastHp.find(u.id);
+            if (it != m_lastHp.end() && u.hp < it.value())
+                fresh << QString::fromUtf8("%1 损失 %2 HP（余 %3/%4）")
+                              .arg(u.id).arg(it.value()-u.hp).arg(u.hp).arg(u.maxHp);
+            m_lastHp[u.id] = u.hp;
+        }
+        for (const auto &oldId : m_lastIds)
+            if (!nowIds.contains(oldId)) fresh << QString::fromUtf8("%1 被击毁").arg(oldId);
+        m_lastIds = nowIds;
+        for (const auto &e : fresh) {
+            m_eventLog << e;
+            while (m_eventLog.size() > 8) m_eventLog.removeFirst();
+        }
+        QString html = QString("<div style='line-height:150%'>"
             "<span style='color:#e0a030;font-weight:bold'>第 %1 步</span>"
             "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %2</span><span style='color:#7f92a5'> · 造价 %3</span>"
             "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %4</span><span style='color:#7f92a5'> · 造价 %5</span>"
-            "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span></div>")
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span>")
             .arg(m_snap.stepNo).arg(m_snap.redAlive).arg(m_snap.redCost)
             .arg(m_snap.blueAlive).arg(m_snap.blueCost)
-            .arg(m_runner->finished()?QString::fromUtf8("已结束"):QString::fromUtf8("进行中")));
+            .arg(m_runner->finished()?QString::fromUtf8("已结束"):QString::fromUtf8("进行中"));
+        for (const auto &e : m_eventLog)
+            html += QString("<br><span style='color:#e06a5a'>交战</span> <span style='color:#c8d2dd'>%1</span>").arg(e.toHtmlEscaped());
+        html += "</div>";
+        m_log->setHtml(html);
         if (m_chipStep) m_chipStep->setValue(QString::number(m_snap.stepNo));
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(m_snap.redAlive).arg(m_snap.redCost));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(m_snap.blueAlive).arg(m_snap.blueCost));

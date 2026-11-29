@@ -1,5 +1,8 @@
 #pragma once
 #include <QWidget>
+#include <QHash>
+#include <QSet>
+#include <QStringList>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QGridLayout>
@@ -54,6 +57,9 @@ private:
     std::unique_ptr<StepRunner> m_runner;
     Snapshot m_snap;
     QString m_selected;
+    QHash<QString,int> m_lastHp;
+    QSet<QString> m_lastIds;
+    QStringList m_eventLog;
     struct Dep { QString type, model; double x, y, speed; int cost; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;

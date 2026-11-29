@@ -10,6 +10,8 @@
 #include "core/log.h"
 #include "domain/battlefield.h"
 #include "domain/command.h"
+#include "net/client.h"
+#include "net/server.h"
 #include "sim/steprunner.h"
 
 class BattleView;
@@ -47,10 +49,17 @@ private slots:
     void onPickTargetRequested();
     void onClearOverrideRequested();
 
+    // 联机
+    void onHostGame();
+    void onJoinGame();
+    void onDisconnectNet();
+
 private:
     void buildUi();
     void refresh();
     void submitCommand(int type, double heading, const QString &targetId);
+    void applyRemoteSnapshot(const Snapshot &snapshot);
+    bool isClientMode() const;
     const UnitSnapshot *selectedUnit() const;
     void appendReport(const QString &line);
 
@@ -66,4 +75,8 @@ private:
     QString m_scriptPath;
     QString m_selectedUnitId;
     bool m_pickingTarget = false;
+
+    GameServer *m_server = nullptr;
+    GameClient *m_client = nullptr;
+    bool m_hosting = false;
 };

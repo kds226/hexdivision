@@ -1,6 +1,10 @@
 #include "ui/mainwindow.h"
 
 #include <QFileDialog>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -62,6 +66,17 @@ void MainWindow::buildUi() {
 
     setCentralWidget(central);
     statusBar()->showMessage(QString::fromUtf8("就绪，请先载入脚本"));
+
+    // 联机菜单
+    QMenu *netMenu = menuBar()->addMenu(QString::fromUtf8("联机"));
+    QAction *hostAction = netMenu->addAction(QString::fromUtf8("作为主机开房…"));
+    QAction *joinAction = netMenu->addAction(QString::fromUtf8("作为客户端加入…"));
+    netMenu->addSeparator();
+    QAction *disconnectAction = netMenu->addAction(QString::fromUtf8("断开联机"));
+
+    connect(hostAction, &QAction::triggered, this, &MainWindow::onHostGame);
+    connect(joinAction, &QAction::triggered, this, &MainWindow::onJoinGame);
+    connect(disconnectAction, &QAction::triggered, this, &MainWindow::onDisconnectNet);
 
     m_timer = new QTimer(this);
     m_timer->setInterval(kStepIntervalMs);
@@ -215,6 +230,16 @@ void MainWindow::submitCommand(int type, double heading, const QString &targetId
     command.heading = heading;
     command.targetId = targetId;
 
+    if (isClientMode()) {
+        command.side = m_client->side();
+        m_client->sendCommand(command);
+        appendReport(QString::fromUtf8("指令 %1 已发送给主机").arg(command.id));
+        return;
+    }
+    if (m_runner == nullptr) {
+        return;
+    }
+
     const CommandReceipt receipt = m_runner->submit(command);
     if (receipt.accepted) {
         appendReport(QString::fromUtf8("指令 %1 已接受，将于第 %2 步生效")
@@ -316,6 +341,11 @@ void MainWindow::refresh() {
     m_control->setFinished(s.finished);
     m_report->appendLine(m_runner->reportText());
 
+    // 主机模式把快照广播给客户端
+    if (m_hosting && m_server != nullptr) {
+        m_server->broadcastSnapshot(s);
+    }
+
     if (s.finished) {
         m_timer->stop();
         m_control->setRunning(false);
@@ -325,6 +355,140 @@ void MainWindow::refresh() {
                                      .arg(s.stepNo)
                                      .arg(s.redAlive)
                                      .arg(s.blueAlive));
+    }
+}
+
+bool MainWindow::isClientMode() const {
+    return m_client != nullptr && m_client->isAccepted();
+}
+
+// 作为主机开房：本机继续跑推演，每步把快照广播出去。
+void MainWindow::onHostGame() {
+    if (isClientMode()) {
+        QMessageBox::information(this, QString::fromUtf8("联机"),
+                                 QString::fromUtf8("客户端模式下不能开房，请先断开"));
+        return;
+    }
+    if (m_hosting) {
+        QMessageBox::information(this, QString::fromUtf8("联机"),
+                                 QString::fromUtf8("已经在开房状态"));
+        return;
+    }
+
+    bool ok = false;
+    const int port = QInputDialog::getInt(this, QString::fromUtf8("作为主机开房"),
+                                          QString::fromUtf8("监听端口"), 45454, 1024, 65535, 1, &ok);
+    if (!ok) {
+        return;
+    }
+
+    m_server = new GameServer(this);
+    if (!m_server->listen(static_cast<quint16>(port))) {
+        appendReport(QString::fromUtf8("监听端口 %1 失败").arg(port));
+        delete m_server;
+        m_server = nullptr;
+        return;
+    }
+
+    connect(m_server, &GameServer::commandReceived, this, [this](const Command &command) {
+        if (!m_runner) {
+            return;
+        }
+        const CommandReceipt receipt = m_runner->submit(command);
+        m_server->broadcastReceipt(receipt);
+        appendReport(QString::fromUtf8("远端指令 %1 %2")
+                         .arg(receipt.id, receipt.accepted ? QString::fromUtf8("已接受")
+                                                           : receipt.reason));
+    });
+
+    connect(m_server, &GameServer::clientCountChanged, this, [this](int count) {
+        statusBar()->showMessage(QString::fromUtf8("联机中，%1 个客户端").arg(count));
+    });
+
+    m_hosting = true;
+    appendReport(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+    statusBar()->showMessage(QString::fromUtf8("主机模式，等待客户端接入"));
+}
+
+// 作为客户端加入：本机不再跑推演，只渲染主机下发的快照。
+void MainWindow::onJoinGame() {
+    if (m_hosting) {
+        QMessageBox::information(this, QString::fromUtf8("联机"),
+                                 QString::fromUtf8("主机模式下不能作为客户端加入，请先断开"));
+        return;
+    }
+
+    bool ok = false;
+    const QString address = QInputDialog::getText(
+        this, QString::fromUtf8("作为客户端加入"), QString::fromUtf8("主机地址与端口"),
+        QLineEdit::Normal, QStringLiteral("127.0.0.1:45454"), &ok);
+    if (!ok || address.isEmpty()) {
+        return;
+    }
+
+    const QStringList parts = address.split(QLatin1Char(':'));
+    if (parts.size() != 2) {
+        appendReport(QString::fromUtf8("地址格式应为 主机:端口"));
+        return;
+    }
+
+    m_timer->stop();
+    m_control->setRunning(false);
+
+    m_client = new GameClient(this);
+    connect(m_client, &GameClient::accepted, this, [this]() {
+        appendReport(QString::fromUtf8("已接入主机，本端指挥%1")
+                         .arg(m_client->side() == Side::Red ? QString::fromUtf8("红方")
+                                                            : QString::fromUtf8("蓝方")));
+        statusBar()->showMessage(QString::fromUtf8("客户端模式"));
+    });
+    connect(m_client, &GameClient::rejected, this, [this](const QString &reason) {
+        appendReport(QString::fromUtf8("主机拒绝接入：%1").arg(reason));
+    });
+    connect(m_client, &GameClient::snapshotReceived, this, &MainWindow::applyRemoteSnapshot);
+    connect(m_client, &GameClient::receiptReceived, this,
+            [this](const CommandReceipt &receipt) {
+                appendReport(QString::fromUtf8("指令 %1 %2")
+                                 .arg(receipt.id, receipt.accepted
+                                                      ? QString::fromUtf8("已生效")
+                                                      : receipt.reason));
+            });
+    connect(m_client, &GameClient::disconnected, this, [this]() {
+        appendReport(QString::fromUtf8("与主机断开"));
+    });
+
+    m_client->connectTo(parts.at(0), static_cast<quint16>(parts.at(1).toUShort()), Side::Blue);
+    appendReport(QString::fromUtf8("正在连接 %1 …").arg(address));
+}
+
+void MainWindow::onDisconnectNet() {
+    if (m_server != nullptr) {
+        m_server->close();
+        m_server->deleteLater();
+        m_server = nullptr;
+    }
+    if (m_client != nullptr) {
+        m_client->disconnectFromHost();
+        m_client->deleteLater();
+        m_client = nullptr;
+    }
+    m_hosting = false;
+    appendReport(QString::fromUtf8("已断开联机"));
+    statusBar()->showMessage(QString::fromUtf8("就绪"));
+}
+
+// 客户端收到快照后只做渲染，不本地推演。
+void MainWindow::applyRemoteSnapshot(const Snapshot &snapshot) {
+    m_view->applySnapshot(snapshot);
+    m_control->setStepNo(snapshot.stepNo);
+    m_control->setFinished(snapshot.finished);
+    m_report->appendLine(
+        QString::fromUtf8("第 %1 步　红方 %2 / 蓝方 %3")
+            .arg(snapshot.stepNo)
+            .arg(snapshot.redAlive)
+            .arg(snapshot.blueAlive));
+    if (snapshot.finished) {
+        statusBar()->showMessage(QString::fromUtf8("推演结束"));
     }
 }
 

@@ -1,18 +1,10 @@
-// domain/geometry 的单元测试。用例对应《详细设计说明书》§9 的几何部分。
+// domain/geometry 的单元测试。
+
+#include "tst_geometry.h"
 
 #include <QtTest>
 
 #include "domain/geometry.h"
-
-class TestGeometry : public QObject {
-    Q_OBJECT
-
-private slots:
-    void distanceSquared();
-    void withinRange();
-    void rectContains();
-    void segmentHitsRect();
-};
 
 void TestGeometry::distanceSquared() {
     const Vec2 origin{0.0, 0.0};
@@ -69,7 +61,3 @@ void TestGeometry::segmentHitsRect() {
     // 与切线平行、向外平移，擦不到角点
     QVERIFY(!geometry::segmentHitsRect(Vec2{-5.0, 25.0}, Vec2{15.0, 5.0}, r));
 }
-
-QTEST_APPLESS_MAIN(TestGeometry)
-
-#include "tst_geometry.moc"

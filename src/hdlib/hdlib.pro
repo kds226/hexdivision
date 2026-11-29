@@ -15,7 +15,9 @@ QMAKE_CXXFLAGS += -Wall -Wextra
 INCLUDEPATH += $$PWD
 
 HEADERS += \
-    domain/geometry.h
+    domain/geometry.h \
+    domain/weapon.h
 
 SOURCES += \
-    domain/geometry.cpp
+    domain/geometry.cpp \
+    domain/weapon.cpp

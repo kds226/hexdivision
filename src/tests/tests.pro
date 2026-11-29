@@ -19,5 +19,11 @@ CONFIG(debug, debug|release) {
     LIBS += -L$$OUT_PWD/../hdlib/release -lhdlib
 }
 
+HEADERS += \
+    tst_geometry.h \
+    tst_weapon.h
+
 SOURCES += \
-    tst_geometry.cpp
+    main_tests.cpp \
+    tst_geometry.cpp \
+    tst_weapon.cpp

@@ -1,0 +1,310 @@
+#include "domain/weapon.h"
+
+#include <QHash>
+
+namespace {
+
+// 型号表的下标。顺序必须与 specTable() 中的行一一对应，单元测试会校验。
+enum SpecIndex {
+    kTankLight = 0,
+    kTankMedium,
+    kTankHeavy,
+    kArmorScout,
+    kArmorIfv,
+    kArmorHeavy,
+    kArtilleryLight,
+    kArtilleryMedium,
+    kArtilleryHeavy,
+    kMissileShort,
+    kMissileMedium,
+    kMissileLong,
+    kAtgmPortable,
+    kAtgmVehicle,
+    kAtgmHeavy,
+    kInfantryRifle,
+    kInfantryMg,
+    kInfantryRocket,
+    kRadarShort,
+    kRadarMedium,
+    kRadarLong,
+    kAircraftAttacker,
+    kAircraftBomber,
+    kAircraftUav,
+    kAntiAirPortable,
+    kAntiAirSpaag,
+    kAntiAirArea,
+    kEngineerCombat,
+    kEngineerBridge,
+    kEngineerFortify,
+    kSpecCount,
+};
+
+const ModelSpec *specTable() {
+    static const ModelSpec kSpecs[kSpecCount] = {
+        // 类型        型号        显示名            造价 生命 速度 攻 防 射程  弹药 视野
+        {QStringLiteral("tank"), QStringLiteral("light"),
+         QString::fromUtf8("轻型坦克"), 120, 100, 2.5, 18, 12, 80.0, 8, 150.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("tank"), QStringLiteral("medium"),
+         QString::fromUtf8("中型坦克"), 200, 160, 2.0, 26, 18, 100.0, 8, 150.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("tank"), QStringLiteral("heavy"),
+         QString::fromUtf8("重型坦克"), 320, 240, 1.4, 36, 26, 110.0, 6, 150.0,
+         AttackKind::Direct, UnitDomain::Ground},
+
+        {QStringLiteral("armor"), QStringLiteral("scout"),
+         QString::fromUtf8("侦察车"), 80, 60, 4.0, 10, 8, 60.0, 6, 220.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("armor"), QStringLiteral("ifv"),
+         QString::fromUtf8("步兵战车"), 150, 110, 3.2, 16, 12, 70.0, 8, 160.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("armor"), QStringLiteral("heavy"),
+         QString::fromUtf8("重型装甲车"), 210, 150, 2.6, 20, 16, 75.0, 8, 160.0,
+         AttackKind::Direct, UnitDomain::Ground},
+
+        {QStringLiteral("artillery"), QStringLiteral("light"),
+         QString::fromUtf8("轻型自行炮"), 180, 90, 2.0, 22, 8, 220.0, 6, 120.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+        {QStringLiteral("artillery"), QStringLiteral("medium"),
+         QString::fromUtf8("中型自行炮"), 260, 130, 1.7, 30, 11, 280.0, 5, 120.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+        {QStringLiteral("artillery"), QStringLiteral("heavy"),
+         QString::fromUtf8("重型自行炮"), 380, 170, 1.3, 40, 14, 320.0, 4, 120.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+
+        {QStringLiteral("missile"), QStringLiteral("short"),
+         QString::fromUtf8("近程导弹车"), 240, 80, 2.2, 34, 7, 300.0, 3, 140.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+        {QStringLiteral("missile"), QStringLiteral("medium"),
+         QString::fromUtf8("中程导弹车"), 330, 100, 1.9, 44, 9, 380.0, 2, 140.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+        {QStringLiteral("missile"), QStringLiteral("long"),
+         QString::fromUtf8("远程导弹车"), 450, 120, 1.5, 56, 11, 460.0, 2, 140.0,
+         AttackKind::Indirect, UnitDomain::Ground},
+
+        {QStringLiteral("atgm"), QStringLiteral("portable"),
+         QString::fromUtf8("便携反坦克"), 90, 45, 2.8, 30, 5, 90.0, 4, 140.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("atgm"), QStringLiteral("vehicle"),
+         QString::fromUtf8("车载反坦克"), 160, 80, 2.4, 38, 9, 120.0, 5, 150.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("atgm"), QStringLiteral("heavy"),
+         QString::fromUtf8("重型反坦克"), 230, 110, 2.0, 48, 12, 140.0, 4, 150.0,
+         AttackKind::Direct, UnitDomain::Ground},
+
+        {QStringLiteral("infantry"), QStringLiteral("rifle"),
+         QString::fromUtf8("步枪兵"), 40, 40, 2.0, 8, 4, 50.0, 12, 130.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("infantry"), QStringLiteral("mg"),
+         QString::fromUtf8("机枪兵"), 60, 50, 1.8, 12, 5, 65.0, 14, 130.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("infantry"), QStringLiteral("rocket"),
+         QString::fromUtf8("火箭筒兵"), 85, 45, 1.8, 20, 4, 70.0, 6, 130.0,
+         AttackKind::Direct, UnitDomain::Ground},
+
+        {QStringLiteral("radar"), QStringLiteral("short"),
+         QString::fromUtf8("近程雷达"), 100, 50, 1.5, 0, 3, 0.0, 0, 400.0,
+         AttackKind::None, UnitDomain::Ground},
+        {QStringLiteral("radar"), QStringLiteral("medium"),
+         QString::fromUtf8("中程雷达"), 180, 70, 1.2, 0, 4, 0.0, 0, 550.0,
+         AttackKind::None, UnitDomain::Ground},
+        {QStringLiteral("radar"), QStringLiteral("long"),
+         QString::fromUtf8("远程雷达"), 280, 90, 1.0, 0, 5, 0.0, 0, 700.0,
+         AttackKind::None, UnitDomain::Ground},
+
+        {QStringLiteral("aircraft"), QStringLiteral("attacker"),
+         QString::fromUtf8("攻击机"), 300, 90, 6.0, 34, 10, 70.0, 5, 250.0,
+         AttackKind::Direct, UnitDomain::Air},
+        {QStringLiteral("aircraft"), QStringLiteral("bomber"),
+         QString::fromUtf8("战斗轰炸机"), 400, 120, 5.2, 44, 14, 80.0, 4, 250.0,
+         AttackKind::Direct, UnitDomain::Air},
+        {QStringLiteral("aircraft"), QStringLiteral("uav"),
+         QString::fromUtf8("无人机"), 150, 50, 5.5, 14, 5, 60.0, 6, 350.0,
+         AttackKind::Direct, UnitDomain::Air},
+
+        {QStringLiteral("antiair"), QStringLiteral("portable"),
+         QString::fromUtf8("便携防空"), 110, 50, 2.2, 22, 5, 100.0, 6, 200.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("antiair"), QStringLiteral("spaag"),
+         QString::fromUtf8("自行高炮"), 200, 110, 2.4, 16, 10, 120.0, 10, 220.0,
+         AttackKind::Direct, UnitDomain::Ground},
+        {QStringLiteral("antiair"), QStringLiteral("area"),
+         QString::fromUtf8("区域防空"), 340, 140, 1.6, 28, 12, 260.0, 4, 300.0,
+         AttackKind::Direct, UnitDomain::Ground},
+
+        {QStringLiteral("engineer"), QStringLiteral("combat"),
+         QString::fromUtf8("工程兵"), 70, 60, 2.0, 0, 6, 0.0, 0, 120.0,
+         AttackKind::None, UnitDomain::Ground},
+        {QStringLiteral("engineer"), QStringLiteral("bridge"),
+         QString::fromUtf8("架桥兵"), 100, 70, 1.8, 0, 6, 0.0, 0, 120.0,
+         AttackKind::None, UnitDomain::Ground},
+        {QStringLiteral("engineer"), QStringLiteral("fortify"),
+         QString::fromUtf8("筑城兵"), 120, 80, 1.6, 0, 8, 0.0, 0, 120.0,
+         AttackKind::None, UnitDomain::Ground},
+    };
+    return kSpecs;
+}
+
+using Factory = std::unique_ptr<WeaponType> (*)();
+
+// 造型号的工厂。下标与型号表一致。
+const Factory *factoryTable() {
+    static const Factory kFactories[kSpecCount] = {
+        [] { return std::unique_ptr<WeaponType>(new TankLight); },
+        [] { return std::unique_ptr<WeaponType>(new TankMedium); },
+        [] { return std::unique_ptr<WeaponType>(new TankHeavy); },
+        [] { return std::unique_ptr<WeaponType>(new ArmorScout); },
+        [] { return std::unique_ptr<WeaponType>(new ArmorIfv); },
+        [] { return std::unique_ptr<WeaponType>(new ArmorHeavy); },
+        [] { return std::unique_ptr<WeaponType>(new ArtilleryLight); },
+        [] { return std::unique_ptr<WeaponType>(new ArtilleryMedium); },
+        [] { return std::unique_ptr<WeaponType>(new ArtilleryHeavy); },
+        [] { return std::unique_ptr<WeaponType>(new MissileShort); },
+        [] { return std::unique_ptr<WeaponType>(new MissileMedium); },
+        [] { return std::unique_ptr<WeaponType>(new MissileLong); },
+        [] { return std::unique_ptr<WeaponType>(new AtgmPortable); },
+        [] { return std::unique_ptr<WeaponType>(new AtgmVehicle); },
+        [] { return std::unique_ptr<WeaponType>(new AtgmHeavy); },
+        [] { return std::unique_ptr<WeaponType>(new InfantryRifle); },
+        [] { return std::unique_ptr<WeaponType>(new InfantryMg); },
+        [] { return std::unique_ptr<WeaponType>(new InfantryRocket); },
+        [] { return std::unique_ptr<WeaponType>(new RadarShort); },
+        [] { return std::unique_ptr<WeaponType>(new RadarMedium); },
+        [] { return std::unique_ptr<WeaponType>(new RadarLong); },
+        [] { return std::unique_ptr<WeaponType>(new AircraftAttacker); },
+        [] { return std::unique_ptr<WeaponType>(new AircraftBomber); },
+        [] { return std::unique_ptr<WeaponType>(new AircraftUav); },
+        [] { return std::unique_ptr<WeaponType>(new AntiAirPortable); },
+        [] { return std::unique_ptr<WeaponType>(new AntiAirSpaag); },
+        [] { return std::unique_ptr<WeaponType>(new AntiAirArea); },
+        [] { return std::unique_ptr<WeaponType>(new EngineerCombat); },
+        [] { return std::unique_ptr<WeaponType>(new EngineerBridge); },
+        [] { return std::unique_ptr<WeaponType>(new EngineerFortify); },
+    };
+    return kFactories;
+}
+
+QString keyOf(const QString &type, const QString &model) {
+    return type + QLatin1Char('/') + model;
+}
+
+}  // namespace
+
+// ===== 基类的默认行为 =====
+
+bool WeaponType::requiresLineOfSight() const {
+    return spec().kind == AttackKind::Direct;
+}
+
+bool WeaponType::canEngage(UnitDomain target) const {
+    return target == UnitDomain::Ground;
+}
+
+bool WeaponType::ignoresObstacles() const {
+    return false;
+}
+
+bool WeaponType::isCombatant() const {
+    return spec().kind != AttackKind::None;
+}
+
+// ===== 类型层的行为差异 =====
+
+bool Aircraft::ignoresObstacles() const {
+    return true;
+}
+
+bool AntiAir::canEngage(UnitDomain target) const {
+    return target == UnitDomain::Air;
+}
+
+bool AntiAir::requiresLineOfSight() const {
+    // 对空射击不做地面视线判定
+    return false;
+}
+
+// ===== 型号层：各自返回型号表中对应的那一行 =====
+
+const ModelSpec &TankLight::spec() const { return specTable()[kTankLight]; }
+const ModelSpec &TankMedium::spec() const { return specTable()[kTankMedium]; }
+const ModelSpec &TankHeavy::spec() const { return specTable()[kTankHeavy]; }
+const ModelSpec &ArmorScout::spec() const { return specTable()[kArmorScout]; }
+const ModelSpec &ArmorIfv::spec() const { return specTable()[kArmorIfv]; }
+const ModelSpec &ArmorHeavy::spec() const { return specTable()[kArmorHeavy]; }
+const ModelSpec &ArtilleryLight::spec() const { return specTable()[kArtilleryLight]; }
+const ModelSpec &ArtilleryMedium::spec() const { return specTable()[kArtilleryMedium]; }
+const ModelSpec &ArtilleryHeavy::spec() const { return specTable()[kArtilleryHeavy]; }
+const ModelSpec &MissileShort::spec() const { return specTable()[kMissileShort]; }
+const ModelSpec &MissileMedium::spec() const { return specTable()[kMissileMedium]; }
+const ModelSpec &MissileLong::spec() const { return specTable()[kMissileLong]; }
+const ModelSpec &AtgmPortable::spec() const { return specTable()[kAtgmPortable]; }
+const ModelSpec &AtgmVehicle::spec() const { return specTable()[kAtgmVehicle]; }
+const ModelSpec &AtgmHeavy::spec() const { return specTable()[kAtgmHeavy]; }
+const ModelSpec &InfantryRifle::spec() const { return specTable()[kInfantryRifle]; }
+const ModelSpec &InfantryMg::spec() const { return specTable()[kInfantryMg]; }
+const ModelSpec &InfantryRocket::spec() const { return specTable()[kInfantryRocket]; }
+const ModelSpec &RadarShort::spec() const { return specTable()[kRadarShort]; }
+const ModelSpec &RadarMedium::spec() const { return specTable()[kRadarMedium]; }
+const ModelSpec &RadarLong::spec() const { return specTable()[kRadarLong]; }
+const ModelSpec &AircraftAttacker::spec() const { return specTable()[kAircraftAttacker]; }
+const ModelSpec &AircraftBomber::spec() const { return specTable()[kAircraftBomber]; }
+const ModelSpec &AircraftUav::spec() const { return specTable()[kAircraftUav]; }
+const ModelSpec &AntiAirPortable::spec() const { return specTable()[kAntiAirPortable]; }
+const ModelSpec &AntiAirSpaag::spec() const { return specTable()[kAntiAirSpaag]; }
+const ModelSpec &AntiAirArea::spec() const { return specTable()[kAntiAirArea]; }
+const ModelSpec &EngineerCombat::spec() const { return specTable()[kEngineerCombat]; }
+const ModelSpec &EngineerBridge::spec() const { return specTable()[kEngineerBridge]; }
+const ModelSpec &EngineerFortify::spec() const { return specTable()[kEngineerFortify]; }
+
+// ===== 型号表与工厂 =====
+
+struct WeaponRegistry::Impl {
+    QHash<QString, int> indexByKey;
+    QStringList typeOrder;
+    QHash<QString, QStringList> modelsByType;
+};
+
+const WeaponRegistry &WeaponRegistry::instance() {
+    static const WeaponRegistry registry;
+    return registry;
+}
+
+WeaponRegistry::WeaponRegistry() : m_impl(new Impl) {
+    const ModelSpec *specs = specTable();
+    for (int i = 0; i < kSpecCount; ++i) {
+        const ModelSpec &s = specs[i];
+        m_impl->indexByKey.insert(keyOf(s.type, s.model), i);
+        if (!m_impl->typeOrder.contains(s.type)) {
+            m_impl->typeOrder.append(s.type);
+        }
+        m_impl->modelsByType[s.type].append(s.model);
+    }
+}
+
+const ModelSpec *WeaponRegistry::find(const QString &type, const QString &model) const {
+    const auto it = m_impl->indexByKey.constFind(keyOf(type, model));
+    if (it == m_impl->indexByKey.constEnd()) {
+        return nullptr;
+    }
+    return &specTable()[it.value()];
+}
+
+std::unique_ptr<WeaponType> WeaponRegistry::create(const QString &type, const QString &model) const {
+    const auto it = m_impl->indexByKey.constFind(keyOf(type, model));
+    if (it == m_impl->indexByKey.constEnd()) {
+        return nullptr;
+    }
+    return factoryTable()[it.value()]();
+}
+
+QStringList WeaponRegistry::types() const {
+    return m_impl->typeOrder;
+}
+
+QStringList WeaponRegistry::modelsOf(const QString &type) const {
+    return m_impl->modelsByType.value(type);
+}
+
+int WeaponRegistry::modelCount() const {
+    return m_impl->indexByKey.size();
+}

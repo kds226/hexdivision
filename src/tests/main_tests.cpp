@@ -1,0 +1,18 @@
+// 测试入口：依次运行全部测试套件，任一失败则返回非零。
+
+#include <QtTest>
+
+#include "tst_geometry.h"
+#include "tst_weapon.h"
+
+int main(int argc, char *argv[]) {
+    int status = 0;
+
+    TestGeometry geometry;
+    status |= QTest::qExec(&geometry, argc, argv);
+
+    TestWeapon weapon;
+    status |= QTest::qExec(&weapon, argc, argv);
+
+    return status;
+}

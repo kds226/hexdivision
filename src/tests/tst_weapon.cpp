@@ -1,0 +1,109 @@
+// domain/weapon 的单元测试。
+
+#include "tst_weapon.h"
+
+#include <QtTest>
+
+#include "domain/weapon.h"
+
+// 10 类 × 3 型号 = 30 个型号
+void TestWeapon::catalogShape() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    QCOMPARE(reg.modelCount(), 30);
+    QCOMPARE(reg.types().size(), 10);
+    for (const QString &type : reg.types()) {
+        QCOMPARE(reg.modelsOf(type).size(), 3);
+    }
+}
+
+// 每个型号造出来的对象，其 spec() 必须与按标识查到的参数是同一行。
+// 这一条能抓出型号表与 spec() 下标错位的问题。
+void TestWeapon::specMatchesKeys() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    for (const QString &type : reg.types()) {
+        for (const QString &model : reg.modelsOf(type)) {
+            const ModelSpec *found = reg.find(type, model);
+            QVERIFY2(found != nullptr, qPrintable(type + QLatin1Char('/') + model));
+            QCOMPARE(found->type, type);
+            QCOMPARE(found->model, model);
+            QVERIFY(!found->name.isEmpty());
+
+            const std::unique_ptr<WeaponType> obj = reg.create(type, model);
+            QVERIFY2(obj != nullptr, qPrintable(type + QLatin1Char('/') + model));
+            QCOMPARE(&obj->spec(), found);
+        }
+    }
+}
+
+void TestWeapon::unknownModel() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    QVERIFY(reg.find(QStringLiteral("tank"), QStringLiteral("nonexistent")) == nullptr);
+    QVERIFY(reg.find(QStringLiteral("nonexistent"), QStringLiteral("light")) == nullptr);
+    QVERIFY(reg.create(QStringLiteral("tank"), QStringLiteral("nonexistent")) == nullptr);
+    QVERIFY(reg.modelsOf(QStringLiteral("nonexistent")).isEmpty());
+}
+
+// 直射武器需要视线，曲射不需要；防空对空射击不做地面视线判定。
+void TestWeapon::lineOfSightRules() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    QVERIFY(reg.create(QStringLiteral("tank"), QStringLiteral("medium"))->requiresLineOfSight());
+    QVERIFY(reg.create(QStringLiteral("infantry"), QStringLiteral("rifle"))->requiresLineOfSight());
+    QVERIFY(!reg.create(QStringLiteral("artillery"), QStringLiteral("medium"))->requiresLineOfSight());
+    QVERIFY(!reg.create(QStringLiteral("missile"), QStringLiteral("short"))->requiresLineOfSight());
+    QVERIFY(!reg.create(QStringLiteral("antiair"), QStringLiteral("portable"))->requiresLineOfSight());
+}
+
+// 防空只打空中，其余只打地面；雷达与工兵不参战。
+void TestWeapon::domainRules() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    const std::unique_ptr<WeaponType> aa = reg.create(QStringLiteral("antiair"), QStringLiteral("area"));
+    QVERIFY(aa->canEngage(UnitDomain::Air));
+    QVERIFY(!aa->canEngage(UnitDomain::Ground));
+    QVERIFY(aa->isCombatant());
+
+    const std::unique_ptr<WeaponType> tank = reg.create(QStringLiteral("tank"), QStringLiteral("heavy"));
+    QVERIFY(tank->canEngage(UnitDomain::Ground));
+    QVERIFY(!tank->canEngage(UnitDomain::Air));
+
+    const std::unique_ptr<WeaponType> radar = reg.create(QStringLiteral("radar"), QStringLiteral("long"));
+    QVERIFY(!radar->isCombatant());
+    QVERIFY(radar->spec().kind == AttackKind::None);
+
+    const std::unique_ptr<WeaponType> engineer = reg.create(QStringLiteral("engineer"), QStringLiteral("combat"));
+    QVERIFY(!engineer->isCombatant());
+}
+
+// 飞机越障，其余不越障。
+void TestWeapon::obstacleRules() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    QVERIFY(reg.create(QStringLiteral("aircraft"), QStringLiteral("attacker"))->ignoresObstacles());
+    QVERIFY(reg.create(QStringLiteral("aircraft"), QStringLiteral("uav"))->ignoresObstacles());
+    QVERIFY(!reg.create(QStringLiteral("tank"), QStringLiteral("light"))->ignoresObstacles());
+    QVERIFY(!reg.create(QStringLiteral("infantry"), QStringLiteral("mg"))->ignoresObstacles());
+}
+
+// 需求文档附录 A 给出的典型编成合计 1940，用它校验型号表中的造价数据。
+void TestWeapon::typicalDeploymentCost() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+
+    const auto cost = [&reg](const char *type, const char *model, int count) {
+        const ModelSpec *s = reg.find(QString::fromLatin1(type), QString::fromLatin1(model));
+        return s ? s->cost * count : -1;
+    };
+
+    int total = 0;
+    total += cost("tank", "medium", 3);
+    total += cost("artillery", "medium", 2);
+    total += cost("atgm", "vehicle", 2);
+    total += cost("infantry", "rifle", 4);
+    total += cost("radar", "short", 2);
+    total += cost("engineer", "combat", 2);
+
+    QCOMPARE(total, 1940);
+}

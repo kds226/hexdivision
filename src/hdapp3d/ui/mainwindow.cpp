@@ -574,10 +574,12 @@ void MainWindow::refresh() {
             "<span style='color:#e0a030;font-weight:bold'>第 %1 步</span>"
             "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %2</span><span style='color:#7f92a5'> · 造价 %3</span>"
             "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %4</span><span style='color:#7f92a5'> · 造价 %5</span>"
-            "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span>")
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span>"
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>单位 %7</span>")
             .arg(m_snap.stepNo).arg(m_snap.redAlive).arg(m_snap.redCost)
             .arg(m_snap.blueAlive).arg(m_snap.blueCost)
-            .arg(m_runner->finished()?QString::fromUtf8("已结束"):QString::fromUtf8("进行中"));
+            .arg((m_externalSnapshot?m_viewSnap.finished:m_runner->finished())?QString::fromUtf8("已结束"):QString::fromUtf8("进行中"))
+            .arg(m_snap.units.size());
         for (const auto &e : m_eventLog)
             html += QString("<br><span style='color:#e06a5a'>交战</span> <span style='color:#c8d2dd'>%1</span>").arg(e.toHtmlEscaped());
         html += "</div>";

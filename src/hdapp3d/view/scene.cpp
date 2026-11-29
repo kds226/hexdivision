@@ -375,7 +375,25 @@ public:
         ensureFxTimer();
     }
     std::vector<QVector3D> m_deployCells;
-    void setDeployCells(const std::vector<QVector3D> &freeCells) override { m_deployCells=freeCells; update(); }
+    QOpenGLVertexArrayObject m_gridVao;
+    QOpenGLBuffer m_gridVbo{QOpenGLBuffer::VertexBuffer};
+    std::vector<float> m_gridData; bool m_gridDirty=false;
+    void setDeployCells(const std::vector<QVector3D> &freeCells) override {
+        m_deployCells=freeCells;
+        m_gridData.clear();
+        const float h=4.6f;
+        for (const auto &c : freeCells) {
+            const float y=terrainHeight(c.x(),c.z())+0.45f;
+            const float x0=c.x()-h, x1=c.x()+h, z0=c.z()-h, z1=c.z()+h;
+            const float verts[6][3]={{x0,y,z0},{x1,y,z0},{x1,y,z1},{x0,y,z0},{x1,y,z1},{x0,y,z1}};
+            for (const auto &v : verts) {
+                m_gridData.push_back(v[0]); m_gridData.push_back(v[1]); m_gridData.push_back(v[2]);
+                m_gridData.push_back(0); m_gridData.push_back(1); m_gridData.push_back(0);
+                m_gridData.push_back(0.22f); m_gridData.push_back(0.52f); m_gridData.push_back(0.28f);
+            }
+        }
+        m_gridDirty=true; update();
+    }
 
     void addExplosion(const QVector3D &pos) override {
         m_booms.push_back({pos,0.0f});
@@ -565,7 +583,7 @@ void main(){
             asset("/models/props2/house2.obj"),asset("/models/props2/house3.obj"),
             asset("/models/props2/barrel.obj"),asset("/models/props2/crate.obj"),asset("/models/props2/fence.obj")};
         for (int i=0;i<10;++i) { auto m=std::make_unique<Model>(); loadObj(paths[i],*m); m_props.push_back(std::move(m)); }
-        const QString units[]={asset("/models/v_tank.obj"),asset("/models/v_apc.obj"),asset("/models/v_mlrs.obj"),asset("/models/v_radar.obj")};
+        const QString units[]={asset("models/units/v_tank.obj"),asset("models/units/v_apc.obj"),asset("models/units/v_mlrs.obj"),asset("models/units/v_radar.obj")};
         for (int i=0;i<4;++i) { auto m=std::make_unique<Model>(); loadObj(units[i],*m); m_units.push_back(std::move(m)); }
         makeCone(m_mountain, 9, QVector3D(0.13f,0.17f,0.11f), QVector3D(0.25f,0.27f,0.25f), QVector3D(0.58f,0.62f,0.66f));
         makeCone(m_hill, 16, QVector3D(0.17f,0.24f,0.13f), QVector3D(0.21f,0.30f,0.16f), QVector3D(0.24f,0.33f,0.18f));
@@ -798,7 +816,6 @@ void main(){}
             glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
             glDrawArrays(GL_TRIANGLES,0,m.mesh.count);
         };
-        for (const auto &p : m_plants) depthModel(*m_props[p.model],p.pos,p.rot,p.size);
         for (const auto &m : m_mounts) {
             QMatrix4x4 mm; mm.translate(m.pos); mm.rotate(m.rot,0,1,0); mm.scale(m.radius,m.height,m.radius);
             m_depthProg.setUniformValue(m_dModelLoc,mm);
@@ -844,11 +861,12 @@ void main(){}
         };
         const QVector3D cols[]={{0.16f,0.26f,0.12f},{0.42f,0.42f,0.40f},{0.52f,0.40f,0.28f},{0.24f,0.36f,0.16f},{0.20f,0.31f,0.15f},
                                  {0.56f,0.44f,0.32f},{0.47f,0.39f,0.29f},{0.34f,0.24f,0.14f},{0.45f,0.35f,0.20f},{0.40f,0.32f,0.22f}};
-        for (const auto &p : m_plants) drawModel(*m_props[p.model],p.pos,p.rot,p.size,cols[p.model]);
+        for (const auto &p : m_plants) drawModel(*m_props[p.model],p.pos,p.rot,p.size,cols[p.model]*fogFactorAt(p.pos.x(),p.pos.z()));
         m_prog.setUniformValue(m_useColorLoc,0.0f);
         m_prog.setUniformValue(m_useColorLoc,0.0f);
         m_prog.setUniformValue(m_colorLoc,QVector3D(0.40f,0.42f,0.40f));
         for (const auto &m : m_mounts) {
+            m_prog.setUniformValue(m_colorLoc,QVector3D(0.40f,0.42f,0.40f)*fogFactorAt(m.pos.x(),m.pos.z()));
             QMatrix4x4 mm; mm.translate(m.pos); mm.rotate(m.rot,0,1,0); mm.scale(m.radius,m.height,m.radius);
             m_prog.setUniformValue(m_modelLoc,mm);
             m_mountain.mesh.vao.bind(); m_mountain.mesh.vbo.bind();
@@ -879,13 +897,13 @@ void main(){}
             glDisableVertexAttribArray(2);
             glDrawArrays(GL_TRIANGLES,0,mdl.mesh.count);
         };
-        for (const auto &m : m_bigMtnSpots) drawMount(m_bigMtn,m,QVector3D(0.36f,0.35f,0.33f));
-        for (const auto &m : m_smallMtnSpots) drawMount(m_smallMtn,m,QVector3D(0.34f,0.33f,0.31f));
+        for (const auto &m : m_bigMtnSpots) drawMount(m_bigMtn,m,QVector3D(0.36f,0.35f,0.33f)*fogFactorAt(m.pos.x(),m.pos.z()));
+        for (const auto &m : m_smallMtnSpots) drawMount(m_smallMtn,m,QVector3D(0.34f,0.33f,0.31f)*fogFactorAt(m.pos.x(),m.pos.z()));
 
         for (const auto &b : m_boxes) {
             QMatrix4x4 mm; mm.translate(b.pos); mm.rotate(b.rot*57.29578f,0,1,0); mm.scale(b.size);
             m_prog.setUniformValue(m_modelLoc,mm);
-            m_prog.setUniformValue(m_colorLoc,b.color);
+            m_prog.setUniformValue(m_colorLoc,b.color*fogFactorAt(b.pos.x(),b.pos.z()));
             m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
             glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
             glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
@@ -893,18 +911,20 @@ void main(){}
             glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
         }
         const float usize[4]={10.0f,9.0f,8.5f,9.5f};
-        if (m_deployMode && !m_deployCells.empty()) {
-            for (const auto &c : m_deployCells) {
-                QMatrix4x4 mm; mm.translate(c.x(), terrainHeight(c.x(),c.z())+0.35f, c.z()); mm.scale(9.0f,0.5f,9.0f);
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(0.22f,0.52f,0.28f));
-                m_prog.setUniformValue(m_modelLoc,mm);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+        if (m_deployMode && !m_gridData.empty()) {
+            if (!m_gridVao.isCreated()) { m_gridVao.create(); m_gridVbo.create(); }
+            m_gridVao.bind(); m_gridVbo.bind();
+            if (m_gridDirty) {
+                m_gridVbo.allocate(m_gridData.data(), int(m_gridData.size()*sizeof(float)));
                 glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
                 glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+                glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
+                m_gridDirty=false;
             }
+            m_prog.setUniformValue(m_useColorLoc,1.0f);
+            m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
+            glDrawArrays(GL_TRIANGLES,0,int(m_gridData.size()/9));
+            m_prog.setUniformValue(m_useColorLoc,0.0f);
         }
         if (m_deployMode) {
             for (const auto &u : m_simUnits) {
@@ -1027,6 +1047,22 @@ private:
     float fogRadiusAt(const SimUnit &u) const {
         return float(kFogRadius) + (terrainHeight(u.pos.x(),u.pos.z())>6.0f ? 35.0f : 0.0f);
     }
+    float fogFactorAt(float wx, float wz) const {
+        if (!m_fog) return 1.0f;
+        for (const auto &f : m_simUnits) {
+            if (f.side!=m_friendly) continue;
+            const float r=fogRadiusAt(f);
+            const float dx=wx-f.pos.x(), dz=wz-f.pos.z();
+            if (dx*dx+dz*dz < r*r) return 1.0f;
+        }
+        const int gx=int((wx+300.0f)/2.0f), gz=int((wz+180.0f)/2.0f);
+        if (gx>=0 && gz>=0 && gx<301 && gz<181) {
+            const int idx=gz*301+gx;
+            if (idx<int(m_explored.size()) && m_explored[idx]) return 0.55f;
+        }
+        return 0.16f;
+    }
+
     bool unitVisible(const SimUnit &u) const {
         if (!m_fog || u.side==m_friendly) return true;
         for (const auto &f : m_simUnits) {
@@ -1067,7 +1103,7 @@ private:
     }
     QOpenGLShaderProgram m_prog, m_skyProg, m_depthProg;
     GLuint m_shadowFbo=0, m_shadowTex=0; QMatrix4x4 m_lightVP;
-    static const int kShadowSize=2048;
+    static const int kShadowSize=1024;
     int m_lightVPLoc=-1, m_shadowLoc=-1, m_shadowTexelLoc=-1;
     int m_dLightVPLoc=-1, m_dModelLoc=-1;
     QOpenGLVertexArrayObject m_groundVao, m_skyVao; QOpenGLBuffer m_groundVbo{QOpenGLBuffer::VertexBuffer}, m_groundIbo{QOpenGLBuffer::IndexBuffer}, m_skyVbo{QOpenGLBuffer::VertexBuffer};

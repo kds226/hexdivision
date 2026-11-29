@@ -413,13 +413,19 @@ public:
         const float h=4.6f;
         for (const auto &c : freeCells) {
             const float y=terrainHeight(c.x(),c.z())+0.45f;
-            const float x0=c.x()-h, x1=c.x()+h, z0=c.z()-h, z1=c.z()+h;
-            const float verts[6][3]={{x0,y,z0},{x1,y,z0},{x1,y,z1},{x0,y,z0},{x1,y,z1},{x0,y,z1}};
-            for (const auto &v : verts) {
-                m_gridData.push_back(v[0]); m_gridData.push_back(v[1]); m_gridData.push_back(v[2]);
-                m_gridData.push_back(0); m_gridData.push_back(1); m_gridData.push_back(0);
-                m_gridData.push_back(0.22f); m_gridData.push_back(0.52f); m_gridData.push_back(0.28f);
-            }
+            auto addRect=[&](float cx2,float cz2,float sx,float sz){
+                const float x0=cx2-sx*0.5f, x1=cx2+sx*0.5f, z0=cz2-sz*0.5f, z1=cz2+sz*0.5f;
+                const float verts[6][3]={{x0,y,z0},{x1,y,z0},{x1,y,z1},{x0,y,z0},{x1,y,z1},{x0,y,z1}};
+                for (const auto &v : verts) {
+                    m_gridData.push_back(v[0]); m_gridData.push_back(v[1]); m_gridData.push_back(v[2]);
+                    m_gridData.push_back(0); m_gridData.push_back(1); m_gridData.push_back(0);
+                    m_gridData.push_back(0.36f); m_gridData.push_back(0.88f); m_gridData.push_back(0.38f);
+                }
+            };
+            addRect(c.x(), c.z()-h, 2.0f*h, 0.9f);
+            addRect(c.x(), c.z()+h, 2.0f*h, 0.9f);
+            addRect(c.x()-h, c.z(), 0.9f, 2.0f*h);
+            addRect(c.x()+h, c.z(), 0.9f, 2.0f*h);
         }
         m_gridDirty=true; update();
     }
@@ -718,11 +724,11 @@ void main(){
             const float rotA=std::atan2(-1.0f,0.1f);
             const float h0=terrainHeight(72.0f,-29.0f), h1=terrainHeight(76.0f,11.0f);
             const float byA=qMax(h0,h1)+0.15f;
-            m_boxes.push_back({QVector3D(74.0f,byA,-9.0f),QVector3D(46,1.5f,14),rotA,QVector3D(0.38f,0.29f,0.19f)});
+            m_boxes.push_back({QVector3D(74.0f,byA,-9.0f),QVector3D(46,1.5f,20),rotA,QVector3D(0.38f,0.29f,0.19f)});
             const float sA=std::sin(rotA), cA=std::cos(rotA);
-            m_boxes.push_back({QVector3D(74.0f+7.5f*sA,byA+1.6f,-9.0f+7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
-            m_boxes.push_back({QVector3D(74.0f-7.5f*sA,byA+1.6f,-9.0f-7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
-            m_boxes.push_back({QVector3D(0,terrainHeight(0,70)+0.6f,70.0f),QVector3D(24,1.3f,8),std::atan2(-1.0f,0.22f),QVector3D(0.38f,0.29f,0.19f)});
+            m_boxes.push_back({QVector3D(74.0f+9.5f*sA,byA+1.6f,-9.0f+7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
+            m_boxes.push_back({QVector3D(74.0f-9.5f*sA,byA+1.6f,-9.0f-7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
+            m_boxes.push_back({QVector3D(0,terrainHeight(0,70)+0.6f,70.0f),QVector3D(26,1.3f,10),std::atan2(-1.0f,0.22f),QVector3D(0.38f,0.29f,0.19f)});
 
         }
         for (const auto &seg : kRanges) {
@@ -781,7 +787,7 @@ void main(){}
         m_prog.setUniformValue(m_lightVPLoc,m_lightVP);
         m_prog.setUniformValue(m_shadowLoc,0);
         m_prog.setUniformValue(m_shadowTexelLoc,1.0f/float(kShadowSize));
-        buildPropBatch();
+        buildPropBatch(); m_batchDirty=false; m_glReady=true;
         buildSprites();
         glEnable(GL_DEPTH_TEST);
     }
@@ -821,7 +827,7 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
         for (const auto &p : m_plants) {
             const Model &mdl=*m_props[p.model];
             if (mdl.cpu.empty()) continue;
-            const QVector3D col=cols[p.model];
+            const QVector3D col=cols[p.model]*fogFactorAt(p.pos.x(),p.pos.z());
             QMatrix4x4 mm; mm.translate(p.pos); mm.rotate(p.rot,0,1,0); mm.scale(p.size*mdl.unitScale);
             QMatrix4x4 rm; rm.rotate(p.rot,0,1,0);
             for (size_t i=0;i+8<mdl.cpu.size();i+=9) {
@@ -835,12 +841,13 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
         }
         m_batchCount=int(m_batchData.size()/9);
         if (m_batchCount>0) {
-            m_batchVao.create(); m_batchVao.bind();
-            m_batchVbo.create(); m_batchVbo.bind();
+            if (!m_batchVao.isCreated()) { m_batchVao.create(); m_batchVbo.create(); }
+            m_batchVao.bind(); m_batchVbo.bind();
             m_batchVbo.allocate(m_batchData.data(), int(m_batchData.size()*sizeof(float)));
         }
     }
     void paintGL() override {
+        if (m_batchDirty && m_glReady) { buildPropBatch(); m_batchDirty=false; }
         glViewport(0,0,width(),height());
         glClearColor(0.70f,0.76f,0.80f,1.0f); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         glEnable(GL_DEPTH_TEST);
@@ -996,94 +1003,24 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
         if (!m_selectedId.isEmpty()) {
             for (const auto &u : m_simUnits) {
                 if (u.id!=m_selectedId) continue;
-                const float y=terrainHeight(u.pos.x(),u.pos.z())+0.55f;
-                const float cx=u.pos.x(), cz=u.pos.z(), r=7.5f, t=1.1f;
-                const float quads[4][3]={{r*2,t,t},{t,r*2,t},{r*2,t,t},{t,r*2,t}};
-                const float offs[4][3]={{-r,0,-r},{0,0,-r},{-r,0,r},{0,0,r}};
-                for (int q=0;q<4;++q) {
-                    QMatrix4x4 mm; mm.translate(QVector3D(cx+offs[q][0],y,cz+offs[q][2])); mm.scale(quads[q][0],quads[q][1],quads[q][2]);
-                    m_prog.setUniformValue(m_useColorLoc,0.0f);
-                    m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.86f,0.25f));
+                const float y=terrainHeight(u.pos.x(),u.pos.z())+0.35f;
+                const float cX=u.pos.x(), cZ=u.pos.z(), r=6.2f, t=0.9f;
+                struct Bar { float ox,oz,sx,sz; };
+                const Bar bars[4]={{0,-r,2*r,t},{0,r,2*r,t},{-r,0,t,2*r},{r,0,t,2*r}};
+                m_prog.setUniformValue(m_useColorLoc,0.0f);
+                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.86f,0.25f));
+                m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
+                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
+                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
+                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
+                glDisableVertexAttribArray(2);
+                for (const auto &b : bars) {
+                    QMatrix4x4 mm;
+                    mm.translate(QVector3D(cX+b.ox-b.sx*0.5f, y, cZ+b.oz-b.sz*0.5f));
+                    mm.scale(b.sx,1.1f,b.sz);
                     m_prog.setUniformValue(m_modelLoc,mm);
-                    m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                    glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                    glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                    glDisableVertexAttribArray(2);
                     glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
                 }
-            }
-        }
-        if (false && m_spriteProg.isLinked()) {
-            m_spriteProg.bind();
-            m_spriteProg.setUniformValue("uMVP",mvp);
-            m_spriteProg.setUniformValue("uTint",QVector3D(1,1,1));
-            m_spriteVao.bind(); m_spriteVbo.bind();
-            m_spriteProg.enableAttributeArray(0); m_spriteProg.setAttributeBuffer(0,GL_FLOAT,0,3,5*sizeof(float));
-            m_spriteProg.enableAttributeArray(1); m_spriteProg.setAttributeBuffer(1,GL_FLOAT,3*sizeof(float),2,5*sizeof(float));
-            const QVector3D camDir=(m_target-eye()).normalized();
-            const QVector3D right=QVector3D::crossProduct(camDir,QVector3D(0,1,0)).normalized();
-            const QVector3D up2=QVector3D::crossProduct(right,camDir).normalized();
-            m_prog.setUniformValue(m_useColorLoc,0.0f);
-            m_prog.setUniformValue(m_colorLoc,QVector3D(0.04f,0.07f,0.04f));
-            for (const auto &u : m_simUnits) {
-                if (!unitVisible(u)) continue;
-                QMatrix4x4 sm; sm.translate(u.pos+QVector3D(0,0.25f,0)); sm.scale(usize[u.model]*2.2f,0.1f,usize[u.model]*1.4f);
-                m_prog.setUniformValue(m_modelLoc,sm);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-            }
-            m_spriteProg.bind();
-            m_spriteProg.setUniformValue("uMVP",mvp);
-            m_spriteProg.setUniformValue("uTint",QVector3D(1,1,1));
-            m_spriteVao.bind(); m_spriteVbo.bind();
-            m_spriteProg.enableAttributeArray(0); m_spriteProg.setAttributeBuffer(0,GL_FLOAT,0,3,5*sizeof(float));
-            m_spriteProg.enableAttributeArray(1); m_spriteProg.setAttributeBuffer(1,GL_FLOAT,3*sizeof(float),2,5*sizeof(float));
-            for (const auto &u : m_simUnits) {
-                if (!unitVisible(u)) continue;
-                const int dir=int((u.heading+45.0f)/90.0f)%4;
-                const int base=(u.side==Side::Red)?0:4;
-                const int idx=base+dir;
-                if (!m_tankTex[idx]) continue;
-                const float w=usize[u.model]*3.0f, h=w*m_tankAspect[idx];
-                QMatrix4x4 mm;
-                mm.setColumn(0,QVector4D(right*w,0));
-                mm.setColumn(1,QVector4D(up2*h,0));
-                mm.setColumn(2,QVector4D(0,0,0,0));
-                mm.setColumn(3,QVector4D(u.pos+up2*(h*0.5f)+QVector3D(0,0.8f,0),1));
-                m_spriteProg.setUniformValue("uModel",mm);
-                m_tankTex[idx]->bind(0);
-                m_spriteProg.setUniformValue("uTex",0);
-                glDrawArrays(GL_TRIANGLES,0,6);
-            }
-            m_prog.bind();
-        }
-        for (const auto &u : m_simUnits) {
-            if (u.targetId.isEmpty() || !unitVisible(u)) continue;
-            for (const auto &t : m_simUnits) {
-                if (t.id!=u.targetId || !unitVisible(t)) continue;
-                const QVector3D a=u.pos+QVector3D(0,7.5f,0), b=t.pos+QVector3D(0,6.0f,0);
-                QVector3D d=b-a;
-                const float len=d.length();
-                if (len<0.5f) break;
-                const QVector3D mid=(a+b)*0.5f;
-                const float ang=std::atan2(d.z(),d.x())*180.0f/3.14159265f;
-                QMatrix4x4 mm; mm.translate(mid); mm.rotate(ang,0,1,0); mm.translate(-len*0.5f,0,0); mm.scale(len,1.2f,1.2f);
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.82f,0.28f));
-                m_prog.setUniformValue(m_modelLoc,mm);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-                QMatrix4x4 ig; ig.translate(b-QVector3D(2.2f,2.2f,2.2f)); ig.scale(4.4f,4.4f,4.4f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.55f,0.22f));
-                m_prog.setUniformValue(m_modelLoc,ig);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-                break;
             }
         }
         for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading+180.0f,usize[u.model],u.color);
@@ -1106,10 +1043,10 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
                 for (int k=0;k<3;++k) {
                     const QVector3D q=p-dir*float(k)*1.6f;
                     const float fade=1.0f-0.28f*float(k);
-                    drawFxBox(q,QVector3D(2.0f,2.0f,2.0f)*fade,QVector3D(1.0f,0.9f-0.12f*float(k),0.4f));
+                    drawFxBox(q,QVector3D(3.4f,3.4f,3.4f)*fade,QVector3D(1.0f,0.9f-0.12f*float(k),0.4f));
                 }
-                if (sh.t<0.22f) drawFxBox(sh.a,QVector3D(4.5f,4.5f,4.5f),QVector3D(1.0f,0.78f,0.28f));
-                if (sh.t>0.72f) { const float k=(sh.t-0.72f)/0.28f; drawFxBox(sh.b,QVector3D(3.0f+6.0f*k,3.0f+6.0f*k,3.0f+6.0f*k),QVector3D(1.0f,0.92f,0.55f)); }
+                if (sh.t<0.22f) drawFxBox(sh.a,QVector3D(6.0f,6.0f,6.0f),QVector3D(1.0f,0.78f,0.28f));
+                if (sh.t>0.72f) { const float k=(sh.t-0.72f)/0.28f; drawFxBox(sh.b,QVector3D(4.0f+9.0f*k,4.0f+9.0f*k,4.0f+9.0f*k),QVector3D(1.0f,0.92f,0.55f)); }
             }
             for (const auto &bm : m_booms) {
                 const float k=qBound(0.0f,bm.t,1.0f);
@@ -1187,6 +1124,9 @@ void main(){ vec4 c=texture(uTex,vUV); if (c.a<0.35) discard; FragColor=vec4(c.r
         const float cy=cosf(yaw), sy=sinf(yaw);
         const QVector3D fwd(-cy,0,-sy), right(-sy,0,cy);
         m_target += right*(-float(d.x())*scale) + fwd*(-float(d.y())*scale);
+        m_target.setX(qBound(-290.0f,m_target.x(),290.0f));
+        m_target.setZ(qBound(-170.0f,m_target.z(),170.0f));
+        m_target.setY(0.0f);
         update();
     }
     void wheelEvent(QWheelEvent*e) override { m_zoom=qBound(55.0f,m_zoom-e->angleDelta().y()*0.05f,260.0f); update(); }
@@ -1242,6 +1182,7 @@ private:
             m_groundData[i*9+6]=r; m_groundData[i*9+7]=g; m_groundData[i*9+8]=b;
         }
         m_groundDirty = true;
+        if (m_fog) m_batchDirty = true;
     }
     QVector3D eye() const {
         const float yaw=qDegreesToRadians(45.0f), pitch=qDegreesToRadians(38.0f);
@@ -1267,7 +1208,7 @@ private:
     float m_tankAspect[8]={1,1,1,1,1,1,1,1};
     QOpenGLVertexArrayObject m_spriteVao; QOpenGLBuffer m_spriteVbo{QOpenGLBuffer::VertexBuffer};
     QOpenGLVertexArrayObject m_batchVao; QOpenGLBuffer m_batchVbo{QOpenGLBuffer::VertexBuffer};
-    int m_batchCount=0; std::vector<float> m_batchData;
+    int m_batchCount=0; std::vector<float> m_batchData; bool m_batchDirty=true; bool m_glReady=false;
     struct Box { QVector3D pos, size; float rot; QVector3D color; };
     Model m_box; std::vector<Box> m_boxes;
     std::vector<Plant> m_plants; QVector<QVector3D> m_plantPos;

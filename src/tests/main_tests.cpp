@@ -1,5 +1,6 @@
 // 测试入口：依次运行全部测试套件，任一失败则返回非零。
 
+#include <QCoreApplication>
 #include <QtTest>
 
 #include "tst_battlefield.h"
@@ -7,6 +8,7 @@
 #include "tst_command.h"
 #include "tst_geometry.h"
 #include "tst_log.h"
+#include "tst_protocol.h"
 #include "tst_scriptloader.h"
 #include "tst_steprunner.h"
 #include "tst_targeting.h"
@@ -14,6 +16,9 @@
 #include "tst_weapon.h"
 
 int main(int argc, char *argv[]) {
+    // 网络测试需要事件循环，因此统一创建 QCoreApplication
+    QCoreApplication app(argc, argv);
+
     int status = 0;
 
     TestBattlefield battlefield;
@@ -30,6 +35,9 @@ int main(int argc, char *argv[]) {
 
     TestLog logSuite;
     status |= QTest::qExec(&logSuite, argc, argv);
+
+    TestProtocol protocol;
+    status |= QTest::qExec(&protocol, argc, argv);
 
     TestScriptLoader scriptLoader;
     status |= QTest::qExec(&scriptLoader, argc, argv);

@@ -1,6 +1,6 @@
 # 单元测试。用 Qt Test，链接 hdlib，不依赖界面。
 
-QT += testlib
+QT += testlib network
 QT -= gui
 
 CONFIG += c++17 console
@@ -25,6 +25,7 @@ HEADERS += \
     tst_command.h \
     tst_geometry.h \
     tst_log.h \
+    tst_protocol.h \
     tst_scriptloader.h \
     tst_steprunner.h \
     tst_targeting.h \
@@ -38,6 +39,7 @@ SOURCES += \
     tst_command.cpp \
     tst_geometry.cpp \
     tst_log.cpp \
+    tst_protocol.cpp \
     tst_scriptloader.cpp \
     tst_steprunner.cpp \
     tst_targeting.cpp \

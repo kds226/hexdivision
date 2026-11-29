@@ -51,7 +51,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             b->setFixedWidth(96);
             const QString ty=QString::fromLatin1(t.type), mo=QString::fromLatin1(t.model);
             const int cost=t.cost;
-            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{ m_selType=ty; m_selModel=mo; m_selCost=cost; });
+            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{ m_selType=ty; m_selModel=mo; m_selCost=cost; refreshTypeButtons(); });
             m_typeBtns.push_back(b);
             deployRow->addWidget(b);
         }
@@ -59,6 +59,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         btnClear->setFixedWidth(88);
         connect(btnClear,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
         deployRow->addWidget(btnClear);
+        auto *btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
+        btnAuto->setFixedWidth(88);
+        connect(btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
+        deployRow->addWidget(btnAuto);
         auto *btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
         btnExport->setFixedWidth(88);
         connect(btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
@@ -85,6 +89,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         deployRow->addWidget(m_budgetLabel);
 
         m_gl = createBattleScene();
+        m_deployHint = new QLabel(m_gl->widget());
+        m_deployHint->setStyleSheet("color:#ffd27a;background:rgba(10,16,22,215);padding:8px 12px;border:1px solid #3c5a74;font:13px 'ZCOOL QingKe HuangYou';");
+        m_deployHint->move(16,16);
+        m_deployHint->hide();
         auto *panel = new QWidget;
         panel->setObjectName("infoPanel");
         panel->setFixedWidth(320);
@@ -188,7 +196,11 @@ void MainWindow::demoDeploy() {
         m_deploy=true;
         m_gl->setDeployMode(true);
         m_gl->setFogEnabled(false);
+        if (m_deployHint) m_deployHint->show();
+        m_gl->widget()->setCursor(Qt::CrossCursor);
         m_selType="tank"; m_selModel="medium"; m_selCost=160;
+        refreshTypeButtons();
+        rebuildDeployView();
         onGroundClick(QVector3D(-120,0,-40));
         onGroundClick(QVector3D(-90,0,-10));
         onGroundClick(QVector3D(-60,0,30));
@@ -311,6 +323,34 @@ void MainWindow::replayLast() {
     netNote(QString::fromUtf8("回放第 %1 局，共 %2 步").arg(chosen.id).arg(m_replay.size()));
 }
 
+void MainWindow::refreshTypeButtons() {
+    const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
+    const QStringList types={"tank","armor","artillery","infantry","atgm"};
+    for (int i=0;i<int(m_typeBtns.size()) && i<types.size();++i) {
+        const bool sel = types[i]==m_selType;
+        m_typeBtns[i]->setLabel(QString(sel?QString::fromUtf8("● "):QString())+names[i]);
+    }
+}
+
+void MainWindow::autoDeploy() {
+    struct P { const char *type; const char *model; int cost; double x, y; double speed; };
+    static const P ps[] = {
+        {"tank","medium",160,420,380,2.0}, {"tank","medium",160,520,520,2.0},
+        {"armor","ifv",120,380,640,3.0}, {"artillery","light",140,320,820,1.6},
+        {"infantry","rifle",60,600,760,1.4}, {"atgm","portable",100,680,560,2.2}
+    };
+    m_deps.clear();
+    m_budgetLeft=1200;
+    for (const auto &p : ps) {
+        if (p.cost>m_budgetLeft) continue;
+        if (m_field.blocked(Vec2{p.x,p.y})) continue;
+        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),p.x,p.y,p.speed,p.cost});
+        m_budgetLeft-=p.cost;
+    }
+    rebuildDeployView();
+    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已示例部署 %1 个单位，点「开始」开战</span>").arg(m_deps.size()));
+}
+
 void MainWindow::toggleDeploy() {
         m_deploy=!m_deploy;
         m_gl->setDeployMode(m_deploy);
@@ -319,6 +359,9 @@ void MainWindow::toggleDeploy() {
             if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  开始")); }
             m_gl->setFogEnabled(false);
             if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
+            m_gl->widget()->setCursor(Qt::CrossCursor);
+            if (m_deployHint) m_deployHint->show();
+            refreshTypeButtons();
             rebuildDeployView();
         } else {
             refresh();
@@ -341,14 +384,31 @@ void MainWindow::rebuildDeployView() {
         if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetLeft));
         if (m_chipStep) m_chipStep->setValue("0");
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(int(m_deps.size())).arg(1200-m_budgetLeft));
+        if (m_deployHint) {
+            const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
+            const QStringList types={"tank","armor","artillery","infantry","atgm"};
+            const int idx=qMax(0,types.indexOf(m_selType));
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前兵种：%1（%2）　剩余预算 %3\n点击红方左半场放置，右键删除，放好后点「开始」开战")
+                .arg(names.value(idx)).arg(m_selCost).arg(m_budgetLeft));
+            m_deployHint->adjustSize();
+        }
     }
 
 void MainWindow::onGroundClick(const QVector3D &g) {
         if (!m_deploy) return;
         const double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
-        if (bx<40.0||bx>960.0||by<40.0||by>1160.0) return;
-        if (m_field.blocked(Vec2{bx,by})) return;
-        if (m_selCost>m_budgetLeft) return;
+        if (bx<40.0||bx>960.0||by<40.0||by>1160.0) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左半场</span>"));
+            return;
+        }
+        if (m_field.blocked(Vec2{bx,by})) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>该位置有障碍，放不下</span>"));
+            return;
+        }
+        if (m_selCost>m_budgetLeft) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>预算不足</span>"));
+            return;
+        }
         double speed=2.0;
         if (m_selType=="armor") speed=3.0;
         else if (m_selType=="artillery") speed=1.6;

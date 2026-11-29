@@ -53,6 +53,8 @@ private:
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
     void clearDeploy();
+    void autoDeploy();
+    void refreshTypeButtons();
     void exportDeploy();
     void startDeployRun();
     void refresh();
@@ -86,5 +88,6 @@ private:
     int m_selCost=160, m_budgetLeft=1200;
     IconButton *m_btnDeploy=nullptr;
     QLabel *m_budgetLabel=nullptr;
+    QLabel *m_deployHint=nullptr;
     std::vector<IconButton*> m_typeBtns;
 };

@@ -40,7 +40,11 @@ hexdivision/
 ├── course/                         课程材料：大作业要求梳理、原页截图、知识库
 ├── assets/diagrams/                图表源文件（mermaid，8 张）
 ├── assets/images/                  图表导出件（PNG，供两种交付件引用）
-└── src/                            Qt 工程（qmake），构建见 src/README.md
+└── src/                            Qt 工程（qmake subdirs）
+    ├── hddivision.pro              顶层工程
+    ├── hdlib/                      静态库：领域层、推演层、基础层
+    ├── hdapp/                      图形应用
+    └── tests/                      单元测试（Qt Test）
 ```
 
 项目文档 6 份（README、工程规范、需求、概要设计、详细设计、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。

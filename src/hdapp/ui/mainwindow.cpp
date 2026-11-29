@@ -1,10 +1,10 @@
-#include "mainwindow.h"
+#include "ui/mainwindow.h"
 
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include "version.h"
+#include "../version.h"
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle(QString::fromUtf8(HD_PROJECT " · 可视化兵力部署与推演仿真系统")

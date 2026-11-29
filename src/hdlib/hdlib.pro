@@ -1,0 +1,21 @@
+# 领域层、推演层与基础层。QT 只留 core，不含 widgets：
+# 一旦本库中的代码 include 界面头文件，编译即失败，以此强制领域层不依赖界面。
+
+QT += core
+QT -= gui widgets
+
+CONFIG += c++17 staticlib
+CONFIG -= app_bundle
+
+TEMPLATE = lib
+TARGET = hdlib
+
+QMAKE_CXXFLAGS += -Wall -Wextra
+
+INCLUDEPATH += $$PWD
+
+HEADERS += \
+    domain/geometry.h
+
+SOURCES += \
+    domain/geometry.cpp

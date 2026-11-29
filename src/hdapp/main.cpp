@@ -4,8 +4,8 @@
 #include <QStringList>
 #include <QTextStream>
 
-#include "app/mainwindow.h"
-#include "app/version.h"
+#include "ui/mainwindow.h"
+#include "version.h"
 
 namespace {
 

@@ -1,0 +1,23 @@
+# 单元测试。用 Qt Test，链接 hdlib，不依赖界面。
+
+QT += testlib
+QT -= gui
+
+CONFIG += c++17 console
+CONFIG -= app_bundle
+
+TEMPLATE = app
+TARGET = tests
+
+QMAKE_CXXFLAGS += -Wall -Wextra
+
+INCLUDEPATH += $$PWD/../hdlib
+
+CONFIG(debug, debug|release) {
+    LIBS += -L$$OUT_PWD/../hdlib/debug -lhdlib
+} else {
+    LIBS += -L$$OUT_PWD/../hdlib/release -lhdlib
+}
+
+SOURCES += \
+    tst_geometry.cpp

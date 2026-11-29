@@ -1,0 +1,303 @@
+#include "sim/steprunner.h"
+
+#include <QDateTime>
+#include <QRandomGenerator>
+
+#include <algorithm>
+
+#include "domain/geometry.h"
+
+StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
+    : m_field(std::move(field)),
+      m_log(log),
+      m_chain(ModifierChain::standard()),
+      m_rng(QRandomGenerator::global()->generate()) {
+    if (!script.ok || script.units.isEmpty()) {
+        m_finished = true;
+        m_state = RunState::Finished;
+        m_result = Result::None;
+        if (m_log != nullptr) {
+            m_log->error(QStringLiteral("step"),
+                         QString::fromUtf8("脚本未通过校验，推演无法开始"));
+        }
+        return;
+    }
+    m_script = script;
+    buildUnits(script);
+}
+
+StepRunner::~StepRunner() = default;
+
+void StepRunner::setSeed(quint32 seed) {
+    m_seed = seed;
+    m_rng.seed(seed);
+}
+
+void StepRunner::setMaxSteps(int steps) {
+    m_maxSteps = steps > 0 ? steps : 1;
+}
+
+void StepRunner::buildUnits(const LoadResult &script) {
+    m_weapons.clear();
+    m_units.clear();
+
+    const WeaponRegistry &registry = WeaponRegistry::instance();
+
+    for (const ScriptUnit &s : script.units) {
+        // 同一型号只造一个对象，多个单元共用
+        const WeaponType *weapon = nullptr;
+        for (const std::unique_ptr<WeaponType> &w : m_weapons) {
+            if (w->spec().type == s.type && w->spec().model == s.model) {
+                weapon = w.get();
+                break;
+            }
+        }
+        if (weapon == nullptr) {
+            std::unique_ptr<WeaponType> created = registry.create(s.type, s.model);
+            weapon = created.get();
+            m_weapons.push_back(std::move(created));
+        }
+
+        auto unit = std::unique_ptr<Unit>(new Unit(QStringLiteral("%1-%2")
+                                                       .arg(s.side == Side::Red ? QStringLiteral("R")
+                                                                                : QStringLiteral("B"))
+                                                       .arg(m_units.size()),
+                                                   s.side, s.spawnStep, weapon));
+        unit->setPosition(Vec2{s.x, s.y});
+        unit->setHeading(s.heading);
+        unit->setBaseSpeed(s.speed);
+        // spawnStep 为 0 表示开局即在场（需求文档附录 B），构造时就置为行进态
+        if (s.spawnStep <= 0) {
+            unit->activate();
+        }
+        m_units.push_back(std::move(unit));
+    }
+}
+
+void StepRunner::reset() {
+    m_stepNo = 0;
+    m_finished = false;
+    m_result = Result::None;
+    m_state = RunState::Idle;
+    m_rng.seed(m_seed);
+    buildUnits(m_script);
+}
+
+void StepRunner::step() {
+    if (m_finished) {
+        return;
+    }
+    if (m_state == RunState::Idle) {
+        m_state = RunState::Running;
+        if (m_log != nullptr) {
+            m_log->info(QStringLiteral("step"), QString::fromUtf8("推演开始"));
+        }
+    }
+
+    ++m_stepNo;
+    phaseSpawn();
+    phaseMove();
+    phaseTarget();
+    phaseResolve();
+    phaseCleanup();
+}
+
+// 第一段：投放到场的单元。
+void StepRunner::phaseSpawn() {
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->state() == UnitState::Waiting && m_stepNo >= u->spawnStep()) {
+            u->activate();
+            if (m_log != nullptr) {
+                m_log->debug(QStringLiteral("step"),
+                             QString::fromUtf8("%1 上场").arg(u->id()));
+            }
+        }
+    }
+}
+
+// 第二段：逐个单元推进。全部推进完成后再索敌，避免先动的单元先看到目标。
+void StepRunner::phaseMove() {
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->isAlive()) {
+            u->update(1.0, m_field);
+        }
+    }
+}
+
+// 第三段：逐个单元索敌。
+void StepRunner::phaseTarget() {
+    QVector<Unit *> raw;
+    raw.reserve(m_units.size());
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        raw.append(u.get());
+    }
+
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive()) {
+            continue;
+        }
+        if (!u->weapon()->isCombatant() || u->ammo() <= 0) {
+            u->setTargetId(QString());
+            continue;
+        }
+        Unit *target = TargetSelector::nearest(*u, raw, m_field, m_visibility);
+        u->setTargetId(target != nullptr ? target->id() : QString());
+        u->setEngaging(target != nullptr);
+    }
+}
+
+// 第四段：对锁定目标的单元执行裁决。
+void StepRunner::phaseResolve() {
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->targetId().isEmpty()) {
+            continue;
+        }
+        Unit *target = nullptr;
+        for (const std::unique_ptr<Unit> &candidate : m_units) {
+            if (candidate->id() == u->targetId()) {
+                target = candidate.get();
+                break;
+            }
+        }
+        if (target == nullptr || !target->isAlive()) {
+            u->setTargetId(QString());
+            continue;
+        }
+
+        CombatContext ctx;
+        ctx.attackerType = u->spec().type;
+        ctx.defenderType = target->spec().type;
+        ctx.attackerHpLossPercent =
+            u->maxHp() > 0 ? (u->maxHp() - u->currentHp()) * 100 / u->maxHp() : 0;
+        ctx.defenderHpLossPercent =
+            target->maxHp() > 0 ? (target->maxHp() - target->currentHp()) * 100 / target->maxHp() : 0;
+        ctx.randomFactor = nextRandomFactor();
+
+        // 侧翼：目标周围 100 单位内与本方同阵营的单元数
+        int flank = 0;
+        for (const std::unique_ptr<Unit> &candidate : m_units) {
+            if (candidate.get() == u.get() || !candidate->isAlive()) {
+                continue;
+            }
+            if (candidate->side() != u->side()) {
+                continue;
+            }
+            if (geometry::withinRange(candidate->position(), target->position(), 100.0)) {
+                ++flank;
+            }
+        }
+        ctx.flankCount = flank;
+
+        const Damage damage = CombatResolver::resolve(*u, *target, m_chain, ctx);
+
+        if (m_log != nullptr) {
+            m_log->debug(QStringLiteral("combat"),
+                         QString::fromUtf8("%1 攻击 %2，强度 %3 对 %4，伤害 %5")
+                             .arg(u->id(), target->id())
+                             .arg(damage.attackerStrength)
+                             .arg(damage.defenderStrength)
+                             .arg(damage.value));
+        }
+    }
+}
+
+// 第五段：清理与统计，判胜负。
+void StepRunner::phaseCleanup() {
+    int redAlive = 0;
+    int blueAlive = 0;
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->isAlive()) {
+            (u->side() == Side::Red ? redAlive : blueAlive) += 1;
+        }
+    }
+
+    if (redAlive == 0 || blueAlive == 0) {
+        m_finished = true;
+        m_state = RunState::Finished;
+        if (redAlive == 0 && blueAlive == 0) {
+            m_result = Result::Draw;
+        } else if (redAlive == 0) {
+            m_result = Result::BlueWin;
+        } else {
+            m_result = Result::RedWin;
+        }
+        if (m_log != nullptr) {
+            m_log->info(QStringLiteral("step"),
+                        QString::fromUtf8("推演结束于第 %1 步").arg(m_stepNo));
+        }
+        return;
+    }
+
+    if (m_stepNo >= m_maxSteps) {
+        m_finished = true;
+        m_state = RunState::Finished;
+        m_result = Result::Draw;
+        if (m_log != nullptr) {
+            m_log->info(QStringLiteral("step"),
+                        QString::fromUtf8("到达最大步数 %1，判平局").arg(m_maxSteps));
+        }
+    }
+}
+
+double StepRunner::nextRandomFactor() {
+    return 0.75 + 0.5 * m_rng.generateDouble();
+}
+
+Snapshot StepRunner::snapshot() const {
+    Snapshot s;
+    s.stepNo = m_stepNo;
+    s.elapsedMs = 0;
+    s.finished = m_finished;
+    s.result = m_result;
+
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        // 未上场与已失效的单元都不算在场兵力
+        if (!u->isAlive() || u->state() == UnitState::Waiting) {
+            continue;
+        }
+        s.units.append(u->snapshot());
+        if (u->side() == Side::Red) {
+            s.redAlive += 1;
+            s.redCost += u->spec().cost;
+        } else {
+            s.blueAlive += 1;
+            s.blueCost += u->spec().cost;
+        }
+    }
+
+    std::sort(s.units.begin(), s.units.end(),
+              [](const UnitSnapshot &a, const UnitSnapshot &b) { return a.id < b.id; });
+    return s;
+}
+
+QString StepRunner::reportText() const {
+    const Snapshot s = snapshot();
+
+    QString status;
+    if (!m_finished) {
+        status = QString::fromUtf8("进行中");
+    } else {
+        switch (m_result) {
+        case Result::RedWin:
+            status = QString::fromUtf8("红方胜");
+            break;
+        case Result::BlueWin:
+            status = QString::fromUtf8("蓝方胜");
+            break;
+        case Result::Draw:
+            status = QString::fromUtf8("平局");
+            break;
+        case Result::None:
+            status = QString::fromUtf8("未开始");
+            break;
+        }
+    }
+
+    return QString::fromUtf8("第 %1 步　红方 %2 单元 / 造价 %3　蓝方 %4 单元 / 造价 %5　%6")
+        .arg(s.stepNo)
+        .arg(s.redAlive)
+        .arg(s.redCost)
+        .arg(s.blueAlive)
+        .arg(s.blueCost)
+        .arg(status);
+}

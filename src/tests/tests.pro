@@ -25,6 +25,7 @@ HEADERS += \
     tst_geometry.h \
     tst_log.h \
     tst_scriptloader.h \
+    tst_steprunner.h \
     tst_targeting.h \
     tst_unit.h \
     tst_weapon.h
@@ -36,6 +37,7 @@ SOURCES += \
     tst_geometry.cpp \
     tst_log.cpp \
     tst_scriptloader.cpp \
+    tst_steprunner.cpp \
     tst_targeting.cpp \
     tst_unit.cpp \
     tst_weapon.cpp

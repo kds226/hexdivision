@@ -10,7 +10,7 @@ TARGET = hddivision
 
 QMAKE_CXXFLAGS += -Wall -Wextra
 
-INCLUDEPATH += $$PWD
+INCLUDEPATH += $$PWD $$PWD/../hdlib
 
 CONFIG(debug, debug|release) {
     LIBS += -L$$OUT_PWD/../hdlib/debug -lhdlib

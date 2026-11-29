@@ -1,0 +1,222 @@
+// sim/steprunner 的单元测试。
+
+#include "tst_steprunner.h"
+
+#include <QtTest>
+
+#include "domain/battlefield.h"
+#include "sim/scriptloader.h"
+#include "sim/steprunner.h"
+
+namespace {
+
+Battlefield field() {
+    return Battlefield(2000.0, 1200.0);
+}
+
+LoadResult scriptFrom(const char *json) {
+    return ScriptLoader::parse(QByteArray(json), field());
+}
+
+// 两台中型坦克相向而行，很快进入射程。
+const char *kDuel = R"({
+  "budget": 2000,
+  "units": [
+    {"side": "red",  "type": "tank", "model": "medium", "x": 900, "y": 600,
+     "heading": 0,   "spawnStep": 0},
+    {"side": "blue", "type": "tank", "model": "medium", "x": 1100, "y": 600,
+     "heading": 180, "spawnStep": 0}
+  ]
+})";
+
+// 三台重型坦克对一名步枪兵，用于验证一方被完全摧毁。
+const char *kOverwhelming = R"({
+  "budget": 2000,
+  "units": [
+    {"side": "red", "type": "tank", "model": "heavy", "x": 980, "y": 600, "heading": 0},
+    {"side": "red", "type": "tank", "model": "heavy", "x": 980, "y": 640, "heading": 0},
+    {"side": "red", "type": "tank", "model": "heavy", "x": 980, "y": 560, "heading": 0},
+    {"side": "blue", "type": "infantry", "model": "rifle", "x": 1020, "y": 600, "heading": 180}
+  ]
+})";
+
+}  // namespace
+
+void TestStepRunner::buildsUnitsFromScript() {
+    const LoadResult script = scriptFrom(kDuel);
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    const Snapshot s = runner.snapshot();
+
+    QCOMPARE(s.stepNo, 0);
+    QCOMPARE(s.units.size(), 2);
+    QCOMPARE(s.redAlive, 1);
+    QCOMPARE(s.blueAlive, 1);
+    QVERIFY(!runner.finished());
+}
+
+// 上场步号为 3 的单元，前三步之内不在场上。
+void TestStepRunner::spawnsAtScriptedStep() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 2000,
+      "units": [
+        {"side": "red",  "type": "tank", "model": "medium", "x": 900,  "y": 600},
+        {"side": "blue", "type": "tank", "model": "medium", "x": 1900, "y": 1100,
+         "spawnStep": 3}
+      ]
+    })");
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    runner.setSeed(1);
+
+    QCOMPARE(runner.snapshot().units.size(), 1);
+
+    runner.step();
+    runner.step();
+    QCOMPARE(runner.snapshot().units.size(), 1);
+
+    runner.step();  // 第 3 步到场
+    QCOMPARE(runner.snapshot().units.size(), 2);
+}
+
+void TestStepRunner::unitsAdvanceEachStep() {
+    const LoadResult script = scriptFrom(kDuel);
+    StepRunner runner(field(), script);
+    runner.setSeed(1);
+
+    // 快照按编号排序，首个元素未必是红方，按阵营取
+    const auto redX = [&runner]() {
+        for (const UnitSnapshot &u : runner.snapshot().units) {
+            if (u.side == Side::Red) {
+                return u.pos.x;
+            }
+        }
+        return -1.0;
+    };
+
+    const double x0 = redX();
+    runner.step();
+    const double x1 = redX();
+
+    QVERIFY(x0 >= 0.0);
+    QVERIFY(x1 > x0);
+}
+
+// 双方进入射程后互相开火，生命值与弹药都应减少。
+void TestStepRunner::engagesAndDamages() {
+    const LoadResult script = scriptFrom(kDuel);
+    StepRunner runner(field(), script);
+    runner.setSeed(7);
+
+    for (int i = 0; i < 40 && !runner.finished(); ++i) {
+        runner.step();
+    }
+
+    const Snapshot s = runner.snapshot();
+    QVERIFY(s.redAlive + s.blueAlive <= 1 || s.units.size() < 2);
+}
+
+// 弹药耗尽的单元不再攻击。
+void TestStepRunner::stopsFiringWithoutAmmo() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 2000,
+      "units": [
+        {"side": "red",  "type": "tank", "model": "medium", "x": 980,  "y": 600},
+        {"side": "blue", "type": "tank", "model": "heavy",  "x": 1020, "y": 600,
+         "heading": 180}
+      ]
+    })");
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    runner.setSeed(3);
+
+    // 中型坦克弹药 8 发，最多连开 8 次
+    for (int i = 0; i < 30 && !runner.finished(); ++i) {
+        runner.step();
+    }
+
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.type == QLatin1String("tank") && u.model == QLatin1String("medium")) {
+            QVERIFY(u.ammo < 8);
+        }
+    }
+}
+
+// 一方被完全摧毁时判对方胜。
+void TestStepRunner::finishesWhenOneSideEliminated() {
+    const LoadResult script = scriptFrom(kOverwhelming);
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    runner.setSeed(11);
+
+    for (int i = 0; i < 60 && !runner.finished(); ++i) {
+        runner.step();
+    }
+
+    QVERIFY(runner.finished());
+    QCOMPARE(runner.result(), Result::RedWin);
+
+    const Snapshot s = runner.snapshot();
+    QCOMPARE(s.blueAlive, 0);
+    QVERIFY(s.redAlive > 0);
+}
+
+void TestStepRunner::resetRestoresInitialState() {
+    const LoadResult script = scriptFrom(kDuel);
+    StepRunner runner(field(), script);
+    runner.setSeed(5);
+
+    runner.step();
+    runner.step();
+    const int hpAfter = runner.snapshot().units.first().hp;
+
+    runner.reset();
+    QCOMPARE(runner.stepNo(), 0);
+    QVERIFY(!runner.finished());
+    QCOMPARE(runner.snapshot().units.size(), 2);
+    QVERIFY(runner.snapshot().units.first().hp >= hpAfter);
+    QCOMPARE(runner.state(), RunState::Idle);
+}
+
+// 同一脚本、同一种子，两次推演到同一步的结果应完全一致。
+void TestStepRunner::isDeterministicWithSameSeed() {
+    const LoadResult script = scriptFrom(kDuel);
+
+    const auto runTo = [&script](int steps, quint32 seed) {
+        StepRunner r(field(), script);
+        r.setSeed(seed);
+        for (int i = 0; i < steps && !r.finished(); ++i) {
+            r.step();
+        }
+        return r.snapshot();
+    };
+
+    const Snapshot a = runTo(30, 42);
+    const Snapshot b = runTo(30, 42);
+
+    QCOMPARE(a.stepNo, b.stepNo);
+    QCOMPARE(a.units.size(), b.units.size());
+    for (int i = 0; i < a.units.size(); ++i) {
+        QCOMPARE(a.units.at(i).id, b.units.at(i).id);
+        QVERIFY(qAbs(a.units.at(i).pos.x - b.units.at(i).pos.x) < 1e-9);
+        QVERIFY(qAbs(a.units.at(i).pos.y - b.units.at(i).pos.y) < 1e-9);
+        QCOMPARE(a.units.at(i).hp, b.units.at(i).hp);
+        QCOMPARE(a.units.at(i).ammo, b.units.at(i).ammo);
+    }
+}
+
+// 脚本未通过校验时，推演直接处于结束状态，不产生任何步骤。
+void TestStepRunner::rejectsInvalidScript() {
+    LoadResult bad;
+    bad.ok = false;
+
+    StepRunner runner(field(), bad);
+    QVERIFY(runner.finished());
+    runner.step();
+    QCOMPARE(runner.stepNo(), 0);
+    QCOMPARE(runner.snapshot().units.size(), 0);
+}

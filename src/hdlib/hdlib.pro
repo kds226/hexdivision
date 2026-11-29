@@ -24,7 +24,8 @@ HEADERS += \
     domain/types.h \
     domain/unit.h \
     domain/weapon.h \
-    sim/scriptloader.h
+    sim/scriptloader.h \
+    sim/steprunner.h
 
 SOURCES += \
     core/log.cpp \
@@ -34,4 +35,5 @@ SOURCES += \
     domain/targeting.cpp \
     domain/unit.cpp \
     domain/weapon.cpp \
-    sim/scriptloader.cpp
+    sim/scriptloader.cpp \
+    sim/steprunner.cpp

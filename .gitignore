@@ -71,3 +71,6 @@ _ref/
 
 # ---- 开发中间产物 ----
 _work/
+
+# 模型素材（ASCII OBJ 正文，不是编译产物）
+!src/hdapp3d/assets/**/*.obj

@@ -1,0 +1,104 @@
+#pragma once
+
+// 作战单元。承载战场上的动态状态：位置、方向、速度、生命值、弹药、索敌目标与状态机。
+// 型号参数由 WeaponType 提供，本类只持有其指针，不复制参数。
+
+#include <QString>
+
+#include "domain/geometry.h"
+#include "domain/snapshot.h"
+#include "domain/types.h"
+#include "domain/weapon.h"
+
+// 地形查询接口。单元只依赖这个抽象，不依赖战场具体实现，
+// 由战场模块实现它（依赖倒置）。测试中用假实现替代。
+class TerrainProbe {
+public:
+    virtual ~TerrainProbe() = default;
+
+    // 给定点是否被障碍物阻挡。
+    virtual bool blocked(const Vec2 &point) const = 0;
+};
+
+// 作战单元。构造后由推演层驱动：到上场步号调用 activate()，每步调用 update()。
+class Unit {
+public:
+    Unit(const QString &id, Side side, int spawnStep, const WeaponType *weapon);
+    virtual ~Unit() = default;
+
+    Unit(const Unit &) = delete;
+    Unit &operator=(const Unit &) = delete;
+
+    // ---- 标识 ----
+    const QString &id() const { return m_id; }
+    Side side() const { return m_side; }
+    int spawnStep() const { return m_spawnStep; }
+
+    // ---- 型号 ----
+    const WeaponType *weapon() const { return m_weapon; }
+    const ModelSpec &spec() const { return m_weapon->spec(); }
+
+    // ---- 位置与运动 ----
+    const Vec2 &position() const { return m_pos; }
+    void setPosition(const Vec2 &p) { m_pos = p; }
+    double heading() const { return m_heading; }
+    void setHeading(double degrees);  // 归一化到 [0, 360)
+
+    // 初始速度，单位：长度单位/步。默认取型号的 maxSpeed，可由脚本覆盖。
+    double baseSpeed() const { return m_baseSpeed; }
+    void setBaseSpeed(double speed);
+
+    // 当前速度。随生命值线性折减：满血为初始速度，生命值归零时降为一半。
+    double currentSpeed() const;
+
+    // ---- 生命值 ----
+    int currentHp() const { return m_hp; }
+    int maxHp() const { return m_weapon->spec().maxHp; }
+    bool isAlive() const { return m_state != UnitState::Dead; }
+    UnitState state() const { return m_state; }
+    DeathCause deathCause() const { return m_deathCause; }
+
+    // 扣减生命值，夹取到 0；归零时状态置 Dead、原因置 Destroyed。
+    void applyDamage(int damage);
+
+    // ---- 弹药 ----
+    int ammo() const { return m_ammo; }
+    int maxAmmo() const { return m_weapon->spec().maxAmmo; }
+    bool canFire() const { return isAlive() && m_ammo > 0 && m_weapon->isCombatant(); }
+    // 消耗一发弹药。无弹药时返回 false。
+    bool consumeAmmo();
+
+    // ---- 目标 ----
+    const QString &targetId() const { return m_targetId; }
+    void setTargetId(const QString &id) { m_targetId = id; }
+
+    // ---- 状态机 ----
+    // 到上场步号时由推演层调用，Waiting → Moving。
+    void activate();
+    // 有目标时为 true，Moving ⇄ Engaging。
+    void setEngaging(bool engaging);
+    // 直接置为失效，用于越界滞留与按想定撤出。
+    void retire(DeathCause cause);
+
+    // ---- 推进 ----
+    // 一步推进：算当前速度 → 按方向位移 → 用 probe 判定阻挡并截断。
+    // dt 的单位是步，通常为 1。被阻挡时停在原地并置 Stopped。
+    void update(double dt, const TerrainProbe &probe);
+
+    // 导出当前状态。
+    UnitSnapshot snapshot() const;
+
+private:
+    QString m_id;
+    Side m_side;
+    int m_spawnStep;
+    const WeaponType *m_weapon;
+    Vec2 m_pos;
+    double m_heading = 0.0;
+    double m_baseSpeed = 0.0;
+    int m_hp = 0;
+    int m_ammo = 0;
+    QString m_targetId;
+    UnitState m_state = UnitState::Waiting;
+    DeathCause m_deathCause = DeathCause::None;
+};

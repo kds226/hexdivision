@@ -16,8 +16,12 @@ INCLUDEPATH += $$PWD
 
 HEADERS += \
     domain/geometry.h \
+    domain/snapshot.h \
+    domain/types.h \
+    domain/unit.h \
     domain/weapon.h
 
 SOURCES += \
     domain/geometry.cpp \
+    domain/unit.cpp \
     domain/weapon.cpp

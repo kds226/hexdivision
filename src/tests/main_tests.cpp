@@ -3,6 +3,7 @@
 #include <QtTest>
 
 #include "tst_geometry.h"
+#include "tst_unit.h"
 #include "tst_weapon.h"
 
 int main(int argc, char *argv[]) {
@@ -10,6 +11,9 @@ int main(int argc, char *argv[]) {
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);
+
+    TestUnit unit;
+    status |= QTest::qExec(&unit, argc, argv);
 
     TestWeapon weapon;
     status |= QTest::qExec(&weapon, argc, argv);

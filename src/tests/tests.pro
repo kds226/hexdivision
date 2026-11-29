@@ -21,9 +21,11 @@ CONFIG(debug, debug|release) {
 
 HEADERS += \
     tst_geometry.h \
+    tst_unit.h \
     tst_weapon.h
 
 SOURCES += \
     main_tests.cpp \
     tst_geometry.cpp \
+    tst_unit.cpp \
     tst_weapon.cpp

@@ -159,7 +159,6 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `applyAtStep` | `int` | 生效步号；客户端上传的指令由主机填为下一步 |
 | `side` | `Side` | 下达方 |
 | `unitId` | `QString` | 目标单元 |
 | `type` | `CmdType` | `SetHeading` / `SetTarget` / `Hold` / `ClearOverride` |
@@ -168,7 +167,11 @@
 | `id` | `QString` | 指令标识，由下达方生成，用于匹配回执 |
 
 指令是**人对自动索敌的覆盖**：不指令则按自动索敌交战，一旦 `SetTarget` 则优先该目标，
-目标失效后自动退回自动索敌；`ClearOverride` 清除覆盖。
+目标失效、脱离射程或视线不畅时自动退回自动索敌；`ClearOverride` 清除覆盖。
+`Hold` 使单元不位移但仍可交战，改向或清除覆盖即解除。
+
+**生效时机**：指令不带生效步号。提交时立即校验，通过后入队，在**下一步开头**应用，
+早于投放与推进，因此本步即可生效。生效步号由回执告知。
 
 **指令执行有回执**。每条指令携带 `id`，执行方回一条结果：
 
@@ -330,10 +333,11 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 
 ### 5.1 `sim/steprunner`
 
-一步的执行序列固定为五段，顺序不可调换：
+一步的执行序列固定为五段，顺序不可调换。应用待执行指令发生在五段之前：
 
 | 段 | 动作 |
 |---|---|
+| 0 | 应用上一步积压的指令，回执记录生效步号 |
 | 1 | 投放在本步到场的单元（`Waiting` → `Moving`） |
 | 2 | 逐个单元执行推进：更新速度、位移、阻挡截断 |
 | 3 | 逐个单元执行索敌，写入 `targetId` |
@@ -416,15 +420,21 @@ CREATE TABLE unit_state (
 
 | 消息 | 方向 | 主要字段 |
 |---|---|---|
-| `Hello` | 客户端 → 主机 | `protocolVersion`、`side` |
-| `Welcome` | 主机 → 客户端 | `sessionId`、`side`、`agreed` |
-| `Snapshot` | 主机 → 客户端 | `step`、`units`、统计、`finished`、`result` |
+| `Hello` | 客户端 → 主机 | `side` |
+| `Welcome` | 主机 → 客户端 | `accepted`、`reason` |
+| `Snapshot` | 主机 → 客户端 | `stepNo`、`units`、四项统计、`finished`、`result` |
 | `Command` | 客户端 → 主机 | 指令各字段 |
-| `Ack` | 主机 → 客户端 | `appliedStep`、`rejected`、`reason` |
-| `Bye` | 双向 | `reason` |
+| `Ack` | 主机 → 客户端 | `id`、`accepted`、`appliedStep`、`reason` |
+| `Bye` | 双向 | — |
 
-**版本校验**：`protocolVersion` 与主机不一致时，主机回 `Welcome` 且 `agreed=false` 后断开，
-避免静默错配。
+信封统一带 `type` 与 `version`，因此各消息正文不重复版本字段。
+
+**版本校验**：解析层不因版本不符丢帧，握手时比较 `version` 与主机版本，不一致则回
+`Welcome(accepted=false, reason)` 后断开。把检查放在握手而非解析层，是为了给出明确提示，
+否则表现为「连得上但没有响应」。
+
+**越权拦截**：主机在握手时登记每个连接的阵营，此后该连接发来的指令阵营必须与登记一致，
+不一致则回 `Ack(accepted=false, reason="越权指令")` 并丢弃。**不信任指令自带的阵营字段。**
 
 **完整性**：正文 JSON 之外不额外加校验和；TCP 本身保证字节完整性。若需防篡改，二期在正文外
 追加 SHA-256 摘要（FR-NET-08）。

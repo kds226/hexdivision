@@ -1,6 +1,7 @@
 #include "sim/steprunner.h"
 
 #include <QDateTime>
+#include <QUuid>
 #include <QRandomGenerator>
 
 #include <algorithm>
@@ -130,9 +131,11 @@ QVector<CommandReceipt> StepRunner::takeReceipts() {
     return out;
 }
 
+// 指令编号用 UUID 前 8 位。避免模块内维护全局计数器（那会构成公共耦合），
+// 同时保证多进程下编号不重复。
 QString StepRunner::makeCommandId() {
-    static int counter = 0;
-    return QStringLiteral("cmd-%1").arg(++counter);
+    const QString uuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    return QStringLiteral("cmd-") + uuid.left(8);
 }
 
 Unit *StepRunner::findUnit(const QString &unitId) const {

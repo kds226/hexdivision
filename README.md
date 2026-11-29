@@ -18,8 +18,10 @@
     双人联机为必须实现项；
   - 《概要设计说明书》v0.1：四层结构、16 个模块、耦合内聚分析与接口设计；
   - 《详细设计说明书》v0.1：数据结构选型、公共数据定义、各模块算法与测试用例设计；
+  - 《测试报告》v0.1：四级测试、黑盒与白盒用例设计、九条硬性要求逐条验证、缺陷记录；
+  - 源代码：15 个模块，111 项单元测试通过，构建零告警，联机可双进程对推；
   - 工程骨架：`src/` 下 Qt 工程可编译运行，编译零告警。
-- **进行中**：编码准备。
+- **进行中**：推演记录与回放（二期）。
 - **下一步**：按「领域模型 → 战场 → 脚本 → 步进 → 索敌裁决 → 界面 → 联机」顺序推进。
 
 ## 目录
@@ -32,11 +34,13 @@ hexdivision/
 │   ├── requirements.md             软件需求规格说明书（含附录 A 型号表、附录 B 脚本格式）
 │   ├── design.md                   概要设计说明书
 │   ├── detailed-design.md          详细设计说明书
+│   ├── test-report.md              测试报告
 │   ├── records.md                  小组分工、待办与变更记录
 │   ├── HD-SRS-001-requirements-v0.2.docx   Word 交付件
 │   ├── HD-SRS-001-requirements-v0.2.pdf    需求规格说明书 PDF
 │   ├── HD-HLD-001-design-v0.1.pdf          概要设计说明书 PDF
-│   └── HD-DLD-001-detailed-design-v0.1.pdf 详细设计说明书 PDF
+│   ├── HD-DLD-001-detailed-design-v0.1.pdf 详细设计说明书 PDF
+│   └── HD-STR-001-test-report-v0.1.pdf     测试报告 PDF
 ├── course/                         课程材料：大作业要求梳理、原页截图、知识库
 ├── assets/diagrams/                图表源文件（mermaid，8 张）
 ├── assets/images/                  图表导出件（PNG，供两种交付件引用）
@@ -47,7 +51,7 @@ hexdivision/
     └── tests/                      单元测试（Qt Test）
 ```
 
-项目文档 6 份（README、工程规范、需求、概要设计、详细设计、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
+项目文档 7 份（README、工程规范、需求、概要设计、详细设计、测试报告、过程记录）；课程材料集中在 `course/`。只对某个子系统有意义的说明与代码放一起，即 `src/<子系统>/README.md`。
 
 ## 参与方式
 

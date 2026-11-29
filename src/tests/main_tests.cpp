@@ -4,6 +4,7 @@
 
 #include "tst_battlefield.h"
 #include "tst_geometry.h"
+#include "tst_targeting.h"
 #include "tst_unit.h"
 #include "tst_weapon.h"
 
@@ -15,6 +16,9 @@ int main(int argc, char *argv[]) {
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);
+
+    TestTargeting targeting;
+    status |= QTest::qExec(&targeting, argc, argv);
 
     TestUnit unit;
     status |= QTest::qExec(&unit, argc, argv);

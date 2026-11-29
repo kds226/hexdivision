@@ -18,6 +18,7 @@ HEADERS += \
     domain/battlefield.h \
     domain/geometry.h \
     domain/snapshot.h \
+    domain/targeting.h \
     domain/types.h \
     domain/unit.h \
     domain/weapon.h
@@ -25,5 +26,6 @@ HEADERS += \
 SOURCES += \
     domain/battlefield.cpp \
     domain/geometry.cpp \
+    domain/targeting.cpp \
     domain/unit.cpp \
     domain/weapon.cpp

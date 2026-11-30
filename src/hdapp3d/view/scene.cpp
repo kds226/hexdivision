@@ -767,7 +767,7 @@ layout(location=4) in vec4 iScaleCol;
 uniform mat4 uVP;
 out vec3 vN; out vec3 vC; out vec3 vW;
 void main(){
-  float c=cos(iPosYaw.w), s=sin(iPosYaw.w);
+  float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
   vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * iScaleCol.x + iPosYaw.xyz;
   vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
   vN = n; vC = aColor * iScaleCol.yzw; vW = p;

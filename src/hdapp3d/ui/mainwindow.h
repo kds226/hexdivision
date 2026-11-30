@@ -45,6 +45,8 @@ public:
     void replayLast();
     void autoDeploy();
     void selectFirstUnit();
+    void onBoxSelect(const QStringList &ids);
+    void focusCameraAt(double domainX, double domainY);
     void moveTest();
     void startDeployRun();
     void applyRemoteSnapshot(const Snapshot &snapshot);
@@ -77,6 +79,7 @@ private:
     std::unique_ptr<StepRunner> m_runner;
     Snapshot m_snap;
     QString m_selected;
+    QStringList m_selection;
     QHash<QString,int> m_lastHp;
     QSet<QString> m_lastIds;
     QStringList m_eventLog;

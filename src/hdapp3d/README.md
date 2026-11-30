@@ -48,7 +48,8 @@ mingw32-make -j4
 
 ```
 assets/
-  models/units/   坦克、装甲、火箭炮、雷达
+  models/units/   旧版 4 个渲染模型（保留兼容）
+  models/units2/  10 类兵种模型：坦克、装甲、火炮、火箭炮、防空、雷达、步兵、工兵、飞机、无人机
   models/props/   树、石、房屋、草、木桶、木箱、栅栏
   models/mtn/     山体、山
   fonts/          Rajdhani、ZCOOL 庆科黄油体
@@ -65,7 +66,8 @@ assets/
 | 文件 | 职责 |
 |---|---|
 | `app/main.cpp` | 入口：SurfaceFormat、字体、参数、窗口生命周期 |
-| `view/scene.h` / `scene.cpp` | 场景：地形布局、模型加载、GLW 渲染与相机；对外只暴露 `BattleScene` 接口与 `createBattleScene()` |
+| `view/terrain.h` / `terrain.cpp` | 纯数据：高度场、地表颜色、水面、桥面、植被/建筑/山体布景、障碍矩形 |
+| `view/scene.h` / `scene.cpp` | 场景：模型加载、实例化渲染、相机、迷雾、特效与 2D 叠层；对外只暴露 `BattleScene` 接口与 `createBattleScene()` |
 | `ui/mainwindow.h` / `mainwindow.cpp` | 主窗口：推演控制、部署、指令、日志、联机与回放 |
 | `ui/widgets.h` / `widgets.cpp` | 自绘控件：图标按钮、状态块、单位卡、小地图 |
 | `core/assets.h` / `assets.cpp` | 资源路径解析（exe 同级 → 源码树） |
@@ -85,10 +87,14 @@ assets/
 
 | 操作 | 效果 |
 |---|---|
-| 左键点车辆 | 选中，单位底部出现金色方框 |
+| 左键点车辆 | 选中，单位底部出现金色圆环 |
+| 左键拖框 | 框选多个单位 |
 | 右键点地面 | 已选中单位向该点行进（MoveTo 指令，到达后自动待命） |
-| 左键拖拽 | 平移相机 |
-| 滚轮 | 缩放 |
+| 左键/中键/右键拖拽 | 平移相机 |
+| 滚轮 / W S A D / 方向键 | 缩放 / 平移相机 |
+| Q / E | 旋转视角（±45° 步进） |
+| 空格 | 开始 / 暂停推演 |
+| 小地图点击 | 相机跳转到该区域 |
 | 顶栏按钮 | 待命 / 改向90° / 指定目标 / 取消覆盖 |
 
 单位模型在桥面范围内按桥面高度抬升，避免穿桥；推演层未实现寻路，也可能涉水。

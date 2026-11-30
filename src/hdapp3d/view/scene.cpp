@@ -1,1217 +1,2445 @@
-#include "domain/battlefield.h"
 #include "view/scene.h"
-#include <QTimer>
-#include <QOpenGLTexture>
-#include <QImage>
+#include "view/terrain.h"
+
+#include "core/assets.h"
+#include "domain/battlefield.h"
+
+#include <QColor>
+#include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QHash>
-#include <algorithm>
-#include <QOpenGLWidget>
+#include <QImage>
+#include <QKeyEvent>
+#include <QLineF>
+#include <QMatrix4x4>
+#include <QMouseEvent>
+#include <QOpenGLBuffer>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLShaderProgram>
+#include <QOpenGLTexture>
 #include <QOpenGLVertexArrayObject>
-#include <QOpenGLBuffer>
-#include <QMouseEvent>
-#include <QWheelEvent>
-#include <QMatrix4x4>
-#include <QVector3D>
-#include <QVector4D>
-#include <QFile>
-#include <QTextStream>
-#include <QDebug>
-#include <QImage>
-#include <QWidget>
-#include <QLabel>
-#include <functional>
-#include <vector>
-#include <array>
-#include <memory>
-#include <cmath>
-#include <QtMath>
+#include <QOpenGLWidget>
+#include <QSet>
 #include <QStringList>
-#include <QCoreApplication>
-#include "domain/types.h"
-#include "core/assets.h"
+#include <QTimer>
+#include <QPainter>
+#include <QVector2D>
+#include <QVector4D>
+#include <QWheelEvent>
+#include <QtMath>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <vector>
 
-struct Mesh { QOpenGLVertexArrayObject vao; QOpenGLBuffer vbo{QOpenGLBuffer::VertexBuffer}; int count=0; };
-struct Model { Mesh mesh; float unitScale=1.0f; std::vector<float> cpu; };
-struct Plant { int model; QVector3D pos; float rot; float size; };
+namespace {
 
-static bool loadObj(const QString &path, Model &m)
-{
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly|QIODevice::Text)) return false;
-    QTextStream in(&f);
-    std::vector<QVector3D> vs, ns, vcolors; std::vector<float> out;
-    QVector3D mn(1e9,1e9,1e9), mx(-1e9,-1e9,-1e9);
-    while (!in.atEnd()) {
-        const QString line=in.readLine();
-        if (line.startsWith("v ")) {
-            const QStringList p=line.split(' ',Qt::SkipEmptyParts);
-            QVector3D v(p[1].toFloat(),p[2].toFloat(),p[3].toFloat()); vs.push_back(v);
-            if (p.size()>=7) vcolors.push_back(QVector3D(p[4].toFloat(),p[5].toFloat(),p[6].toFloat()));
-            else vcolors.push_back(QVector3D(0.75f,0.75f,0.75f));
-            mn.setX(qMin(mn.x(),v.x())); mn.setY(qMin(mn.y(),v.y())); mn.setZ(qMin(mn.z(),v.z()));
-            mx.setX(qMax(mx.x(),v.x())); mx.setY(qMax(mx.y(),v.y())); mx.setZ(qMax(mx.z(),v.z()));
-        } else if (line.startsWith("vn ")) {
-            const QStringList p=line.split(' ',Qt::SkipEmptyParts);
-            ns.push_back(QVector3D(p[1].toFloat(),p[2].toFloat(),p[3].toFloat()));
-        } else if (line.startsWith("f ")) {
-            const QStringList p=line.split(' ',Qt::SkipEmptyParts);
-            std::vector<std::array<int,2>> cs;
-            for (int i=1;i<p.size();++i) {
-                const QStringList idx=p[i].split('/');
-                int vi=idx[0].toInt()-1;
-                int ni=idx.size()>2 && !idx[2].isEmpty()?idx[2].toInt()-1:-1;
-                cs.push_back({vi,ni});
-            }
-            for (size_t i=1;i+1<cs.size();++i)
-                for (auto c : {cs[0],cs[i],cs[i+1]}) {
-                    const QVector3D v=vs[c[0]];
-                    const QVector3D n=(c[1]>=0 && c[1]<(int)ns.size())?ns[c[1]]:QVector3D(0,1,0);
-                    const QVector3D cc=(c[0]>=0 && c[0]<(int)vcolors.size())?vcolors[c[0]]:QVector3D(0.75f,0.75f,0.75f);
-                    out.push_back(v.x()); out.push_back(v.y()); out.push_back(v.z());
-                    out.push_back(n.x()); out.push_back(n.y()); out.push_back(n.z());
-                    out.push_back(cc.x()); out.push_back(cc.y()); out.push_back(cc.z());
+// ================= 模型 =================
+
+// 顶点格式：位置 3 + 法线 3 + 颜色 3。
+constexpr int kVertexFloats = 9;
+
+struct MeshData {
+    std::vector<float> verts;
+    std::vector<unsigned int> indices;
+    QOpenGLVertexArrayObject vao;
+    QOpenGLBuffer vbo{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer ibo{QOpenGLBuffer::IndexBuffer};
+    QOpenGLBuffer inst{QOpenGLBuffer::VertexBuffer};
+    int vertexCount = 0;
+    int indexCount = 0;
+    int instBytes = 0;
+    bool ready = false;
+};
+
+struct Vec3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+Vec3 cross3(const Vec3 &a, const Vec3 &b) {
+    return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+float len3(const Vec3 &v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+// 解析 OBJ。顶点色按 v x y z r g b 读取；没有法线时按面累加计算。
+bool loadObj(const QString &path, MeshData &out) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray data = file.readAll();
+    if (data.isEmpty()) {
+        return false;
+    }
+
+    std::vector<Vec3> pos;
+    std::vector<Vec3> nrm;
+    std::vector<Vec3> col;
+    pos.reserve(20000);
+    nrm.reserve(20000);
+    col.reserve(20000);
+
+    struct FaceVert {
+        int p = -1, n = -1;
+    };
+    std::vector<std::array<FaceVert, 3>> faces;
+    faces.reserve(30000);
+
+    const char *base = data.constData();
+    const int size = data.size();
+    int at = 0;
+    char line[512];
+
+    while (at < size) {
+        int eol = at;
+        while (eol < size && base[eol] != '\n') {
+            ++eol;
+        }
+        int len = eol - at;
+        if (len > 1 && len < int(sizeof(line)) - 1) {
+            std::memcpy(line, base + at, size_t(len));
+            line[len] = '\0';
+            if (line[0] == 'v' && line[1] == ' ') {
+                double x = 0, y = 0, z = 0, r = 0.8, g = 0.8, b = 0.8;
+                const int got = std::sscanf(line + 2, "%lf %lf %lf %lf %lf %lf", &x, &y, &z, &r, &g, &b);
+                pos.push_back(Vec3{float(x), float(y), float(z)});
+                if (got >= 6) {
+                    col.push_back(Vec3{float(r), float(g), float(b)});
+                } else {
+                    col.push_back(Vec3{0.78f, 0.78f, 0.78f});
                 }
-        }
-    }
-    const QVector3D center=(mn+mx)*0.5f;
-    const float h=mx.y()-mn.y();
-    const float sizeMax=qMax(0.001f,qMax(mx.x()-mn.x(),qMax(h,mx.z()-mn.z())));
-    for (size_t i=0;i+8<out.size();i+=9) { out[i]-=center.x(); out[i+1]-=center.y()-h*0.5f; out[i+2]-=center.z(); }
-    m.cpu=out;
-    m.unitScale=1.0f/sizeMax;
-    m.mesh.count=out.size()/9;
-    m.mesh.vao.create(); m.mesh.vao.bind();
-    m.mesh.vbo.create(); m.mesh.vbo.bind(); m.mesh.vbo.allocate(out.data(),out.size()*sizeof(float));
-    return true;
-}
-
-
-static void makeCone(Model &m, int seg, const QVector3D &cBase, const QVector3D &cMid, const QVector3D &cTop, float noise=0.0f)
-{
-    std::vector<float> out;
-    auto push=[&](const QVector3D &p, const QVector3D &n, const QVector3D &c){
-        out.push_back(p.x()); out.push_back(p.y()); out.push_back(p.z());
-        out.push_back(n.x()); out.push_back(n.y()); out.push_back(n.z());
-        out.push_back(c.x()); out.push_back(c.y()); out.push_back(c.z());
-    };
-    for (int i=0;i<seg;++i) {
-        const float a0=float(i)/seg*6.283185307f, a1=float(i+1)/seg*6.283185307f;
-        const float k0=1.0f+noise*std::sin(a0*4.7f+0.9f), k1=1.0f+noise*std::sin(a1*4.7f+0.9f);
-        const QVector3D p00(std::cos(a0)*k0,0,std::sin(a0)*k0), p10(std::cos(a1)*k1,0,std::sin(a1)*k1);
-        const QVector3D p01(std::cos(a0)*0.55f*k0,0.45f,std::sin(a0)*0.55f*k0), p11(std::cos(a1)*0.55f*k1,0.45f,std::sin(a1)*0.55f*k1);
-        const QVector3D apex(0,1,0);
-        auto tri=[&](const QVector3D &a,const QVector3D &b,const QVector3D &c,const QVector3D &ca,const QVector3D &cb,const QVector3D &cc){
-            QVector3D n=QVector3D::crossProduct(b-a,c-a).normalized();
-            const QVector3D radial(a.x()+b.x()+c.x(),0.0f,a.z()+b.z()+c.z());
-            if (QVector3D::dotProduct(n,radial) < 0.0f) n = -n;
-            push(a,n,ca); push(b,n,cb); push(c,n,cc);
-        };
-        tri(p00,p11,p01,cBase,cMid,cMid);
-        tri(p00,p10,p11,cBase,cBase,cMid);
-        tri(p01,p11,apex,cMid,cMid,cTop);
-    }
-    m.unitScale=1.0f;
-    m.mesh.count=int(out.size()/9);
-    m.mesh.vao.create(); m.mesh.vao.bind();
-    m.mesh.vbo.create(); m.mesh.vbo.bind();
-    m.mesh.vbo.allocate(out.data(), out.size()*sizeof(float));
-}
-
-struct VillageDef { float x,z,w,d; };
-static const VillageDef kVillages[] = {
-    {-210, 10, 72, 48}, {150,-60, 66, 44}, {60,100, 60, 40}
-};
-
-struct HillDef { float x, z, r, amp; };
-static const HillDef kHills[] = {
-    {-190.0f,-55.0f, 70.0f, 24.0f}, {60.0f,-110.0f, 80.0f, 28.0f},
-    {-80.0f, 40.0f, 60.0f, 20.0f}, {150.0f, 70.0f, 75.0f, 26.0f},
-    {-200.0f,110.0f, 65.0f, 22.0f}, {120.0f,-40.0f, 55.0f, 16.0f}
-};
-
-static float terrainRaw(float x, float z)
-{
-    float h = 0.0f;
-    for (const auto &k : kHills) {
-        const float dx=(x-k.x)/k.r, dz=(z-k.z)/k.r;
-        h += k.amp * std::exp(-(dx*dx+dz*dz)*2.2f);
-    }
-    h += 0.9f*std::sin(x*0.045f)*std::cos(z*0.052f);
-    return h;
-}
-
-static float terrainHeight(float x, float z)
-{
-    float h = terrainRaw(x,z);
-    static float vbase[3] = { terrainRaw(kVillages[0].x,kVillages[0].z),
-                              terrainRaw(kVillages[1].x,kVillages[1].z),
-                              terrainRaw(kVillages[2].x,kVillages[2].z) };
-    for (int i=0;i<3;++i) {
-        const auto &v=kVillages[i];
-        const float tx=1.0f-qBound(0.0f,(std::fabs(x-v.x)-v.w*0.5f)/12.0f,1.0f);
-        const float tz=1.0f-qBound(0.0f,(std::fabs(z-v.z)-v.d*0.5f)/12.0f,1.0f);
-        const float w=tx*tz;
-        if (w>0.0f) h = h*(1.0f-w) + vbase[i]*w;
-    }
-    const float ux=0.0995f, uz=0.9950f;
-    const float ends[2][2] = {{74.0f+ux*22.0f,-9.0f+uz*22.0f},{74.0f-ux*22.0f,-9.0f-uz*22.0f}};
-    static float pbase[2] = { terrainRaw(ends[0][0],ends[0][1]), terrainRaw(ends[1][0],ends[1][1]) };
-    for (int i=0;i<2;++i) {
-        const float dx=x-ends[i][0], dz=z-ends[i][1];
-        const float w=1.0f-qBound(0.0f,std::sqrt(dx*dx+dz*dz)/14.0f,1.0f);
-        if (w>0.0f) h = h*(1.0f-w) + pbase[i]*w;
-    }
-    return h;
-}
-
-struct Segment { float x1,z1,x2,z2; };
-static const Segment kRanges[] = {
-    {-250,-120,-120,-105}, {-120,-105,20,-115}, {20,-115,250,-100},
-    {-250, 60,-150, 20}, {-150, 20,-55, 55}, {-55, 55, 30, 20}
-};
-struct HouseSpot { float x,z,rot,scale; int model; };
-static std::vector<HouseSpot> villageHouses()
-{
-    std::vector<HouseSpot> out;
-    unsigned int s=4242u;
-    auto r=[&](){ s=s*1664525u+1013904223u; return float(s%10000)/10000.0f; };
-    for (const auto &v : kVillages) {
-        for (int i=0;i<14;++i) {
-            const int gx=i%4, gz=i/4;
-            const float x=v.x+(gx-1.5f)*v.w*0.20f+(r()-0.5f)*5.0f;
-            const float z=v.z+(gz-1.5f)*v.d*0.26f+(r()-0.5f)*5.0f;
-            out.push_back({x,z,r()*0.5f,9.0f+r()*3.0f,(i%3==0)?2:((i%3==1)?5:6)});
-        }
-    }
-    return out;
-}
-
-
-struct FieldDef { float x,z,w,d; };
-static const FieldDef kFields[] = {
-    {70, 5, 34, 32}, {-150,-30, 34, 34}, {-40,110, 40, 30}, {180,-80, 34, 28}
-};
-static bool inField(float x,float z)
-{
-    for (const auto &f : kFields)
-        if (x>f.x && x<f.x+f.w && z>f.z && z<f.z+f.d) return true;
-    return false;
-}
-static bool inVillageStreet(float x,float z)
-{
-    for (const auto &v : kVillages)
-        if (std::fabs(x-v.x)<v.w*0.5f && std::fabs(z-v.z)<v.d*0.5f)
-            if (std::fabs(x-v.x)<3.8f || std::fabs(z-v.z)<3.8f) return true;
-    return false;
-}
-
-static void makeBox(Model &m)
-{
-    const float v[] = {
-        -0.5f,0,0.5f, 0,1,0, 1,1,1,   0.5f,0,0.5f, 0,1,0, 1,1,1,   0.5f,0,-0.5f, 0,1,0, 1,1,1,
-        -0.5f,0,0.5f, 0,1,0, 1,1,1,   0.5f,0,-0.5f, 0,1,0, 1,1,1,  -0.5f,0,-0.5f, 0,1,0, 1,1,1,
-        -0.5f,1,0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1,
-        -0.5f,1,0.5f, 0,1,0, 1,1,1,  -0.5f,1,-0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,
-        -0.5f,0,-0.5f, 0,1,0, 1,1,1,   0.5f,0,-0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,
-        -0.5f,0,-0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,  -0.5f,1,-0.5f, 0,1,0, 1,1,1,
-        -0.5f,0,0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1,   0.5f,0,0.5f, 0,1,0, 1,1,1,
-        -0.5f,0,0.5f, 0,1,0, 1,1,1,  -0.5f,1,0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1
-    };
-    m.unitScale=1.0f;
-    m.mesh.count=int(sizeof(v)/sizeof(float)/9);
-    m.mesh.vao.create(); m.mesh.vao.bind();
-    m.mesh.vbo.create(); m.mesh.vbo.bind();
-    m.mesh.vbo.allocate(v,sizeof(v));
-}
-
-static void pushV(std::vector<float> &out, const QVector3D &p, const QVector3D &n)
-{
-    const float k=qBound(0.0f,p.y()/26.0f,1.0f);
-    const float g=0.20f+0.46f*k*k;
-    out.push_back(p.x()); out.push_back(p.y()); out.push_back(p.z());
-    out.push_back(n.x()); out.push_back(n.y()); out.push_back(n.z());
-    out.push_back(g); out.push_back(g*0.97f); out.push_back(g*0.93f);
-}
-
-static std::vector<float> buildRidgeGeometry()
-{
-    std::vector<float> out;
-    unsigned int s=131u;
-    auto r=[&](){ s=s*1664525u+1013904223u; return float(s%10000)/10000.0f; };
-    for (const auto &seg : kRanges) {
-        const float dx=seg.x2-seg.x1, dz=seg.z2-seg.z1;
-        const float len=std::sqrt(dx*dx+dz*dz);
-        if (len<1.0f) continue;
-        const float ux=dx/len, uz=dz/len, px=-uz, pz=ux;
-        const int nU=qMax(3,int(len/7.0f));
-        const int nV=8;
-        struct Peak { float pos, amp, wid; };
-        std::vector<Peak> peaks;
-        const int np=qMax(3,int(len/45.0f));
-        for (int i=0;i<np;++i)
-            peaks.push_back({len*(0.05f+0.9f*r()), 16.0f+12.0f*r(), 22.0f+16.0f*r()});
-        auto heightAt=[&](float u){
-            float h=0.0f;
-            for (const auto &pk : peaks) { const float d=(u-pk.pos)/pk.wid; h+=pk.amp*std::exp(-d*d); }
-            return h;
-        };
-        std::vector<std::array<QVector3D,9>> rows(nU+1);
-        for (int i=0;i<=nU;++i) {
-            const float u=len*float(i)/nU;
-            const float cx=seg.x1+dx*(u/len), cz=seg.z1+dz*(u/len);
-            const float hmax=heightAt(u);
-            const float W=32.0f+10.0f*std::sin(u*0.06f);
-            for (int j=0;j<=nV;++j) {
-                const float t=float(j)/nV*2.0f-1.0f;
-                const float fall=std::pow(1.0f-std::fabs(t),2.0f);
-                const float rough=(1.6f*std::sin(u*0.31f+t*3.7f)+1.1f*std::sin(u*0.73f+t*6.1f))*fall;
-                const float wx=cx+px*W*t, wz=cz+pz*W*t;
-                rows[i][j]=QVector3D(wx, terrainHeight(wx,wz)+hmax*fall+rough-3.0f, wz);
+            } else if (line[0] == 'v' && line[1] == 'n' && line[2] == ' ') {
+                double x = 0, y = 0, z = 0;
+                std::sscanf(line + 3, "%lf %lf %lf", &x, &y, &z);
+                nrm.push_back(Vec3{float(x), float(y), float(z)});
+            } else if (line[0] == 'f' && line[1] == ' ') {
+                std::vector<FaceVert> poly;
+                char *p = line + 2;
+                while (*p != '\0') {
+                    while (*p == ' ' || *p == '\t') {
+                        ++p;
+                    }
+                    if (*p == '\0' || *p == '\r') {
+                        break;
+                    }
+                    char *end = nullptr;
+                    const long vi = std::strtol(p, &end, 10);
+                    if (end == p) {
+                        break;
+                    }
+                    FaceVert fv;
+                    fv.p = int(vi) - 1;
+                    p = end;
+                    if (*p == '/') {
+                        ++p;
+                        if (*p != '/') {
+                            const long ti = std::strtol(p, &end, 10);
+                            Q_UNUSED(ti)
+                            p = end;
+                        }
+                        if (*p == '/') {
+                            ++p;
+                            const long ni = std::strtol(p, &end, 10);
+                            fv.n = int(ni) - 1;
+                            p = end;
+                        }
+                    }
+                    poly.push_back(fv);
+                }
+                for (size_t i = 1; i + 1 < poly.size(); ++i) {
+                    faces.push_back({poly[0], poly[i], poly[i + 1]});
+                }
             }
         }
-        auto N=[&](int i,int j)->QVector3D{
-            const int i0=qMax(0,i-1), i1=qMin(nU,i+1), j0=qMax(0,j-1), j1=qMin(nV,j+1);
-            const QVector3D di=rows[i1][j]-rows[i0][j];
-            const QVector3D dj=rows[i][j1]-rows[i][j0];
-            QVector3D nn=QVector3D::crossProduct(dj,di).normalized();
-            if (nn.y()<0.0f) nn=-nn;
-            return nn;
-        };
-        for (int i=0;i<nU;++i) for (int j=0;j<nV;++j) {
-            const QVector3D a=rows[i][j], b=rows[i][j+1], c=rows[i+1][j+1], d=rows[i+1][j];
-            pushV(out,a,N(i,j)); pushV(out,b,N(i,j+1)); pushV(out,c,N(i+1,j+1));
-            pushV(out,a,N(i,j)); pushV(out,c,N(i+1,j+1)); pushV(out,d,N(i+1,j));
+        at = eol + 1;
+    }
+
+    if (pos.empty() || faces.empty()) {
+        return false;
+    }
+
+    // 缺法线时按面累加
+    if (nrm.empty()) {
+        nrm.assign(pos.size(), Vec3{0.0f, 0.0f, 0.0f});
+        for (const auto &f : faces) {
+            const Vec3 &a = pos[size_t(f[0].p)];
+            const Vec3 &b = pos[size_t(f[1].p)];
+            const Vec3 &c = pos[size_t(f[2].p)];
+            const Vec3 n = cross3(Vec3{b.x - a.x, b.y - a.y, b.z - a.z},
+                                  Vec3{c.x - a.x, c.y - a.y, c.z - a.z});
+            for (int k = 0; k < 3; ++k) {
+                Vec3 &acc = nrm[size_t(f[k].p)];
+                acc.x += n.x;
+                acc.y += n.y;
+                acc.z += n.z;
+            }
+        }
+        for (Vec3 &n : nrm) {
+            const float l = len3(n);
+            if (l > 1e-6f) {
+                n.x /= l;
+                n.y /= l;
+                n.z /= l;
+            } else {
+                n = Vec3{0.0f, 1.0f, 0.0f};
+            }
         }
     }
-    return out;
-}
 
-static float band(float v, float half, float soft) {
-    return 1.0f - std::fmin(1.0f, std::fmax(0.0f, (std::fabs(v)-(half-soft))/(2.0f*soft)));
-}
-
-static QVector3D terrainColor(float x,float z)
-{
-    const float river=-25.0f+std::tan(qDegreesToRadians(12.0))*x;
-    const float road1=z-(-50.0f-0.14f*x);
-    const float road2=x-(75.0f+0.10f*z);
-    const float wr=band(z-river,12.0f,10.0f);
-    const float wrd=std::fmax(band(road1,8.0f,6.0f),band(road2,7.0f,5.5f));
-    const float town=0.0f;
-    const float n=0.5f+0.5f*std::sin(x*0.084f)*std::cos(z*0.108f);
-    QVector3D g(0.28f+0.06f*n,0.42f+0.07f*n,0.20f+0.04f*n);
-    QVector3D t(0.26f,0.26f,0.25f);
-    QVector3D c(town>0.5f?t:g);
-    c=c*(1.0f-wrd)+QVector3D(0.42f,0.34f,0.23f)*wrd;
-    const float shore=band(z-river,16.0f,12.0f);
-    c=c*(1.0f-shore)+QVector3D(0.46f,0.40f,0.28f)*shore;
-    c=c*(1.0f-wr)+QVector3D(0.14f,0.31f,0.43f)*wr;
-    const float lx=(x+130.0f)/44.0f, lz=(z-70.0f)/28.0f;
-    const float ld=std::sqrt(lx*lx+lz*lz);
-    const float wl=1.0f-std::fmin(1.0f,std::fmax(0.0f,(ld-0.72f)/0.28f));
-    c=c*(1.0f-wl)+QVector3D(0.09f,0.22f,0.32f)*wl;
-    const float wc=band(z-(70.0f-0.22f*x),6.0f,5.0f);
-    c=c*(1.0f-wc)+QVector3D(0.14f,0.31f,0.43f)*wc;
-    if (inField(x,z)) c=c*0.40f+QVector3D(0.42f,0.38f,0.17f)*0.60f;
-    if (inVillageStreet(x,z)) c=c*0.35f+QVector3D(0.38f,0.33f,0.24f)*0.65f;
-    return c;
-}
-
-static bool bridgeTopAt(float x, float z, float &top)
-{
-    struct Deck { float cx, cz, dx, dz, halfLen, halfWidth, top; };
-    static const Deck decks[2] = {
-        {74.0f, -9.0f, 0.0995f, 0.9950f, 23.0f, 7.5f,
-         qMax(terrainHeight(74.0f+0.0995f*22.0f,-9.0f+0.9950f*22.0f),
-              terrainHeight(74.0f-0.0995f*22.0f,-9.0f-0.9950f*22.0f))+1.65f},
-        {0.0f, 70.0f, 0.2150f, -0.9766f, 12.0f, 4.5f,
-         qMax(terrainHeight(0.2150f*22.0f,70.0f-0.9766f*22.0f),
-              terrainHeight(-0.2150f*22.0f,70.0f+0.9766f*22.0f))+1.4f}
-    };
-    for (const auto &d : decks) {
-        const float px=x-d.cx, pz=z-d.cz;
-        const float u=px*d.dx+pz*d.dz;
-        const float v=-px*d.dz+pz*d.dx;
-        if (std::fabs(u)<=d.halfLen && std::fabs(v)<=d.halfWidth) { top=d.top; return true; }
+    // 归一化：最大边长 = 1，XZ 居中，底面贴 y = 0
+    Vec3 mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f};
+    for (const Vec3 &p : pos) {
+        mn.x = std::min(mn.x, p.x);
+        mn.y = std::min(mn.y, p.y);
+        mn.z = std::min(mn.z, p.z);
+        mx.x = std::max(mx.x, p.x);
+        mx.y = std::max(mx.y, p.y);
+        mx.z = std::max(mx.z, p.z);
     }
-    return false;
+    const float maxDim = std::max(0.001f, std::max(mx.x - mn.x, std::max(mx.y - mn.y, mx.z - mn.z)));
+    const float k = 1.0f / maxDim;
+    const float cx = (mn.x + mx.x) * 0.5f;
+    const float cz = (mn.z + mx.z) * 0.5f;
+
+    out.verts.clear();
+    out.verts.reserve(faces.size() * 3 * kVertexFloats);
+    for (const auto &f : faces) {
+        for (int k2 = 0; k2 < 3; ++k2) {
+            const FaceVert &fv = f[k2];
+            if (fv.p < 0 || fv.p >= int(pos.size())) {
+                continue;
+            }
+            const Vec3 &p = pos[size_t(fv.p)];
+            Vec3 n = (fv.n >= 0 && fv.n < int(nrm.size())) ? nrm[size_t(fv.n)] : Vec3{0.0f, 1.0f, 0.0f};
+            const Vec3 &c = col[size_t(fv.p)];
+            out.verts.push_back((p.x - cx) * k);
+            out.verts.push_back((p.y - mn.y) * k);
+            out.verts.push_back((p.z - cz) * k);
+            out.verts.push_back(n.x);
+            out.verts.push_back(n.y);
+            out.verts.push_back(n.z);
+            out.verts.push_back(c.x);
+            out.verts.push_back(c.y);
+            out.verts.push_back(c.z);
+        }
+    }
+    out.vertexCount = int(out.verts.size() / kVertexFloats);
+    return out.vertexCount > 0;
 }
 
-class GLW : public QOpenGLWidget, public BattleScene, protected QOpenGLFunctions_3_3_Core {
+void buildMesh(QOpenGLFunctions_3_3_Core *gl, MeshData &m) {
+    if (m.ready || m.vertexCount == 0) {
+        return;
+    }
+    m.vao.create();
+    m.vao.bind();
+    m.vbo.create();
+    m.vbo.setUsagePattern(QOpenGLBuffer::StaticDraw);
+    m.vbo.bind();
+    m.vbo.allocate(m.verts.data(), int(m.verts.size() * sizeof(float)));
+    gl->glEnableVertexAttribArray(0);
+    gl->glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, kVertexFloats * sizeof(float), (void *)0);
+    gl->glEnableVertexAttribArray(1);
+    gl->glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, kVertexFloats * sizeof(float),
+                              (void *)(3 * sizeof(float)));
+    gl->glEnableVertexAttribArray(2);
+    gl->glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, kVertexFloats * sizeof(float),
+                              (void *)(6 * sizeof(float)));
+
+    if (!m.indices.empty()) {
+        m.ibo.create();
+        m.ibo.bind();
+        m.ibo.allocate(m.indices.data(), int(m.indices.size() * sizeof(unsigned int)));
+        m.indexCount = int(m.indices.size());
+    }
+
+    m.inst.create();
+    m.inst.setUsagePattern(QOpenGLBuffer::DynamicDraw);
+    m.inst.bind();
+    m.inst.allocate(nullptr, 0);
+    gl->glEnableVertexAttribArray(3);
+    gl->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void *)0);
+    gl->glVertexAttribDivisor(3, 1);
+    gl->glEnableVertexAttribArray(4);
+    gl->glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float),
+                              (void *)(4 * sizeof(float)));
+    gl->glVertexAttribDivisor(4, 1);
+    m.vao.release();
+    m.ready = true;
+}
+
+void drawMesh(QOpenGLFunctions_3_3_Core *gl, MeshData &m, const std::vector<float> &instances) {
+    if (!m.ready || instances.empty()) {
+        return;
+    }
+    m.vao.bind();
+    m.inst.bind();
+    const int bytes = int(instances.size() * sizeof(float));
+    if (bytes > m.instBytes) {
+        m.inst.allocate(instances.data(), bytes);
+        m.instBytes = bytes;
+    } else {
+        m.inst.write(0, instances.data(), bytes);
+    }
+    const int count = int(instances.size() / 8);
+    if (m.indexCount > 0) {
+        m.ibo.bind();
+        gl->glDrawElementsInstanced(GL_TRIANGLES, m.indexCount, GL_UNSIGNED_INT, nullptr, count);
+    } else {
+        gl->glDrawArraysInstanced(GL_TRIANGLES, 0, m.vertexCount, count);
+    }
+}
+
+// ================= 四边形实例批次 =================
+
+// 每个实例 12 个 float：
+//   [0..3] 中心 xyz + 横向尺寸
+//   [4..7] rgba
+//   [8..11] 纵向尺寸、旋转、图集编号、保留
+constexpr int kQuadInstFloats = 12;
+
+struct QuadBatch {
+    QOpenGLVertexArrayObject vao;
+    QOpenGLBuffer quad{QOpenGLBuffer::VertexBuffer};
+    QOpenGLBuffer inst{QOpenGLBuffer::VertexBuffer};
+    int instBytes = 0;
+    bool ready = false;
+
+    void build(QOpenGLFunctions_3_3_Core *gl) {
+        if (ready) {
+            return;
+        }
+        const float q[] = {
+            -0.5f, -0.5f, 0.0f, 0.0f, 0.5f,  -0.5f, 1.0f, 0.0f, 0.5f,  0.5f,  1.0f, 1.0f,
+            -0.5f, -0.5f, 0.0f, 0.0f, 0.5f,  0.5f,  1.0f, 1.0f, -0.5f, 0.5f,  0.0f, 1.0f,
+        };
+        vao.create();
+        vao.bind();
+        quad.create();
+        quad.bind();
+        quad.allocate(q, sizeof(q));
+        gl->glEnableVertexAttribArray(0);
+        gl->glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+        gl->glEnableVertexAttribArray(1);
+        gl->glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float),
+                                  (void *)(2 * sizeof(float)));
+        inst.create();
+        inst.setUsagePattern(QOpenGLBuffer::DynamicDraw);
+        inst.bind();
+        inst.allocate(nullptr, 0);
+        gl->glEnableVertexAttribArray(1);
+        gl->glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, kQuadInstFloats * sizeof(float), (void *)0);
+        gl->glVertexAttribDivisor(1, 1);
+        gl->glEnableVertexAttribArray(2);
+        gl->glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, kQuadInstFloats * sizeof(float),
+                                  (void *)(4 * sizeof(float)));
+        gl->glVertexAttribDivisor(2, 1);
+        gl->glEnableVertexAttribArray(3);
+        gl->glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, kQuadInstFloats * sizeof(float),
+                                  (void *)(8 * sizeof(float)));
+        gl->glVertexAttribDivisor(3, 1);
+        vao.release();
+        ready = true;
+    }
+
+    void draw(QOpenGLFunctions_3_3_Core *gl, const std::vector<float> &instances) {
+        if (!ready || instances.empty()) {
+            return;
+        }
+        vao.bind();
+        inst.bind();
+        const int bytes = int(instances.size() * sizeof(float));
+        if (bytes > instBytes) {
+            inst.allocate(instances.data(), bytes);
+            instBytes = bytes;
+        } else {
+            inst.write(0, instances.data(), bytes);
+        }
+        const int count = int(instances.size() / kQuadInstFloats);
+        gl->glDrawArraysInstanced(GL_TRIANGLES, 0, 6, count);
+    }
+};
+
+inline void pushQuad(std::vector<float> &out, const QVector3D &center, float sx, float sz,
+                     const QColor &color, float rot = 0.0f, int tile = 0) {
+    out.push_back(center.x());
+    out.push_back(center.y());
+    out.push_back(center.z());
+    out.push_back(sx);
+    out.push_back(float(color.redF()));
+    out.push_back(float(color.greenF()));
+    out.push_back(float(color.blueF()));
+    out.push_back(float(color.alphaF()));
+    out.push_back(sz);
+    out.push_back(rot);
+    out.push_back(float(tile));
+    out.push_back(0.0f);
+}
+
+inline void pushBillboard(std::vector<float> &out, const QVector3D &center, float sx, float sy,
+                          const QColor &color, float rot = 0.0f, int tile = 0) {
+    pushQuad(out, center, sx, sy, color, rot, tile);
+}
+
+// ================= 纹理 =================
+
+GLuint makeFxAtlas(QOpenGLFunctions_3_3_Core *gl) {
+    const int tile = 64;
+    const int size = tile * 3;
+    QImage img(size, size, QImage::Format_RGBA8888);
+    img.fill(Qt::transparent);
+
+    auto put = [&img](int tx, int ty, int x, int y, float r, float g, float b, float a) {
+        img.setPixelColor(tx * tile + x, ty * tile + y,
+                          QColor::fromRgbF(std::min(1.0f, r), std::min(1.0f, g), std::min(1.0f, b),
+                                           std::min(1.0f, a)));
+    };
+
+    for (int y = 0; y < tile; ++y) {
+        for (int x = 0; x < tile; ++x) {
+            const float u = (x + 0.5f) / tile * 2.0f - 1.0f;
+            const float v = (y + 0.5f) / tile * 2.0f - 1.0f;
+            const float r = std::sqrt(u * u + v * v);
+
+            // 0：柔和圆形
+            float soft = std::max(0.0f, 1.0f - r);
+            soft = soft * soft * (3.0f - 2.0f * soft);
+            put(0, 0, x, y, 1.0f, 1.0f, 1.0f, soft);
+
+            // 1：火花
+            float spark = std::max(0.0f, 1.0f - r * 1.9f);
+            spark = spark * spark;
+            put(1, 0, x, y, 1.0f, 1.0f, 1.0f, spark);
+
+            // 2：烟雾（带扰动）
+            float n = 0.0f;
+            n += std::sin(u * 9.1f + v * 3.3f) * 0.5f + 0.5f;
+            n += std::sin(u * 15.7f - v * 11.9f) * 0.5f + 0.5f;
+            n /= 2.0f;
+            float smoke = std::max(0.0f, 1.0f - r * 0.95f);
+            smoke *= 0.55f + 0.45f * n;
+            put(2, 0, x, y, 1.0f, 1.0f, 1.0f, smoke * smoke);
+
+            // 3：圆环
+            const float ring = std::fabs(r - 0.72f);
+            float ringA = std::max(0.0f, 1.0f - ring * 11.0f);
+            put(3, 0, x, y, 1.0f, 1.0f, 1.0f, ringA);
+
+            // 4：实心方块
+            const bool inside = (x > 1 && x < tile - 2 && y > 1 && y < tile - 2);
+            put(4, 0, x, y, 1.0f, 1.0f, 1.0f, inside ? 1.0f : 0.0f);
+
+            // 5：方框
+            const bool edge = (x >= 1 && x <= 3) || (x >= tile - 4 && x <= tile - 2) ||
+                              (y >= 1 && y <= 3) || (y >= tile - 4 && y <= tile - 2);
+            const bool inBox = (x >= 1 && x <= tile - 2 && y >= 1 && y <= tile - 2);
+            put(5, 0, x, y, 1.0f, 1.0f, 1.0f, (edge && inBox) ? 1.0f : 0.0f);
+        }
+    }
+
+    GLuint tex = 0;
+    gl->glGenTextures(1, &tex);
+    gl->glBindTexture(GL_TEXTURE_2D, tex);
+    gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     img.bits());
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl->glGenerateMipmap(GL_TEXTURE_2D);
+    return tex;
+}
+
+// ================= 渲染对象 =================
+
+struct RenderUnit {
+    QString id;
+    QVector3D pos;
+    QVector3D goal;
+    float yaw = 0.0f;
+    float yawGoal = 0.0f;
+    int model = 0;
+    Side side = Side::Red;
+    QString targetId;
+    QString type;
+    int hp = 0;
+    int maxHp = 0;
+    int ammo = 0;
+    float speed = 0.0f;
+    float dust = 0.0f;
+    bool alive = true;
+};
+
+struct Particle {
+    QVector3D pos;
+    QVector3D vel;
+    float life = 0.0f;
+    float maxLife = 1.0f;
+    float size0 = 1.0f;
+    float size1 = 1.0f;
+    QVector3D c0;
+    QVector3D c1;
+    float a0 = 1.0f;
+    float a1 = 0.0f;
+    float gravity = 0.0f;
+    float drag = 0.0f;
+    int tile = 0;
+    bool additive = true;
+};
+
+struct Projectile {
+    QVector3D from;
+    QVector3D to;
+    float t = 0.0f;
+    float duration = 0.4f;
+    float arc = 0.0f;
+    int kind = 0;  // 0 曳光，1 炮弹，2 导弹
+    QVector3D color;
+    float trail = 0.0f;
+    bool impactDone = false;
+};
+
+struct Wreck {
+    QVector3D pos;
+    float yaw = 0.0f;
+    int model = 0;
+    float life = 6.0f;
+};
+
+struct OrderMark {
+    QVector3D pos;
+    float life = 0.0f;
+};
+
+const float kUnitSize[10] = {17.0f, 13.5f, 13.0f, 13.5f, 12.5f, 15.0f, 3.8f, 3.8f, 26.0f, 9.0f};
+const bool kUnitAir[10] = {false, false, false, false, false, false, false, false, true, true};
+
+// ================= 主控件 =================
+
+class BattleView : public QOpenGLWidget, public BattleScene, protected QOpenGLFunctions_3_3_Core {
 public:
-    explicit GLW(QWidget*p=nullptr):QOpenGLWidget(p){}
-    void setUnits(const std::vector<SimUnit> &units) override {
-        m_simUnits = units;
-        for (auto &u : m_simUnits) {
-            float y=terrainHeight(u.pos.x(), u.pos.z());
-            float bt=0.0f;
-            if (bridgeTopAt(u.pos.x(), u.pos.z(), bt)) y=bt;
-            u.pos.setY(y);
+    explicit BattleView(QWidget *parent = nullptr) : QOpenGLWidget(parent) {
+        setFocusPolicy(Qt::StrongFocus);
+        setMouseTracking(true);
+        setMinimumSize(480, 300);
+        m_clock.start();
+        m_frameTimer = new QTimer(this);
+        m_frameTimer->setInterval(16);
+        connect(m_frameTimer, &QTimer::timeout, this, &BattleView::onFrame);
+        m_frameTimer->start();
+        terrain::build();
+    }
+
+    ~BattleView() override {
+        makeCurrent();
+        m_worldProg.removeAllShaders();
+        m_waterProg.removeAllShaders();
+        m_quadProg.removeAllShaders();
+        m_billboardProg.removeAllShaders();
+        m_skyProg.removeAllShaders();
+        m_overlayProg.removeAllShaders();
+        if (m_fxTex != 0) {
+            glDeleteTextures(1, &m_fxTex);
         }
-        m_lineData.clear();
-        for (const auto &u : m_simUnits) {
-            if (u.targetId.isEmpty() || !unitVisible(u)) continue;
-            for (const auto &t : m_simUnits) {
-                if (t.id!=u.targetId || !unitVisible(t)) continue;
-                const QVector3D a=u.pos+QVector3D(0,2.5f,0), b=t.pos+QVector3D(0,2.5f,0);
-                for (const auto &p : {a,b}) {
-                    m_lineData.push_back(p.x()); m_lineData.push_back(p.y()); m_lineData.push_back(p.z());
-                    m_lineData.push_back(0); m_lineData.push_back(1); m_lineData.push_back(0);
-                    m_lineData.push_back(1.0f); m_lineData.push_back(0.62f); m_lineData.push_back(0.18f);
-                }
+        if (m_visTex != 0) {
+            glDeleteTextures(1, &m_visTex);
+        }
+        doneCurrent();
+    }
+
+    // ---------- BattleScene ----------
+
+    QWidget *widget() override { return this; }
+
+    void setUnits(const std::vector<SimUnit> &units) override {
+        QSet<QString> seen;
+        m_ru.reserve(int(units.size()) * 2);
+        for (const SimUnit &u : units) {
+            seen.insert(u.id);
+            auto it = m_ru.find(u.id);
+            if (it == m_ru.end()) {
+                RenderUnit r;
+                r.id = u.id;
+                r.pos = terrain::ground(u.pos.x(), u.pos.z());
+                r.goal = r.pos;
+                r.yaw = u.heading;
+                r.yawGoal = u.heading;
+                r.model = u.model;
+                r.side = u.side;
+                r.hp = u.hp;
+                r.maxHp = u.maxHp;
+                r.ammo = u.ammo;
+                r.type = u.type;
+                r.targetId = u.targetId;
+                r.speed = 0.0f;
+                it = m_ru.insert(u.id, r);
+            } else {
+                RenderUnit &r = it.value();
+                const QVector3D g = terrain::ground(u.pos.x(), u.pos.z());
+                r.speed = (g - r.pos).length();
+                r.goal = g;
+                r.yawGoal = u.heading;
+                r.model = u.model;
+                r.side = u.side;
+                r.hp = u.hp;
+                r.maxHp = u.maxHp;
+                r.ammo = u.ammo;
+                r.type = u.type;
+                r.targetId = u.targetId;
+                r.alive = true;
             }
         }
-        m_lineDirty=true;
-        spawnCombatShots();
-        applyFog();
+        // 消失的单位：爆炸 + 残骸
+        QStringList gone;
+        for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
+            if (!seen.contains(it.key())) {
+                gone.append(it.key());
+            }
+        }
+        for (const QString &id : gone) {
+            const RenderUnit r = m_ru.value(id);
+            spawnExplosion(r.pos + QVector3D(0, 2.0f, 0), 1.25f);
+            Wreck w;
+            w.pos = r.pos;
+            w.yaw = r.yaw;
+            w.model = r.model;
+            m_wrecks.push_back(w);
+            m_ru.remove(id);
+            m_fireCd.remove(id);
+        }
+        for (const QString &id : m_selection) {
+            if (!m_ru.contains(id)) {
+                continue;
+            }
+        }
+        invalidateFog();
+        m_dirty = true;
     }
-    void setFogEnabled(bool on) override { m_fog = on; applyFog(); update(); }
+
+    void setFogEnabled(bool on) override {
+        if (m_fog == on) {
+            return;
+        }
+        m_fog = on;
+        invalidateFog();
+        m_dirty = true;
+    }
     bool fogEnabled() const override { return m_fog; }
-    void setDeployMode(bool on) override { m_deployMode = on; applyFog(); update(); }
-    std::function<void(const QVector3D &)> onGroundClick;
-    std::function<void(const QVector3D &)> onGroundOrder;
-    std::function<void(const QVector3D &)> onGroundRightClick;
-    QWidget *widget() override { return this; }
-    void setOnPick(std::function<void(const QString &)> f) override { onPick = std::move(f); }
-    void setOnGroundClick(std::function<void(const QVector3D &)> f) override { onGroundClick = std::move(f); }
-    void setOnGroundRightClick(std::function<void(const QVector3D &)> f) override { onGroundRightClick = std::move(f); }
-    void requestUpdate() override { update(); }
+
+    void setDeployMode(bool on) override {
+        m_deploy = on;
+        if (on) {
+            m_fog = false;
+        }
+        m_dirty = true;
+    }
+
+    void setOnPick(std::function<void(const QString &)> f) override { m_onPick = std::move(f); }
+    void setOnGroundClick(std::function<void(const QVector3D &)> f) override {
+        m_onGroundClick = std::move(f);
+    }
+    void setOnGroundRightClick(std::function<void(const QVector3D &)> f) override {
+        m_onGroundRightClick = std::move(f);
+    }
+    void setOnGroundOrder(std::function<void(const QVector3D &)> f) override {
+        m_onGroundOrder = std::move(f);
+    }
+    void setOnBoxSelect(std::function<void(const QStringList &)> f) override {
+        m_onBoxSelect = std::move(f);
+    }
+    void setOnTogglePlay(std::function<void()> f) override { m_onTogglePlay = std::move(f); }
+    void setDeployPreview(int modelIndex) override {
+        m_previewModel = modelIndex;
+        m_dirty = true;
+    }
+    int deployPreviewModel() const override { return m_previewModel; }
+
+    void requestUpdate() override { m_dirty = true; }
     QImage grab() override { return grabFramebuffer(); }
 
-    struct Shot { QVector3D a, b; float t=0.0f; };
-    struct Boom { QVector3D p; float t=0.0f; };
-    std::vector<Shot> m_shots;
-    std::vector<Boom> m_booms;
-    QHash<QString,float> m_shotCd;
-    QTimer *m_fxTimer=nullptr;
-    QElapsedTimer m_fxClock;
-    qint64 m_fxLast=0;
-
-    void ensureFxTimer() {
-        if (m_fxTimer) return;
-        m_fxTimer=new QTimer(this);
-        m_fxClock.start(); m_fxLast=0;
-        connect(m_fxTimer,&QTimer::timeout,this,[this]{ fxTick(); });
-        m_fxTimer->start(33);
-    }
     void addShot(const QVector3D &from, const QVector3D &to) override {
-        m_shots.push_back({from,to,0.0f});
-        ensureFxTimer();
+        Projectile p;
+        p.from = from;
+        p.to = to;
+        p.duration = 0.32f;
+        p.kind = 0;
+        p.color = QVector3D(1.0f, 0.86f, 0.42f);
+        m_shots.push_back(p);
+        spawnMuzzle(from, p.color);
     }
-    std::vector<QVector3D> m_deployCells;
-    QOpenGLVertexArrayObject m_gridVao;
-    QOpenGLBuffer m_gridVbo{QOpenGLBuffer::VertexBuffer};
-    std::vector<float> m_gridData; bool m_gridDirty=false;
-    void setDeployCells(const std::vector<QVector3D> &freeCells) override {
-        m_deployCells=freeCells;
-        m_gridData.clear();
-        const float h=4.6f;
-        for (const auto &c : freeCells) {
-            const float y=terrainHeight(c.x(),c.z())+0.45f;
-            auto addRect=[&](float cx2,float cz2,float sx,float sz){
-                const float x0=cx2-sx*0.5f, x1=cx2+sx*0.5f, z0=cz2-sz*0.5f, z1=cz2+sz*0.5f;
-                const float verts[6][3]={{x0,y,z0},{x1,y,z0},{x1,y,z1},{x0,y,z0},{x1,y,z1},{x0,y,z1}};
-                for (const auto &v : verts) {
-                    m_gridData.push_back(v[0]); m_gridData.push_back(v[1]); m_gridData.push_back(v[2]);
-                    m_gridData.push_back(0); m_gridData.push_back(1); m_gridData.push_back(0);
-                    m_gridData.push_back(0.36f); m_gridData.push_back(0.88f); m_gridData.push_back(0.38f);
-                }
-            };
-            addRect(c.x(), c.z()-h, 2.0f*h, 0.9f);
-            addRect(c.x(), c.z()+h, 2.0f*h, 0.9f);
-            addRect(c.x()-h, c.z(), 0.9f, 2.0f*h);
-            addRect(c.x()+h, c.z(), 0.9f, 2.0f*h);
-        }
-        m_gridDirty=true; update();
-    }
-    void setOnGroundOrder(std::function<void(const QVector3D &)> f) override { onGroundOrder = std::move(f); }
-    void setSelected(const QString &id) override { m_selectedId=id; update(); }
-    QString m_selectedId;
 
-    void addExplosion(const QVector3D &pos) override {
-        m_booms.push_back({pos,0.0f});
-        ensureFxTimer();
-    }
+    void addExplosion(const QVector3D &pos) override { spawnExplosion(pos, 1.0f); }
+
     QPoint projectToScreen(const QVector3D &world) override {
-        const QVector4D clip=m_lastProj*m_lastView*QVector4D(world,1.0f);
-        if (qFuzzyIsNull(clip.w())) return QPoint(-1,-1);
-        const QVector3D ndc=clip.toVector3DAffine();
-        return QPoint(int((ndc.x()*0.5f+0.5f)*width()), int((1.0f-(ndc.y()*0.5f+0.5f))*height()));
-    }
-    void spawnCombatShots() {
-        for (const auto &u : m_simUnits) {
-            if (u.targetId.isEmpty() || !unitVisible(u)) continue;
-            float cd=m_shotCd.value(u.id,0.0f)-1.0f;
-            if (cd>0.0f) { m_shotCd[u.id]=cd; continue; }
-            for (const auto &t : m_simUnits) {
-                if (t.id!=u.targetId || !unitVisible(t)) continue;
-                addShot(u.pos+QVector3D(0,3.0f,0), t.pos+QVector3D(0,3.0f,0));
-                break;
-            }
-            m_shotCd[u.id]=2.0f;
+        if (!m_hasVP) {
+            return QPoint(-1, -1);
         }
-    }
-    void fxTick() {
-        const qint64 now=m_fxClock.elapsed();
-        const float dt=m_fxLast?float(now-m_fxLast)*0.001f:0.033f;
-        m_fxLast=now;
-        for (auto &s : m_shots) s.t += dt/0.42f;
-        m_shots.erase(std::remove_if(m_shots.begin(),m_shots.end(),[](const Shot &s){ return s.t>=1.0f; }),m_shots.end());
-        for (auto &b : m_booms) b.t += dt/0.55f;
-        m_booms.erase(std::remove_if(m_booms.begin(),m_booms.end(),[](const Boom &b){ return b.t>=1.0f; }),m_booms.end());
-        if (m_shots.empty() && m_booms.empty()) { m_fxTimer->stop(); m_fxTimer->deleteLater(); m_fxTimer=nullptr; }
-        update();
+        const QVector4D clip = m_lastVP * QVector4D(world, 1.0f);
+        if (std::fabs(clip.w()) < 1e-5f) {
+            return QPoint(-1, -1);
+        }
+        const QVector3D ndc = clip.toVector3DAffine();
+        return QPoint(int((ndc.x() * 0.5f + 0.5f) * width()), int((1.0f - (ndc.y() * 0.5f + 0.5f)) * height()));
     }
 
-    std::function<void(const QString &)> onPick;
-    ~GLW() override { makeCurrent(); m_prog.removeAllShaders(); m_skyProg.removeAllShaders(); doneCurrent(); }
+    void setDeployCells(const std::vector<QVector3D> &freeCells) override {
+        m_deployCells = freeCells;
+        m_deployKeys.clear();
+        for (const QVector3D &c : freeCells) {
+            m_deployKeys.insert(cellKey(c.x(), c.z()));
+        }
+        m_dirty = true;
+    }
+
+    void setSelected(const QString &id) override {
+        m_selection.clear();
+        if (!id.isEmpty()) {
+            m_selection.append(id);
+        }
+        m_dirty = true;
+    }
+
+    void setSelection(const QStringList &ids) override {
+        m_selection = ids;
+        m_dirty = true;
+    }
+
+    void focusOn(const QString &id) override {
+        if (m_ru.contains(id)) {
+            m_targetGoal = m_ru.value(id).pos;
+            m_targetGoal.setY(0.0f);
+        }
+    }
+
+    void focusAt(const QVector3D &world) override {
+        m_targetGoal = QVector3D(world.x(), 0.0f, world.z());
+    }
+
+    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(24.0f, zoom, 170.0f); }
+
+    QVector3D cameraCenter() const override { return m_target; }
+    float cameraHalfHeight() const override { return m_zoom; }
+    float cameraYawDegrees() const override { return m_yaw; }
+    void setViewSide(Side side) override {
+        m_friendly = side;
+        invalidateFog();
+    }
+
 protected:
     void initializeGL() override {
         initializeOpenGLFunctions();
-        qDebug()<<"GL"<<(const char*)glGetString(GL_VERSION);
-        m_prog.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(
+        const char *ver = (const char *)glGetString(GL_VERSION);
+        qInfo("GL: %s", ver ? ver : "?");
+
+        m_worldProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
 #version 330 core
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in vec3 aColor;
-uniform mat4 uMVP; uniform mat4 uModel; uniform mat4 uLightVP;
-out vec3 vN; out vec3 vC; out vec3 vW; out vec4 vLightPos;
-void main(){ vec4 w=uModel*vec4(aPos,1.0); vN=mat3(uModel)*aNormal; vC=aColor; vW=w.xyz; vLightPos=uLightVP*w; gl_Position=uMVP*w; }
-)");
-        m_prog.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(
-#version 330 core
-in vec3 vN; in vec3 vC; in vec3 vW;
-uniform vec3 uColor; uniform vec3 uLight; uniform float uUseColor;
-uniform vec3 uCamPos; uniform vec3 uFogColor;
-uniform sampler2DShadow uShadow; uniform float uShadowTexel;
-in vec4 vLightPos;
-out vec4 FragColor;
+layout(location=3) in vec4 iPosYaw;
+layout(location=4) in vec4 iScaleCol;
+uniform mat4 uVP;
+out vec3 vN; out vec3 vC; out vec3 vW;
 void main(){
-  vec3 base = uUseColor>0.5 ? vC : uColor;
-  float d=max(dot(normalize(vN),-normalize(uLight)),0.0);
-  base *= 0.58 + 0.55*d;
-  float sh=1.0;
-  vec3 sp=vLightPos.xyz/max(vLightPos.w,0.0001)*0.5+0.5;
-  if (sp.z<=1.0 && sp.x>0.0 && sp.x<1.0 && sp.y>0.0 && sp.y<1.0) {
-    sh=0.0;
-    for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j)
-      sh += texture(uShadow, vec3(sp.xy+vec2(i,j)*uShadowTexel, sp.z-0.0012));
-    sh/=9.0;
-  }
-  base *= 1.0;
-  float f=clamp((length(vW-uCamPos)-650.0)/700.0,0.0,1.0);
-  FragColor=vec4(mix(base,uFogColor,f),1.0);
+  float c=cos(iPosYaw.w), s=sin(iPosYaw.w);
+  vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * iScaleCol.x + iPosYaw.xyz;
+  vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
+  vN = n; vC = aColor * iScaleCol.yzw; vW = p;
+  gl_Position = uVP * vec4(p, 1.0);
 }
 )");
-        m_prog.link(); m_prog.bind();
-        m_lightLoc=m_prog.uniformLocation("uLight"); m_colorLoc=m_prog.uniformLocation("uColor");
-        m_mvpLoc=m_prog.uniformLocation("uMVP"); m_modelLoc=m_prog.uniformLocation("uModel");
-        m_useColorLoc=m_prog.uniformLocation("uUseColor"); m_camLoc=m_prog.uniformLocation("uCamPos"); m_fogLoc=m_prog.uniformLocation("uFogColor");
-        m_prog.setUniformValue(m_lightLoc,QVector3D(-0.45f,-1.0f,-0.35f));
-        m_prog.setUniformValue(m_fogLoc,QVector3D(0.58f,0.65f,0.70f));
-
-        m_skyProg.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(
+        m_worldProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
 #version 330 core
-layout(location=0) in vec2 aPos; out vec2 vP;
-void main(){ vP=aPos; gl_Position=vec4(aPos,0.0,1.0); }
-)");
-        m_skyProg.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(
-#version 330 core
-in vec2 vP; out vec4 FragColor;
+in vec3 vN; in vec3 vC; in vec3 vW;
+uniform vec3 uSunDir; uniform vec3 uSunColor;
+uniform vec3 uSkyColor; uniform vec3 uGroundColor; uniform vec3 uHazeColor;
+uniform vec3 uCamPos;
+uniform sampler2D uVis;
+uniform vec2 uMapMin; uniform vec2 uMapSize;
+uniform float uFogOn;
+uniform float uAlpha;
+uniform float uDetail;
+out vec4 FragColor;
+float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise2(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 void main(){
-  float t=clamp(vP.y*0.5+0.5,0.0,1.0);
-  vec3 horizon=vec3(0.72,0.77,0.80);
-  vec3 top=vec3(0.30,0.46,0.62);
-  FragColor=vec4(mix(horizon,top,pow(t,0.8)),1.0);
+  vec3 n = normalize(vN);
+  float ndl = max(dot(n, uSunDir), 0.0);
+  vec3 amb = mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5);
+  vec3 col = vC * (amb + uSunColor * ndl);
+  if (uDetail > 0.5) {
+    float g = vnoise2(vW.xz * 0.85) * 0.55 + vnoise2(vW.xz * 3.1) * 0.30 + vnoise2(vW.xz * 7.3) * 0.15;
+    col *= 0.87 + 0.26 * g;
+    float speck = smoothstep(0.80, 0.96, vnoise2(vW.xz * 5.5));
+    col += vec3(0.018, 0.032, 0.006) * speck;
+  }
+  vec3 viewDir = normalize(uCamPos - vW);
+  float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+  col += uSunColor * rim * 0.06;
+  if (uFogOn > 0.5) {
+    vec2 uv = (vW.xz - uMapMin) / uMapSize;
+    float vis = texture(uVis, uv).r;
+    vec3 unexplored = col * 0.16 + uHazeColor * 0.10;
+    vec3 explored = col * 0.52 + uHazeColor * 0.05;
+    col = vis < 0.5 ? mix(unexplored, explored, vis * 2.0)
+                    : mix(explored, col, (vis - 0.5) * 2.0);
+  }
+  float d = length(vW.xz - uCamPos.xz);
+  col = mix(col, uHazeColor, clamp((d - 430.0) / 720.0, 0.0, 0.42));
+  FragColor = vec4(col, uAlpha);
+}
+)");
+        m_worldProg.link();
+
+        m_waterProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+uniform mat4 uVP;
+out vec3 vW;
+void main(){ vW = aPos; gl_Position = uVP * vec4(aPos, 1.0); }
+)");
+        m_waterProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec3 vW;
+uniform float uTime;
+uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSkyColor; uniform vec3 uHazeColor;
+uniform vec3 uCamPos;
+out vec4 FragColor;
+void main(){
+  vec2 p = vW.xz;
+  float w = sin(p.x * 1.7 + uTime * 1.9) * 0.5
+          + sin(p.y * 2.3 - uTime * 1.4) * 0.35
+          + sin((p.x + p.y) * 1.1 + uTime * 0.8) * 0.25
+          + sin((p.x - p.y) * 3.7 - uTime * 2.2) * 0.12;
+  vec3 n = normalize(vec3(w * 0.020, 1.0, w * 0.016));
+  vec3 viewDir = normalize(uCamPos - vW);
+  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+  vec3 deep = vec3(0.028, 0.085, 0.105);
+  vec3 shallow = vec3(0.065, 0.175, 0.195);
+  vec3 col = mix(deep, shallow, 0.55 + 0.12 * w);
+  col = mix(col, uSkyColor * 0.72, 0.10 + 0.30 * fres);
+  float spec = pow(max(dot(reflect(-uSunDir, n), viewDir), 0.0), 220.0);
+  col += uSunColor * spec * 0.35;
+  float d = length(vW.xz - uCamPos.xz);
+  col = mix(col, uHazeColor, clamp((d - 430.0) / 720.0, 0.0, 0.42));
+  FragColor = vec4(col, 0.94);
+}
+)");
+        m_waterProg.link();
+
+        m_quadProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec2 aQuad;
+layout(location=1) in vec4 iA;
+layout(location=2) in vec4 iB;
+layout(location=3) in vec4 iC;
+uniform mat4 uVP;
+out vec2 vUV; out vec4 vColor;
+void main(){
+  float c = cos(iC.y), s = sin(iC.y);
+  vec2 q = vec2(aQuad.x * c - aQuad.y * s, aQuad.x * s + aQuad.y * c);
+  vec3 p = iA.xyz + vec3(q.x * iA.w, 0.0, q.y * iC.x);
+  vec2 tile = vec2(mod(iC.z, 3.0), floor(iC.z / 3.0 + 0.001));
+  vUV = (aQuad + 0.5) / 3.0 + tile / 3.0;
+  vColor = iB;
+  gl_Position = uVP * vec4(p, 1.0);
+}
+)");
+        m_quadProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV; in vec4 vColor;
+uniform sampler2D uTex;
+out vec4 FragColor;
+void main(){
+  float a = texture(uTex, vUV).a;
+  FragColor = vec4(vColor.rgb, vColor.a * a);
+}
+)");
+        m_quadProg.link();
+
+        m_billboardProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec2 aQuad;
+layout(location=1) in vec4 iA;
+layout(location=2) in vec4 iB;
+layout(location=3) in vec4 iC;
+uniform mat4 uVP;
+uniform vec3 uRight; uniform vec3 uUp;
+out vec2 vUV; out vec4 vColor;
+void main(){
+  float c = cos(iC.y), s = sin(iC.y);
+  vec2 q = vec2(aQuad.x * c - aQuad.y * s, aQuad.x * s + aQuad.y * c);
+  vec3 p = iA.xyz + uRight * q.x * iA.w + uUp * q.y * iC.x;
+  vec2 tile = vec2(mod(iC.z, 3.0), floor(iC.z / 3.0 + 0.001));
+  vUV = (aQuad + 0.5) / 3.0 + tile / 3.0;
+  vColor = iB;
+  gl_Position = uVP * vec4(p, 1.0);
+}
+)");
+        m_billboardProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV; in vec4 vColor;
+uniform sampler2D uTex;
+out vec4 FragColor;
+void main(){
+  float a = texture(uTex, vUV).a;
+  FragColor = vec4(vColor.rgb, vColor.a * a);
+}
+)");
+        m_billboardProg.link();
+
+        m_skyProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec2 aPos;
+out vec2 vUV;
+void main(){ vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+)");
+        m_skyProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV;
+uniform vec3 uSunDir;
+out vec4 FragColor;
+void main(){
+  vec3 horizon = vec3(0.72, 0.78, 0.83);
+  vec3 zenith = vec3(0.24, 0.42, 0.62);
+  float t = pow(clamp(vUV.y, 0.0, 1.0), 0.8);
+  vec3 col = mix(horizon, zenith, t);
+  vec3 dir = normalize(vec3(vUV.x * 2.0 - 1.0, vUV.y * 1.6, 0.7));
+  float sun = max(dot(dir, uSunDir), 0.0);
+  col += vec3(1.0, 0.92, 0.78) * pow(sun, 220.0) * 1.2;
+  col += vec3(1.0, 0.85, 0.62) * pow(sun, 9.0) * 0.10;
+  FragColor = vec4(col, 1.0);
 }
 )");
         m_skyProg.link();
-        float skyVerts[]={-1,-1, 3,-1, -1,3};
-        m_skyVao.create(); m_skyVao.bind(); m_skyVbo.create(); m_skyVbo.bind(); m_skyVbo.allocate(skyVerts,sizeof(skyVerts));
 
-        // 植被与单位位置（先算，供地面接触阴影使用）
-        unsigned int seed=12345;
-        auto rnd=[&](){ seed=seed*1664525u+1013904223u; return float(seed%10000)/10000.0f; };
-        auto blocked=[&](float x,float z){ const float river=-25.0f+std::tan(qDegreesToRadians(12.0))*x;
-            if (std::fabs(z-river)<18.0f || std::fabs(z-(-50.0f-0.14f*x))<13.0f) return true;
-            for (const auto &v : kVillages) {
-                if (std::fabs(x-v.x)<v.w*0.55f+8.0f && std::fabs(z-v.z)<v.d*0.55f+8.0f) return true;
-            }
-            for (const auto &k : kHills) {
-                if (k.amp < 18.0f) continue;
-                const float dx=x-k.x, dz=z-k.z;
-                if (dx*dx+dz*dz < 900.0f) return true;
-            }
-            return false; };
-        const float fcx[10]={-180,-105,-20,60,145,190,-195,110,-150,170};
-        const float fcz[10]={-85,55,-115,95,20,-70,95,-120,120,90};
-        for (int i=0;i<900;++i) { const int k=i%10; float x=fcx[k]+(rnd()*2.0f-1.0f)*38.0f, z=fcz[k]+(rnd()*2.0f-1.0f)*28.0f;
-            if (blocked(x,z)) continue;
-            m_plants.push_back({0,QVector3D(x,terrainHeight(x,z)-0.4f,z),rnd()*6.28f,6.0f+rnd()*5.0f}); }
-        for (int i=0;i<200;++i) { float x=-245+rnd()*490,z=-145+rnd()*290; if (blocked(x,z)) continue; m_plants.push_back({1,QVector3D(x,terrainHeight(x,z),z),rnd()*6.28f,1.5f+rnd()*2.5f}); }
-        for (int i=0;i<420;++i) { float x=-245+rnd()*490,z=-145+rnd()*290; if (blocked(x,z)) continue; m_plants.push_back({i%2?3:4,QVector3D(x,terrainHeight(x,z),z),rnd()*6.28f,1.0f+rnd()*1.2f}); }
-        for (const auto &v : kVillages) {
-            for (int i=0;i<5;++i) {
-                const float a=rnd()*6.28f, r=14.0f+rnd()*10.0f;
-                const float x=v.x+std::cos(a)*r, z=v.z+std::sin(a)*r;
-                m_plants.push_back({(i%2)?7:8,QVector3D(x,terrainHeight(x,z),z),rnd()*6.28f,1.6f+rnd()*0.8f});
-            }
-            for (int i=0;i<10;++i) {
-                const float a=i/10.0f*6.28f, r=v.w*0.42f;
-                const float x=v.x+std::cos(a)*r, z=v.z+std::sin(a)*(v.d*0.42f);
-                m_plants.push_back({9,QVector3D(x,terrainHeight(x,z),z),a+1.57f,1.0f});
-            }
+        m_overlayProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec2 aPos;
+uniform vec4 uColor;
+out vec4 vC;
+void main(){ vC = uColor; gl_Position = vec4(aPos, 0.0, 1.0); }
+)");
+        m_overlayProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec4 vC; out vec4 FragColor;
+void main(){ FragColor = vC; }
+)");
+        m_overlayProg.link();
 
-        }
-        {
+        // ---- 纹理 ----
+        m_fxTex = makeFxAtlas(this);
 
-        }
-        const float px[]={-45,-10,30,55}; const float pz[]={-20,15,-15,25};
-        for (int i=0;i<4;++i) m_plantPos.append(QVector3D(px[i],0,pz[i]));
+        m_visW = 160;
+        m_visH = 96;
+        m_vis.assign(size_t(m_visW) * m_visH, 0.0f);
+        m_seen.assign(size_t(m_visW) * m_visH, 0);
+        glGenTextures(1, &m_visTex);
+        glBindTexture(GL_TEXTURE_2D, m_visTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, m_visW, m_visH, 0, GL_RED, GL_FLOAT, m_vis.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-        // 地面网格（带接触阴影烘焙）
-        const int NX=301,NZ=181; std::vector<float> v; 
-        for (int iz=0;iz<NZ;++iz) for (int ix=0;ix<NX;++ix) {
-            const float x=-300.0f+ix*2.0f, z=-180.0f+iz*2.0f;
-            QVector3D c=terrainColor(x,z);
-            float shade=0.0f;
-            for (const auto &p : m_plants) {
-                const float r=p.size*0.55f; const float dx=x-p.pos.x(), dz=z-p.pos.z();
-                const float d=std::sqrt(dx*dx+dz*dz);
-                if (d<r) shade += 0.55f*(1.0f-d/r)*(1.0f-d/r);
-            }
-            for (const auto &q : m_plantPos) {
-                const float r=6.0f; const float dx=x-q.x(), dz=z-q.z(); const float d=std::sqrt(dx*dx+dz*dz);
-                if (d<r) shade += 0.6f*(1.0f-d/r)*(1.0f-d/r);
-            }
-            const float k=qMax(0.35f,1.0f-qMin(0.55f,shade));
-            const float hL=terrainHeight(x-2.0f,z), hR=terrainHeight(x+2.0f,z);
-            const float hD=terrainHeight(x,z-2.0f), hU=terrainHeight(x,z+2.0f);
-            const QVector3D nrm=QVector3D(hL-hR,4.0f,hD-hU).normalized();
-            v.push_back(x); v.push_back(terrainHeight(x,z)); v.push_back(z);
-            v.push_back(nrm.x()); v.push_back(nrm.y()); v.push_back(nrm.z());
-            v.push_back(c.x()*k); v.push_back(c.y()*k); v.push_back(c.z()*k);
-        }
-        std::vector<unsigned int> idx;
-        for (int iz=0;iz<NZ-1;++iz) for (int ix=0;ix<NX-1;++ix) {
-            const unsigned int a=iz*NX+ix,b=a+1,c=a+NX,d=c+1;
-            idx.push_back(a); idx.push_back(c); idx.push_back(b);
-            idx.push_back(b); idx.push_back(c); idx.push_back(d);
-        }
-        m_groundCount=idx.size();
-        m_groundVao.create(); m_groundVao.bind();
-        m_groundVbo.create(); m_groundVbo.bind(); m_groundVbo.allocate(v.data(),v.size()*sizeof(float));
-        m_groundIbo.create(); m_groundIbo.bind(); m_groundIbo.allocate(idx.data(),idx.size()*sizeof(unsigned int));
-        m_groundData = v;
-        m_groundBase.resize(NX*NZ);
-        m_groundPos.resize(NX*NZ);
-        m_explored.assign(NX*NZ, 0);
-        for (int i=0;i<NX*NZ;++i) {
-            m_groundBase[i] = QVector3D(v[i*9+6], v[i*9+7], v[i*9+8]);
-            m_groundPos[i] = QVector3D(v[i*9], v[i*9+1], v[i*9+2]);
+        // ---- 模型 ----
+        struct PropDef {
+            const char *path;
+        };
+        const PropDef propDefs[10] = {
+            {"models/props/v_tree.obj"},  {"models/props/v_rock.obj"},  {"models/props/v_house.obj"},
+            {"models/props/v_grass.obj"}, {"models/props/v_bush.obj"},  {"models/props/house2.obj"},
+            {"models/props/house3.obj"},  {"models/props/barrel.obj"},  {"models/props/crate.obj"},
+            {"models/props/fence.obj"},
+        };
+        for (int i = 0; i < 10; ++i) {
+            loadObj(asset(QString::fromLatin1(propDefs[i].path)), m_propModels[i]);
         }
 
-        const QString paths[]={asset("/models/props/v_tree.obj"),asset("/models/props/v_rock.obj"),
-            asset("/models/props/v_house.obj"),asset("/models/props/v_grass.obj"),asset("/models/props/v_bush.obj"),
-            asset("/models/props2/house2.obj"),asset("/models/props2/house3.obj"),
-            asset("/models/props2/barrel.obj"),asset("/models/props2/crate.obj"),asset("/models/props2/fence.obj")};
-        for (int i=0;i<10;++i) { auto m=std::make_unique<Model>(); loadObj(paths[i],*m); m_props.push_back(std::move(m)); }
-        const QString units[]={asset("models/units/v_tank.obj"),asset("models/units/v_apc.obj"),asset("models/units/v_mlrs.obj"),asset("models/units/v_radar.obj")};
-        for (int i=0;i<4;++i) { auto m=std::make_unique<Model>(); loadObj(units[i],*m); m_units.push_back(std::move(m)); }
-        makeCone(m_mountain, 9, QVector3D(0.13f,0.17f,0.11f), QVector3D(0.25f,0.27f,0.25f), QVector3D(0.58f,0.62f,0.66f));
-        makeCone(m_hill, 16, QVector3D(0.17f,0.24f,0.13f), QVector3D(0.21f,0.30f,0.16f), QVector3D(0.24f,0.33f,0.18f));
-        makeCone(m_ridge, 14, QVector3D(0.18f,0.17f,0.15f), QVector3D(0.28f,0.27f,0.24f), QVector3D(0.50f,0.51f,0.52f), 0.30f);
-        {
-            std::vector<float> rd=buildRidgeGeometry();
-            m_ridgeLine.mesh.count=int(rd.size()/9);
-            m_ridgeLine.mesh.vao.create(); m_ridgeLine.mesh.vao.bind();
-            m_ridgeLine.mesh.vbo.create(); m_ridgeLine.mesh.vbo.bind();
-            m_ridgeLine.mesh.vbo.allocate(rd.data(),rd.size()*sizeof(float));
+        const char *unitPaths[10] = {
+            "models/units2/tank.obj",      "models/units2/apc.obj",     "models/units2/artillery.obj",
+            "models/units2/mlrs.obj",      "models/units2/sam.obj",     "models/units2/radar.obj",
+            "models/units2/infantry2.obj", "models/units2/engineer2.obj",
+            "models/units2/jet2.obj",      "models/units2/drone.obj",
+        };
+        for (int i = 0; i < 10; ++i) {
+            loadObj(asset(QString::fromLatin1(unitPaths[i])), m_unitModels[i]);
         }
+        loadObj(asset("models/mtn/mountains.obj"), m_bigMtn);
+        loadObj(asset("models/mtn/mountain.obj"), m_smallMtn);
+
+        // 地图外的地面裙边：避免镜头拉到边缘时露出天空。
         {
-            unsigned int ms=97;
-            auto mr=[&](){ ms=ms*1664525u+1013904223u; return float(ms%10000)/10000.0f; };
-            for (int i=0;i<26;++i) {
-                const float x=-275.0f+i*22.5f+mr()*10.0f;
-                m_mounts.push_back({QVector3D(x,terrainHeight(x,-168.0f)-1.0f,-168.0f-mr()*45.0f),mr()*6.28f,22.0f+mr()*22.0f,28.0f+mr()*45.0f});
-                m_mounts.push_back({QVector3D(x,terrainHeight(x,168.0f)-1.0f, 168.0f+mr()*45.0f),mr()*6.28f,22.0f+mr()*22.0f,28.0f+mr()*45.0f});
-            }
-            for (int i=0;i<15;++i) {
-                const float z=-175.0f+i*25.0f+mr()*8.0f;
-                m_mounts.push_back({QVector3D(-272.0f-mr()*45.0f,terrainHeight(-272.0f,z)-1.0f,z),mr()*6.28f,22.0f+mr()*20.0f,25.0f+mr()*40.0f});
-                m_mounts.push_back({QVector3D( 272.0f+mr()*45.0f,terrainHeight(272.0f,z)-1.0f,z),mr()*6.28f,22.0f+mr()*20.0f,25.0f+mr()*40.0f});
-            }
-        }
-        {
-            const float g=0.10f,h=0.14f,k=0.09f;
-            float sk[] = {
-                -480,-2.0f,-340, 0,1,0, g,h,k,   480,-2.0f,-340, 0,1,0, g,h,k,   480,-2.0f,340, 0,1,0, g,h,k,
-                -480,-2.0f,-340, 0,1,0, g,h,k,   480,-2.0f,340, 0,1,0, g,h,k,  -480,-2.0f,340, 0,1,0, g,h,k };
-            m_skirtCount=6;
-            m_skirtVao.create(); m_skirtVao.bind();
-            m_skirtVbo.create(); m_skirtVbo.bind(); m_skirtVbo.allocate(sk,sizeof(sk));
-        }
-        for (const auto &h : villageHouses())
-            m_plants.push_back({h.model,QVector3D(h.x,terrainHeight(h.x,h.z)-0.6f,h.z),h.rot,h.scale});
-        makeBox(m_box);
-        loadObj(asset("/models/mtn/mountains.obj"), m_bigMtn);
-        loadObj(asset("/models/mtn/mountain.obj"), m_smallMtn);
-        loadObj(asset("/models/mtn/bridge.obj"), m_bridgeModel);
-        {
-            unsigned int ms=555u;
-            auto mr=[&](){ ms=ms*1664525u+1013904223u; return float(ms%10000)/10000.0f; };
-            auto wet=[&](float x,float z){
-                const float river=-25.0f+std::tan(qDegreesToRadians(12.0))*x;
-                if (std::fabs(z-river)<22.0f) return true;
-                const float lx=(x+130.0f)/50.0f, lz=(z-70.0f)/34.0f;
-                if (lx*lx+lz*lz<1.0f) return true;
-                if (std::fabs(z-(70.0f-0.22f*x))<10.0f) return true;
-                if (std::fabs(z-(-50.0f-0.14f*x))<11.0f) return true;
-                if (std::fabs(x-(75.0f+0.10f*z))<10.0f) return true;
-                if (inField(x,z)) return true;
-                for (const auto &v : kVillages)
-                    if (std::fabs(x-v.x)<v.w*0.62f+6.0f && std::fabs(z-v.z)<v.d*0.62f+6.0f) return true;
-                return false;
+            const float y = -6.0f;
+            const float v[] = {
+                -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+                 900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+                 900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+                -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+                 900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+                -900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
             };
-            for (const auto &seg : kRanges) {
-                const float dx=seg.x2-seg.x1, dz=seg.z2-seg.z1;
-                const float len=std::sqrt(dx*dx+dz*dz);
-                const int n=qMax(1,int(len/40.0f));
-                for (int i=0;i<=n;++i) {
-                    const float t=float(i)/n;
-                    const float x=seg.x1+dx*t+(mr()-0.5f)*8.0f;
-                    const float z=seg.z1+dz*t+(mr()-0.5f)*8.0f;
-                    if (wet(x,z)) continue;
-                    const float rad=34.0f+mr()*16.0f;
-                    bool clash=false;
-                    for (const auto &p : m_plants) {
-                        const float pdx=x-p.pos.x(), pdz=z-p.pos.z();
-                        if (pdx*pdx+pdz*pdz < rad*rad*0.08f) { clash=true; break; }
-                    }
-                    if (clash) continue;
-                    for (const auto &m : m_bigMtnSpots) {
-                        const float ddx=x-m.pos.x(), ddz=z-m.pos.z();
-                        const float minD=(m.radius+rad)*0.55f;
-                        if (ddx*ddx+ddz*ddz < minD*minD) { clash=true; break; }
-                    }
-                    if (clash) continue;
-                    m_bigMtnSpots.push_back({QVector3D(x,terrainHeight(x,z)-5.0f,z),mr()*6.28f,rad,0});
-                }
-            }
-            for (int i=0;i<14;++i) {
-                const float x=-230.0f+mr()*460.0f, z=(mr()<0.5f?-1.0f:1.0f)*(95.0f+mr()*40.0f);
-                if (wet(x,z)) continue;
-                const float rad=12.0f+mr()*10.0f;
-                bool clash=false;
-                for (const auto &p : m_plants) {
-                    const float pdx=x-p.pos.x(), pdz=z-p.pos.z();
-                    if (pdx*pdx+pdz*pdz < rad*rad*0.08f) { clash=true; break; }
-                }
-                if (clash) continue;
-                for (const auto &m : m_bigMtnSpots) {
-                    const float ddx=x-m.pos.x(), ddz=z-m.pos.z();
-                    const float minD=(m.radius+rad)*0.5f;
-                    if (ddx*ddx+ddz*ddz < minD*minD) { clash=true; break; }
-                }
-                if (clash) continue;
-                m_smallMtnSpots.push_back({QVector3D(x,terrainHeight(x,z)-2.5f,z),mr()*6.28f,rad,0});
-            }
-            const float rotA=std::atan2(-1.0f,0.1f);
-            const float h0=terrainHeight(72.0f,-29.0f), h1=terrainHeight(76.0f,11.0f);
-            const float byA=qMax(h0,h1)+0.15f;
-            m_boxes.push_back({QVector3D(74.0f,byA,-9.0f),QVector3D(46,1.5f,20),rotA,QVector3D(0.38f,0.29f,0.19f)});
-            const float sA=std::sin(rotA), cA=std::cos(rotA);
-            m_boxes.push_back({QVector3D(74.0f+9.5f*sA,byA+1.6f,-9.0f+7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
-            m_boxes.push_back({QVector3D(74.0f-9.5f*sA,byA+1.6f,-9.0f-7.5f*cA),QVector3D(40,2.4f,0.9f),rotA,QVector3D(0.30f,0.23f,0.16f)});
-            m_boxes.push_back({QVector3D(0,terrainHeight(0,70)+0.6f,70.0f),QVector3D(26,1.3f,10),std::atan2(-1.0f,0.22f),QVector3D(0.38f,0.29f,0.19f)});
+            m_skirtMesh.verts.assign(v, v + sizeof(v) / sizeof(float));
+            m_skirtMesh.vertexCount = 6;
+            m_skirtInst = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+        }
 
+        // 单位立方体
+        {
+            const float v[] = {
+                // 位置, 法线, 颜色
+                -0.5f, 0,0.5f, 0,1,0, 1,1,1,   0.5f,0,0.5f, 0,1,0, 1,1,1,   0.5f,0,-0.5f, 0,1,0, 1,1,1,
+                -0.5f, 0,0.5f, 0,1,0, 1,1,1,   0.5f,0,-0.5f, 0,1,0, 1,1,1,  -0.5f,0,-0.5f, 0,1,0, 1,1,1,
+                -0.5f, 1,0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1,
+                -0.5f, 1,0.5f, 0,1,0, 1,1,1,  -0.5f,1,-0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,
+                -0.5f, 0,-0.5f, 0,1,0, 1,1,1,  0.5f,0,-0.5f, 0,1,0, 1,1,1,   0.5f,1,-0.5f, 0,1,0, 1,1,1,
+                -0.5f, 0,-0.5f, 0,1,0, 1,1,1,  0.5f,1,-0.5f, 0,1,0, 1,1,1,  -0.5f,1,-0.5f, 0,1,0, 1,1,1,
+                -0.5f, 0,0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1,   0.5f,0,0.5f, 0,1,0, 1,1,1,
+                -0.5f, 0,0.5f, 0,1,0, 1,1,1,  -0.5f,1,0.5f, 0,1,0, 1,1,1,   0.5f,1,0.5f, 0,1,0, 1,1,1,
+            };
+            m_boxUnit.verts.assign(v, v + sizeof(v) / sizeof(float));
+            m_boxUnit.vertexCount = int(sizeof(v) / sizeof(float)) / kVertexFloats;
         }
-        for (const auto &seg : kRanges) {
-            const float dx=seg.x2-seg.x1, dz=seg.z2-seg.z1;
-            const float len=std::sqrt(dx*dx+dz*dz);
-            const int n=qMax(2,int(len/26.0f));
-            for (int i=0;i<=n;++i) {
-                const float t=float(i)/n;
-                const float x=seg.x1+dx*t+(rnd()*2.0f-1.0f)*5.0f;
-                const float z=seg.z1+dz*t+(rnd()*2.0f-1.0f)*5.0f;
-                Mount mn;
-                mn.pos=QVector3D(x,terrainHeight(x,z)-2.0f,z);
-                mn.rot=rnd()*6.28f;
-                mn.radius=12.0f+rnd()*6.0f;
-                mn.height=14.0f+rnd()*10.0f;
-                m_ridges.push_back(mn);
-            }
+
+        // ---- 地形网格 ----
+        buildTerrain();
+
+        // ---- 水面 ----
+        {
+            const std::vector<float> &wv = terrain::waterVertices();
+            const std::vector<unsigned int> &wi = terrain::waterIndices();
+            m_waterVao.create();
+            m_waterVao.bind();
+            m_waterVbo.create();
+            m_waterVbo.bind();
+            m_waterVbo.allocate(wv.data(), int(wv.size() * sizeof(float)));
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void *)0);
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                                  (void *)(3 * sizeof(float)));
+            m_waterIbo.create();
+            m_waterIbo.bind();
+            m_waterIbo.allocate(wi.data(), int(wi.size() * sizeof(unsigned int)));
+            m_waterCount = int(wi.size());
         }
-        // 阴影贴图与光源矩阵
-        m_depthProg.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(
-#version 330 core
-layout(location=0) in vec3 aPos;
-uniform mat4 uLightVP; uniform mat4 uModel;
-void main(){ gl_Position=uLightVP*uModel*vec4(aPos,1.0); }
-)");
-        m_depthProg.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(
-#version 330 core
-void main(){}
-)");
-        m_depthProg.link();
-        m_dLightVPLoc=m_depthProg.uniformLocation("uLightVP");
-        m_dModelLoc=m_depthProg.uniformLocation("uModel");
-        QVector3D L(-0.45f,-1.0f,-0.35f); L.normalize();
-        QMatrix4x4 lv; lv.lookAt(-L*180.0f,QVector3D(0,0,0),QVector3D(0,1,0));
-        QMatrix4x4 lp; lp.ortho(-140,140,-100,100,1.0f,420.0f);
-        m_lightVP=lp*lv;
-        glGenTextures(1,&m_shadowTex); glBindTexture(GL_TEXTURE_2D,m_shadowTex);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,kShadowSize,kShadowSize,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
-        glBindTexture(GL_TEXTURE_2D,0);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_BORDER);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_BORDER);
-        const float border[4]={1,1,1,1}; glTexParameterfv(GL_TEXTURE_2D,GL_TEXTURE_BORDER_COLOR,border);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
-        glGenFramebuffers(1,&m_shadowFbo); glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,m_shadowTex,0);
-        glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE);
-        qDebug()<<"shadow fbo status"<<glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        glBindFramebuffer(GL_FRAMEBUFFER,0);
-        m_prog.bind();
-        m_lightVPLoc=m_prog.uniformLocation("uLightVP");
-        m_shadowLoc=m_prog.uniformLocation("uShadow");
-        m_shadowTexelLoc=m_prog.uniformLocation("uShadowTexel");
-        m_prog.setUniformValue(m_lightVPLoc,m_lightVP);
-        m_prog.setUniformValue(m_shadowLoc,0);
-        m_prog.setUniformValue(m_shadowTexelLoc,1.0f/float(kShadowSize));
-        buildPropBatch(); m_batchDirty=false; m_glReady=true;
+
+        // ---- 静态实例 ----
+        buildStaticInstances();
+
+        // ---- 上传几何 ----
+        for (MeshData &m : m_propModels) {
+            buildMesh(this, m);
+        }
+        for (MeshData &m : m_unitModels) {
+            buildMesh(this, m);
+        }
+        buildMesh(this, m_bigMtn);
+        buildMesh(this, m_smallMtn);
+        buildMesh(this, m_box);
+        buildMesh(this, m_terrainMesh);
+        buildMesh(this, m_skirtMesh);
+
+        // ---- 全屏三角形 ----
+        {
+            const float tri[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+            m_skyVao.create();
+            m_skyVao.bind();
+            m_skyVbo.create();
+            m_skyVbo.bind();
+            m_skyVbo.allocate(tri, sizeof(tri));
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
+            m_skyVao.release();
+        }
+
+        m_quadBatch.build(this);
+        m_billboardBatch.build(this);
+
         glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LEQUAL);
+        m_glReady = true;
+        m_dirty = true;
     }
-    void resizeGL(int w,int h) override { m_aspect=float(w)/qMax(1,h); }
-    
 
-    void buildPropBatch() {
-        static const QVector3D cols[]={{0.16f,0.26f,0.12f},{0.42f,0.42f,0.40f},{0.52f,0.40f,0.28f},{0.24f,0.36f,0.16f},{0.20f,0.31f,0.15f},
-                                       {0.56f,0.44f,0.32f},{0.47f,0.39f,0.29f},{0.34f,0.24f,0.14f},{0.45f,0.35f,0.20f},{0.40f,0.32f,0.22f}};
-        m_batchData.clear();
-        for (const auto &p : m_plants) {
-            const Model &mdl=*m_props[p.model];
-            if (mdl.cpu.empty()) continue;
-            const QVector3D col=cols[p.model]*fogFactorAt(p.pos.x(),p.pos.z());
-            QMatrix4x4 mm; mm.translate(p.pos); mm.rotate(p.rot,0,1,0); mm.scale(p.size*mdl.unitScale);
-            QMatrix4x4 rm; rm.rotate(p.rot,0,1,0);
-            for (size_t i=0;i+8<mdl.cpu.size();i+=9) {
-                QVector3D v(mdl.cpu[i],mdl.cpu[i+1],mdl.cpu[i+2]);
-                QVector3D n(mdl.cpu[i+3],mdl.cpu[i+4],mdl.cpu[i+5]);
-                v=mm*v; n=(rm*QVector4D(n,0.0f)).toVector3D().normalized();
-                m_batchData.push_back(v.x()); m_batchData.push_back(v.y()); m_batchData.push_back(v.z());
-                m_batchData.push_back(n.x()); m_batchData.push_back(n.y()); m_batchData.push_back(n.z());
-                m_batchData.push_back(col.x()); m_batchData.push_back(col.y()); m_batchData.push_back(col.z());
-            }
-        }
-        m_batchCount=int(m_batchData.size()/9);
-        if (m_batchCount>0) {
-            if (!m_batchVao.isCreated()) { m_batchVao.create(); m_batchVbo.create(); }
-            m_batchVao.bind(); m_batchVbo.bind();
-            m_batchVbo.allocate(m_batchData.data(), int(m_batchData.size()*sizeof(float)));
-        }
+    void resizeGL(int w, int h) override {
+        m_aspect = float(w) / float(qMax(1, h));
+        m_dirty = true;
     }
+
     void paintGL() override {
-        if (m_batchDirty && m_glReady) { buildPropBatch(); m_batchDirty=false; }
-        glViewport(0,0,width(),height());
-        glClearColor(0.70f,0.76f,0.80f,1.0f); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        if (!m_glReady) {
+            return;
+        }
+        const qint64 now = m_clock.elapsed();
+        float dt = m_lastMs > 0 ? float(now - m_lastMs) * 0.001f : 0.016f;
+        m_lastMs = now;
+        dt = qBound(0.0f, dt, 0.08f);
+        m_time += dt;
+
+        stepAnimation(dt);
+
+        if (m_fogDirty) {
+            recomputeFog();
+        }
+        if (m_visUpload) {
+            glBindTexture(GL_TEXTURE_2D, m_visTex);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_visW, m_visH, GL_RED, GL_FLOAT, m_vis.data());
+            m_visUpload = false;
+        }
+
+        glViewport(0, 0, width(), height());
+        glClearColor(0.70f, 0.76f, 0.81f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        const QMatrix4x4 vp = computeViewProjection();
+        m_lastVP = vp;
+        m_hasVP = true;
+
+        // 天空
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        m_skyProg.bind();
+        m_skyProg.setUniformValue("uSunDir", m_sunDir);
+        m_skyVao.bind();
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glDepthMask(GL_TRUE);
         glEnable(GL_DEPTH_TEST);
-        if (!m_lineVao.isCreated()) { m_lineVao.create(); m_lineVbo.create(); }
-        if (m_lineDirty) {
-            m_lineVao.bind(); m_lineVbo.bind();
-            m_lineVbo.allocate(m_lineData.data(), int(m_lineData.size()*sizeof(float)));
-            m_lineDirty=false;
-        }
-        if (m_groundDirty && !m_groundData.empty()) {
-            m_groundVbo.bind();
-            glBufferSubData(GL_ARRAY_BUFFER, 0, m_groundData.size()*sizeof(float), m_groundData.data());
-            m_groundDirty=false;
-        }
 
-        glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFbo);
-        glViewport(0,0,kShadowSize,kShadowSize);
-        glClearDepth(1.0);
-        glClear(GL_DEPTH_BUFFER_BIT);
-        glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
-        glViewport(0,0,width(),height());
+        // 世界
+        m_worldProg.bind();
+        m_worldProg.setUniformValue("uVP", vp);
+        m_worldProg.setUniformValue("uSunDir", m_sunDir);
+        m_worldProg.setUniformValue("uSunColor", QVector3D(1.02f, 0.95f, 0.84f));
+        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.44f, 0.53f, 0.66f));
+        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.30f, 0.28f, 0.22f));
+        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.72f, 0.78f, 0.83f));
+        m_worldProg.setUniformValue("uCamPos", m_eye);
+        m_worldProg.setUniformValue("uMapMin", QVector2D(terrain::kMinX, terrain::kMinZ));
+        m_worldProg.setUniformValue("uMapSize", QVector2D(terrain::kMaxX - terrain::kMinX,
+                                                          terrain::kMaxZ - terrain::kMinZ));
+        m_worldProg.setUniformValue("uFogOn", m_fog ? 1.0f : 0.0f);
+        m_worldProg.setUniformValue("uAlpha", 1.0f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_visTex);
+        m_worldProg.setUniformValue("uVis", 0);
+        m_worldProg.setUniformValue("uDetail", 0.0f);
+        drawMesh(this, m_skirtMesh, m_skirtInst);
+        m_worldProg.setUniformValue("uDetail", 1.0f);
 
-        m_prog.bind();
-        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,m_shadowTex);
-        m_prog.setUniformValue(m_camLoc,eye());
-        const float halfH=m_zoom, halfW=m_zoom*m_aspect;
-        QMatrix4x4 proj; proj.ortho(-halfW,halfW,-halfH,halfH,1.0f,2200.0f);
-        QMatrix4x4 view; view.lookAt(eye(),m_target,QVector3D(0,1,0));
-        m_lastProj=proj; m_lastView=view;
-        QMatrix4x4 mvp=proj*view;
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        m_prog.setUniformValue(m_colorLoc,QVector3D(0.24f,0.34f,0.18f));
-        m_prog.setUniformValue(m_mvpLoc,mvp);
-        m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
-        m_skirtVao.bind(); m_skirtVbo.bind();
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-        glDrawArrays(GL_TRIANGLES,0,m_skirtCount);
-        m_prog.setUniformValue(m_useColorLoc,1.0f);
-        m_groundVao.bind(); m_groundVbo.bind(); m_groundIbo.bind();
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-        glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-        glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-        glDrawElements(GL_TRIANGLES,m_groundCount,GL_UNSIGNED_INT,nullptr);
+        // 地面
+        drawMesh(this, m_terrainMesh, m_terrainInstance);
 
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        auto drawModel=[&](Model &m,const QVector3D &pos,float rot,float size,const QVector3D &col){
-            QMatrix4x4 model; model.translate(pos); model.rotate(rot,0,1,0); const float s=size*m.unitScale; model.scale(s);
-            m_prog.setUniformValue(m_modelLoc,model); m_prog.setUniformValue(m_colorLoc,col);
-            m.mesh.vao.bind(); m.mesh.vbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-            glDrawArrays(GL_TRIANGLES,0,m.mesh.count);
-        };
-        if (m_batchCount>0) {
-            m_prog.setUniformValue(m_useColorLoc,1.0f);
-            m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
-            m_batchVao.bind(); m_batchVbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-            glDrawArrays(GL_TRIANGLES,0,m_batchCount);
-            m_prog.setUniformValue(m_useColorLoc,0.0f);
+        // 水面
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        m_waterProg.bind();
+        m_waterProg.setUniformValue("uVP", vp);
+        m_waterProg.setUniformValue("uTime", m_time);
+        m_waterProg.setUniformValue("uSunDir", m_sunDir);
+        m_waterProg.setUniformValue("uSunColor", QVector3D(1.0f, 0.92f, 0.78f));
+        m_waterProg.setUniformValue("uSkyColor", QVector3D(0.55f, 0.68f, 0.82f));
+        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.72f, 0.78f, 0.83f));
+        m_waterProg.setUniformValue("uCamPos", m_eye);
+        if (m_waterCount > 0 && !qEnvironmentVariableIsSet("HD_NOWATER")) {
+            m_waterVao.bind();
+            m_waterIbo.bind();
+            glDrawElements(GL_TRIANGLES, m_waterCount, GL_UNSIGNED_INT, nullptr);
         }
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        m_prog.setUniformValue(m_colorLoc,QVector3D(0.40f,0.42f,0.40f));
-        for (const auto &m : m_mounts) {
-            m_prog.setUniformValue(m_colorLoc,QVector3D(0.40f,0.42f,0.40f)*fogFactorAt(m.pos.x(),m.pos.z()));
-            QMatrix4x4 mm; mm.translate(m.pos); mm.rotate(m.rot,0,1,0); mm.scale(m.radius,m.height,m.radius);
-            m_prog.setUniformValue(m_modelLoc,mm);
-            m_mountain.mesh.vao.bind(); m_mountain.mesh.vbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-            glDrawArrays(GL_TRIANGLES,0,m_mountain.mesh.count);
-        }
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        m_prog.setUniformValue(m_colorLoc,QVector3D(0.19f,0.27f,0.15f));
-        for (const auto &h : m_hills) {
-            QMatrix4x4 mm; mm.translate(h.pos); mm.scale(h.radius,h.height,h.radius);
-            m_prog.setUniformValue(m_modelLoc,mm);
-            m_hill.mesh.vao.bind(); m_hill.mesh.vbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glDisableVertexAttribArray(2);
-            glDrawArrays(GL_TRIANGLES,0,m_hill.mesh.count);
-        }
-        m_prog.setUniformValue(m_useColorLoc,0.0f);
-        m_prog.setUniformValue(m_colorLoc,QVector3D(0.34f,0.33f,0.31f));
-        auto drawMount=[&](Model &mdl,const Mount &m,const QVector3D &col){
-            QMatrix4x4 mm; mm.translate(m.pos); mm.rotate(m.rot*57.29578f,0,1,0); mm.scale(m.radius*mdl.unitScale);
-            m_prog.setUniformValue(m_modelLoc,mm); m_prog.setUniformValue(m_colorLoc,col);
-            mdl.mesh.vao.bind(); mdl.mesh.vbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glDisableVertexAttribArray(2);
-            glDrawArrays(GL_TRIANGLES,0,mdl.mesh.count);
-        };
-        for (const auto &m : m_bigMtnSpots) drawMount(m_bigMtn,m,QVector3D(0.36f,0.35f,0.33f)*fogFactorAt(m.pos.x(),m.pos.z()));
-        for (const auto &m : m_smallMtnSpots) drawMount(m_smallMtn,m,QVector3D(0.34f,0.33f,0.31f)*fogFactorAt(m.pos.x(),m.pos.z()));
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
 
-        for (const auto &b : m_boxes) {
-            QMatrix4x4 mm; mm.translate(b.pos); mm.rotate(b.rot*57.29578f,0,1,0); mm.scale(b.size);
-            m_prog.setUniformValue(m_modelLoc,mm);
-            m_prog.setUniformValue(m_colorLoc,b.color*fogFactorAt(b.pos.x(),b.pos.z()));
-            m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glDisableVertexAttribArray(2);
-            glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-        }
-        const float usize[4]={16.0f,14.5f,13.5f,15.0f};
-        if (m_deployMode && !m_gridData.empty()) {
-            if (!m_gridVao.isCreated()) { m_gridVao.create(); m_gridVbo.create(); }
-            m_gridVao.bind(); m_gridVbo.bind();
-            if (m_gridDirty) {
-                m_gridVbo.allocate(m_gridData.data(), int(m_gridData.size()*sizeof(float)));
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-                m_gridDirty=false;
-            }
-            m_prog.setUniformValue(m_useColorLoc,1.0f);
-            m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
-            glDrawArrays(GL_TRIANGLES,0,int(m_gridData.size()/9));
-            m_prog.setUniformValue(m_useColorLoc,0.0f);
-        }
-        if (m_deployMode) {
-            for (const auto &u : m_simUnits) {
-                QMatrix4x4 base; base.translate(u.pos+QVector3D(0,0.6f,0)); base.scale(8.0f,0.8f,8.0f);
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.55f,0.15f));
-                m_prog.setUniformValue(m_modelLoc,base);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-                QMatrix4x4 mm; mm.translate(u.pos+QVector3D(0,16.0f,0)); mm.scale(2.0f,26.0f,2.0f);
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.82f,0.25f));
-                m_prog.setUniformValue(m_modelLoc,mm);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+        // 地面贴片：部署格、选中环、残骸阴影
+        {
+            std::vector<float> quads;
+            quads.reserve(4096);
+            buildGroundQuads(quads);
+            if (!quads.empty()) {
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(GL_FALSE);
+                m_quadProg.bind();
+                m_quadProg.setUniformValue("uVP", vp);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, m_fxTex);
+                m_quadProg.setUniformValue("uTex", 0);
+                m_quadBatch.draw(this, quads);
+                glDepthMask(GL_TRUE);
+                glDisable(GL_BLEND);
             }
         }
-        if (!m_selectedId.isEmpty()) {
-            for (const auto &u : m_simUnits) {
-                if (u.id!=m_selectedId) continue;
-                const float y=terrainHeight(u.pos.x(),u.pos.z())+0.35f;
-                const float cX=u.pos.x(), cZ=u.pos.z(), r=6.2f, t=0.9f;
-                struct Bar { float ox,oz,sx,sz; };
-                const Bar bars[4]={{0,-r,2*r,t},{0,r,2*r,t},{-r,0,t,2*r},{r,0,t,2*r}};
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,QVector3D(1.0f,0.86f,0.25f));
-                m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                for (const auto &b : bars) {
-                    QMatrix4x4 mm;
-                    mm.translate(QVector3D(cX+b.ox-b.sx*0.5f, y, cZ+b.oz-b.sz*0.5f));
-                    mm.scale(b.sx,1.1f,b.sz);
-                    m_prog.setUniformValue(m_modelLoc,mm);
-                    glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
-                }
+
+        // 静态模型
+        m_worldProg.bind();
+        m_worldProg.setUniformValue("uVP", vp);
+        m_worldProg.setUniformValue("uFogOn", m_fog ? 1.0f : 0.0f);
+        m_worldProg.setUniformValue("uAlpha", 1.0f);
+        m_worldProg.setUniformValue("uDetail", 0.0f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_visTex);
+        for (int i = 0; i < 10; ++i) {
+            drawMesh(this, m_propModels[size_t(i)], m_propInst[size_t(i)]);
+        }
+        drawMesh(this, m_bigMtn, m_bigMtnInst);
+        drawMesh(this, m_smallMtn, m_smallMtnInst);
+        drawMesh(this, m_box, m_boxInst);
+
+        // 单位
+        {
+            std::array<std::vector<float>, 10> inst;
+            buildUnitInstances(inst, false);
+            for (int i = 0; i < 10; ++i) {
+                drawMesh(this, m_unitModels[size_t(i)], inst[i]);
             }
         }
-        for (const auto &u : m_simUnits) if (unitVisible(u)) drawModel(*m_units[u.model],u.pos,u.heading+180.0f,usize[u.model],u.color);
-        if (!m_shots.empty() || !m_booms.empty()) {
-            auto drawFxBox=[&](const QVector3D &p,const QVector3D &size,const QVector3D &col){
-                QMatrix4x4 mm; mm.translate(p-QVector3D(size.x()*0.5f,size.y()*0.5f,size.z()*0.5f)); mm.scale(size);
-                m_prog.setUniformValue(m_useColorLoc,0.0f);
-                m_prog.setUniformValue(m_colorLoc,col);
-                m_prog.setUniformValue(m_modelLoc,mm);
-                m_box.mesh.vao.bind(); m_box.mesh.vbo.bind();
-                glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-                glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-                glDisableVertexAttribArray(2);
-                glDrawArrays(GL_TRIANGLES,0,m_box.mesh.count);
+        // 部署预览
+        if (m_deploy && m_hoverCellValid && m_previewModel >= 0) {
+            const int m = qBound(0, m_previewModel, 9);
+            std::vector<float> inst;
+            inst.push_back(m_hoverCell.x());
+            inst.push_back(m_hoverCell.y());
+            inst.push_back(m_hoverCell.z());
+            inst.push_back(180.0f);
+            inst.push_back(kUnitSize[m]);
+            inst.push_back(0.55f);
+            inst.push_back(1.0f);
+            inst.push_back(0.62f);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            m_worldProg.setUniformValue("uAlpha", 0.55f);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, m_visTex);
+            drawMesh(this, m_unitModels[size_t(m)], inst);
+            m_worldProg.setUniformValue("uAlpha", 1.0f);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+        // 残骸
+        {
+            std::array<std::vector<float>, 10> inst;
+            buildUnitInstances(inst, true);
+            for (int i = 0; i < 10; ++i) {
+                drawMesh(this, m_unitModels[size_t(i)], inst[i]);
+            }
+        }
+
+        // 粒子
+        drawParticles(vp);
+
+        // 选择框
+        if (m_boxSelectActive) {
+            const float x0 = float(qMin(m_pressPos.x(), m_cursorPos.x())) / width() * 2.0f - 1.0f;
+            const float x1 = float(qMax(m_pressPos.x(), m_cursorPos.x())) / width() * 2.0f - 1.0f;
+            const float y0 = 1.0f - float(qMax(m_pressPos.y(), m_cursorPos.y())) / height() * 2.0f;
+            const float y1 = 1.0f - float(qMin(m_pressPos.y(), m_cursorPos.y())) / height() * 2.0f;
+            const float verts[] = {x0, y0, x1, y0, x1, y1, x0, y1};
+            m_overlayProg.bind();
+            m_overlayProg.setUniformValue("uColor", QVector4D(0.35f, 0.95f, 0.55f, 0.16f));
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_DEPTH_TEST);
+            uploadOverlay(verts, 8);
+            glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+            m_overlayProg.setUniformValue("uColor", QVector4D(0.45f, 1.0f, 0.62f, 0.9f));
+            uploadOverlay(verts, 8);
+            glDrawArrays(GL_LINE_LOOP, 0, 4);
+            glEnable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+        }
+
+        // 2D 叠层：部署格与选中标记。顶点直接给 NDC，画在 3D 之上。
+        {
+            auto projectNd=[this](float wx, float wz, float out[2]) {
+                const QVector3D g = terrain::ground(wx, wz) + QVector3D(0, 0.2f, 0);
+                const QVector4D c = m_lastVP * QVector4D(g, 1.0f);
+                if (std::fabs(c.w()) < 1e-5f) { out[0] = -2.0f; out[1] = -2.0f; return; }
+                out[0] = c.x() / c.w();
+                out[1] = c.y() / c.w();
             };
-            for (const auto &sh : m_shots) {
-                const QVector3D p=sh.a+(sh.b-sh.a)*qBound(0.0f,sh.t,1.0f);
-                QVector3D dir=sh.b-sh.a;
-                if (dir.length()>0.01f) dir.normalize();
-                for (int k=0;k<3;++k) {
-                    const QVector3D q=p-dir*float(k)*1.6f;
-                    const float fade=1.0f-0.28f*float(k);
-                    drawFxBox(q,QVector3D(3.4f,3.4f,3.4f)*fade,QVector3D(1.0f,0.9f-0.12f*float(k),0.4f));
+            m_overlayProg.bind();
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDisable(GL_DEPTH_TEST);
+            if (m_deploy && !m_deployCells.empty()) {
+                std::vector<float> v;
+                v.reserve(m_deployCells.size() * 12);
+                const float h = (terrain::kMaxX - terrain::kMinX) / 50.0f * 0.42f;
+                for (const QVector3D &c : m_deployCells) {
+                    float p[4][2];
+                    projectNd(c.x() - h, c.z() - h, p[0]);
+                    projectNd(c.x() + h, c.z() - h, p[1]);
+                    projectNd(c.x() + h, c.z() + h, p[2]);
+                    projectNd(c.x() - h, c.z() + h, p[3]);
+                    const int tri[6] = {0, 1, 2, 0, 2, 3};
+                    for (int k = 0; k < 6; ++k) {
+                        v.push_back(p[tri[k]][0]);
+                        v.push_back(p[tri[k]][1]);
+                    }
                 }
-                if (sh.t<0.22f) drawFxBox(sh.a,QVector3D(6.0f,6.0f,6.0f),QVector3D(1.0f,0.78f,0.28f));
-                if (sh.t>0.72f) { const float k=(sh.t-0.72f)/0.28f; drawFxBox(sh.b,QVector3D(4.0f+9.0f*k,4.0f+9.0f*k,4.0f+9.0f*k),QVector3D(1.0f,0.92f,0.55f)); }
-            }
-            for (const auto &bm : m_booms) {
-                const float k=qBound(0.0f,bm.t,1.0f);
-                if (k<0.35f) drawFxBox(bm.p+QVector3D(0,3.0f,0),QVector3D(7.0f,7.0f,7.0f)*(1.0f-k*1.6f),QVector3D(1.0f,0.88f,0.45f));
-                for (int i=0;i<10;++i) {
-                    const float a=float(i)*2.39996f;
-                    const float r=2.0f+26.0f*k*(0.55f+0.45f*std::sin(float(i)*1.7f));
-                    const QVector3D off(std::cos(a)*r, 2.0f+14.0f*k*(0.5f+0.5f*std::sin(float(i)*2.3f)), std::sin(a)*r);
-                    const QVector3D col(1.0f-0.5f*k,0.62f-0.38f*k,0.2f-0.12f*k);
-                    const float sz=3.2f*(1.0f-0.65f*k);
-                    drawFxBox(bm.p+off,QVector3D(sz,sz,sz),col);
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.30f, 0.88f, 0.42f, 0.22f));
+                uploadOverlay(v.data(), int(v.size()));
+                glDrawArrays(GL_TRIANGLES, 0, int(v.size() / 2));
+                if (m_hoverCellValid) {
+                    float p[4][2];
+                    const float hh = h * 1.2f;
+                    projectNd(m_hoverCell.x() - hh, m_hoverCell.z() - hh, p[0]);
+                    projectNd(m_hoverCell.x() + hh, m_hoverCell.z() - hh, p[1]);
+                    projectNd(m_hoverCell.x() + hh, m_hoverCell.z() + hh, p[2]);
+                    projectNd(m_hoverCell.x() - hh, m_hoverCell.z() + hh, p[3]);
+                    const float hv[8] = {p[0][0], p[0][1], p[1][0], p[1][1],
+                                         p[2][0], p[2][1], p[3][0], p[3][1]};
+                    m_overlayProg.setUniformValue("uColor", QVector4D(0.55f, 1.0f, 0.65f, 0.60f));
+                    uploadOverlay(hv, 8);
+                    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+                }
+            } else {
+                for (const QString &id : m_selection) {
+                    auto it = m_ru.constFind(id);
+                    if (it == m_ru.constEnd()) { continue; }
+                    float c[2];
+                    projectNd(it.value().pos.x(), it.value().pos.z(), c);
+                    const float rx = 26.0f / float(qMax(1, width()));
+                    const float ry = 26.0f / float(qMax(1, height()));
+                    std::vector<float> ring;
+                    ring.reserve(64);
+                    for (int k = 0; k < 24; ++k) {
+                        const float a = 6.2831853f * float(k) / 24.0f;
+                        ring.push_back(c[0] + std::cos(a) * rx);
+                        ring.push_back(c[1] + std::sin(a) * ry * 1.8f);
+                    }
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.84f, 0.25f, 0.95f));
+                    uploadOverlay(ring.data(), int(ring.size()));
+                    glLineWidth(2.0f);
+                    glDrawArrays(GL_LINE_LOOP, 0, 24);
                 }
             }
+            glLineWidth(1.0f);
+            glEnable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
         }
-        if (!m_lineData.empty()) {
-            m_prog.setUniformValue(m_useColorLoc,1.0f);
-            m_prog.setUniformValue(m_modelLoc,QMatrix4x4());
-            m_lineVao.bind(); m_lineVbo.bind();
-            glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)0);
-            glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float)));
-            glEnableVertexAttribArray(2); glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float)));
-            glDrawArrays(GL_LINES,0,int(m_lineData.size()/9));
-            m_prog.setUniformValue(m_useColorLoc,0.0f);
-        }
+
     }
-    void mousePressEvent(QMouseEvent*e) override {
-        m_last=e->pos();
-        if (e->button()==Qt::LeftButton) {
-            if (m_deployMode) {
+
+    // ---------- 输入 ----------
+
+    void mousePressEvent(QMouseEvent *e) override {
+        setFocus();
+        m_pressPos = e->pos();
+        m_cursorPos = e->pos();
+        m_dragging = false;
+        m_boxSelectActive = false;
+        if (e->button() == Qt::LeftButton) {
+            m_leftDown = true;
+            if (m_deploy) {
                 QVector3D g;
-                if (screenToGround(e->pos(), g) && onGroundClick) onGroundClick(g);
-                return;
+                if (screenToGround(e->pos(), g) && m_onGroundClick) {
+                    m_onGroundClick(g);
+                }
+                m_leftDown = false;
             }
-            QString id;
-            if (pickUnit(e->pos(), id) && onPick) onPick(id);
-        } else if (e->button()==Qt::RightButton) {
+        } else if (e->button() == Qt::RightButton || e->button() == Qt::MiddleButton) {
+            m_panDown = true;
+        }
+        m_dirty = true;
+    }
+
+    void mouseMoveEvent(QMouseEvent *e) override {
+        m_cursorPos = e->pos();
+        if (m_leftDown && !m_deploy) {
+            if (!m_dragging && (e->pos() - m_pressPos).manhattanLength() > 7) {
+                m_dragging = true;
+                m_boxSelectActive = true;
+            }
+            if (m_dragging) {
+                m_dirty = true;
+            }
+        } else if (m_panDown) {
+            const QPoint d = e->pos() - m_pressPos;
+            m_pressPos = e->pos();
+            panBy(-d);
+            m_dragging = true;
+        } else if (m_deploy) {
             QVector3D g;
             if (screenToGround(e->pos(), g)) {
-                if (m_deployMode) { if (onGroundRightClick) onGroundRightClick(g); }
-                else if (onGroundOrder) onGroundOrder(g);
+                const float cw = (terrain::kMaxX - terrain::kMinX) / 50.0f;
+                const float ch = (terrain::kMaxZ - terrain::kMinZ) / 30.0f;
+                const int gx = int((g.x() - terrain::kMinX) / cw);
+                const int gz = int((g.z() - terrain::kMinZ) / ch);
+                if (gx >= 0 && gx < 50 && gz >= 0 && gz < 30) {
+                    const QVector3D c(terrain::kMinX + (gx + 0.5f) * cw, 0.0f,
+                                      terrain::kMinZ + (gz + 0.5f) * ch);
+                    m_hoverCell = terrain::ground(c.x(), c.z());
+                    m_hoverCellValid = m_deployKeys.contains(cellKey(c.x(), c.z()));
+                } else {
+                    m_hoverCellValid = false;
+                }
+            }
+            m_dirty = true;
+        }
+        m_dirty = true;
+    }
+
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton) {
+            m_leftDown = false;
+            if (m_boxSelectActive && m_dragging && m_onBoxSelect) {
+                QStringList ids = unitsInRect(m_pressPos, e->pos());
+                m_onBoxSelect(ids);
+            } else if (!m_dragging) {
+                QString id;
+                if (pickUnit(e->pos(), id) && m_onPick) {
+                    m_onPick(id);
+                } else if (m_onPick) {
+                    m_onPick(QString());
+                }
+            }
+            m_boxSelectActive = false;
+            m_dragging = false;
+        } else if (e->button() == Qt::RightButton || e->button() == Qt::MiddleButton) {
+            const bool wasDrag = m_dragging;
+            m_panDown = false;
+            m_dragging = false;
+            if (e->button() == Qt::RightButton && !wasDrag) {
+                QVector3D g;
+                if (screenToGround(e->pos(), g)) {
+                    if (m_deploy) {
+                        if (m_onGroundRightClick) {
+                            m_onGroundRightClick(g);
+                        }
+                    } else if (m_onGroundOrder) {
+                        OrderMark mark;
+                        mark.pos = terrain::ground(g.x(), g.z());
+                        m_marks.push_back(mark);
+                        m_onGroundOrder(g);
+                    }
+                }
+            }
+        }
+        m_dirty = true;
+    }
+
+    void wheelEvent(QWheelEvent *e) override {
+        const int delta = e->angleDelta().y();
+        if (delta == 0) {
+            return;
+        }
+        QVector3D before;
+        const bool hasBefore = screenToGround(e->pos(), before);
+        const float f = std::pow(0.88f, float(delta) / 120.0f);
+        m_zoomGoal = qBound(24.0f, m_zoomGoal * f, 170.0f);
+        if (hasBefore) {
+            QVector3D after;
+            if (groundAt(e->pos(), m_zoomGoal, m_targetGoal, after)) {
+                m_targetGoal += before - after;
+                m_targetGoal.setY(0.0f);
+                clampTarget();
+            }
+        }
+        m_dirty = true;
+    }
+
+    void keyPressEvent(QKeyEvent *e) override {
+        switch (e->key()) {
+        case Qt::Key_Q:
+            m_yawGoal -= 15.0f;
+            break;
+        case Qt::Key_E:
+            m_yawGoal += 15.0f;
+            break;
+        case Qt::Key_W:
+        case Qt::Key_Up:
+            m_targetGoal += QVector3D(-std::cos(qDegreesToRadians(m_yawGoal)), 0,
+                                      -std::sin(qDegreesToRadians(m_yawGoal))) * (m_zoom * 0.35f);
+            break;
+        case Qt::Key_S:
+        case Qt::Key_Down:
+            m_targetGoal -= QVector3D(-std::cos(qDegreesToRadians(m_yawGoal)), 0,
+                                      -std::sin(qDegreesToRadians(m_yawGoal))) * (m_zoom * 0.35f);
+            break;
+        case Qt::Key_A:
+        case Qt::Key_Left:
+            m_targetGoal -= QVector3D(-std::sin(qDegreesToRadians(m_yawGoal)), 0,
+                                      std::cos(qDegreesToRadians(m_yawGoal))) * (m_zoom * 0.35f);
+            break;
+        case Qt::Key_D:
+        case Qt::Key_Right:
+            m_targetGoal += QVector3D(-std::sin(qDegreesToRadians(m_yawGoal)), 0,
+                                      std::cos(qDegreesToRadians(m_yawGoal))) * (m_zoom * 0.35f);
+            break;
+        case Qt::Key_Space:
+            if (m_onTogglePlay) {
+                m_onTogglePlay();
+            }
+            break;
+        default:
+            QOpenGLWidget::keyPressEvent(e);
+            return;
+        }
+        clampTarget();
+        m_dirty = true;
+    }
+
+private:
+    void onFrame() {
+        const bool fx = !m_parts.empty() || !m_shots.empty() || !m_marks.empty();
+        bool moving = false;
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &r = it.value();
+            if ((r.pos - r.goal).lengthSquared() > 0.01f || std::fabs(r.yaw - r.yawGoal) > 0.5f) {
+                moving = true;
+                break;
+            }
+        }
+        const bool camMoving = (m_target - m_targetGoal).lengthSquared() > 0.05f ||
+                               std::fabs(m_zoom - m_zoomGoal) > 0.05f ||
+                               std::fabs(m_yaw - m_yawGoal) > 0.05f;
+        if (fx || moving || camMoving || m_dirty) {
+            m_dirty = false;
+            update();
+        }
+    }
+
+    // ---------- 相机 ----------
+
+    QMatrix4x4 computeViewProjection() {
+        const float k = 1.0f - std::exp(-0.016f * 10.0f);
+        m_target += (m_targetGoal - m_target) * k;
+        m_zoom += (m_zoomGoal - m_zoom) * k;
+        m_yaw += (m_yawGoal - m_yaw) * k;
+
+        const float yawRad = qDegreesToRadians(m_yaw);
+        const float pitchRad = qDegreesToRadians(m_pitch);
+        const QVector3D dir(std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad),
+                            std::cos(pitchRad) * std::sin(yawRad));
+        m_eye = m_target + dir * 900.0f;
+
+        QMatrix4x4 proj;
+        const float halfH = m_zoom;
+        const float halfW = m_zoom * m_aspect;
+        proj.ortho(-halfW, halfW, -halfH, halfH, 1.0f, 2600.0f);
+        QMatrix4x4 view;
+        view.lookAt(m_eye, m_target, QVector3D(0, 1, 0));
+
+        const QVector3D fwd = (m_target - m_eye).normalized();
+        m_right = QVector3D::crossProduct(fwd, QVector3D(0, 1, 0)).normalized();
+        m_up = QVector3D::crossProduct(m_right, fwd).normalized();
+
+        return proj * view;
+    }
+
+    bool groundAt(const QPoint &p, float zoom, const QVector3D &center, QVector3D &out) const {
+        const float yawRad = qDegreesToRadians(m_yaw);
+        const float pitchRad = qDegreesToRadians(m_pitch);
+        const QVector3D dir(std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad),
+                            std::cos(pitchRad) * std::sin(yawRad));
+        const QVector3D eye = center + dir * 900.0f;
+        QMatrix4x4 proj;
+        proj.ortho(-zoom * m_aspect, zoom * m_aspect, -zoom, zoom, 1.0f, 2600.0f);
+        QMatrix4x4 view;
+        view.lookAt(eye, center, QVector3D(0, 1, 0));
+        const QMatrix4x4 inv = (proj * view).inverted();
+        const float nx = 2.0f * float(p.x()) / float(qMax(1, width())) - 1.0f;
+        const float ny = 1.0f - 2.0f * float(p.y()) / float(qMax(1, height()));
+        const QVector4D a = inv * QVector4D(nx, ny, -1.0f, 1.0f);
+        const QVector4D b = inv * QVector4D(nx, ny, 1.0f, 1.0f);
+        if (std::fabs(a.w()) < 1e-6f || std::fabs(b.w()) < 1e-6f) {
+            return false;
+        }
+        const QVector3D pa = a.toVector3DAffine();
+        const QVector3D pb = b.toVector3DAffine();
+        const QVector3D d = pb - pa;
+        if (std::fabs(d.y()) < 1e-6f) {
+            return false;
+        }
+        const float t = -pa.y() / d.y();
+        out = pa + d * t;
+        return true;
+    }
+
+    bool screenToGround(const QPoint &p, QVector3D &out) const {
+        return groundAt(p, m_zoom, m_target, out);
+    }
+
+    void panBy(const QPoint &delta) {
+        const float scale = 2.0f * m_zoom / float(qMax(1, height()));
+        m_targetGoal += m_right * (float(delta.x()) * scale) + m_up * (float(delta.y()) * scale);
+        m_targetGoal.setY(0.0f);
+        clampTarget();
+    }
+
+    void clampTarget() {
+        m_targetGoal.setX(qBound(terrain::kMinX + 25.0f, m_targetGoal.x(), terrain::kMaxX - 25.0f));
+        m_targetGoal.setZ(qBound(terrain::kMinZ + 20.0f, m_targetGoal.z(), terrain::kMaxZ - 20.0f));
+        m_targetGoal.setY(0.0f);
+    }
+
+    bool pickUnit(const QPoint &p, QString &out) const {
+        if (!m_hasVP) {
+            return false;
+        }
+        double best = 1e9;
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &u = it.value();
+            if (!u.alive) {
+                continue;
+            }
+            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, 2.0f, 0), 1.0f);
+            if (clip.w() <= 0.0f) {
+                continue;
+            }
+            const QVector3D ndc = clip.toVector3DAffine();
+            const QPointF sp((ndc.x() * 0.5 + 0.5) * width(), (1.0 - (ndc.y() * 0.5 + 0.5)) * height());
+            const double d = QLineF(sp, QPointF(p)).length();
+            if (d < 34.0 && d < best) {
+                best = d;
+                out = u.id;
+            }
+        }
+        return best < 1e8;
+    }
+
+    QStringList unitsInRect(const QPoint &a, const QPoint &b) const {
+        QStringList ids;
+        const QRect r = QRect(a, b).normalized();
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &u = it.value();
+            if (!u.alive || u.side != m_friendly) {
+                continue;
+            }
+            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, 1.0f, 0), 1.0f);
+            if (clip.w() <= 0.0f) {
+                continue;
+            }
+            const QVector3D ndc = clip.toVector3DAffine();
+            const QPoint sp(int((ndc.x() * 0.5 + 0.5) * width()),
+                            int((1.0 - (ndc.y() * 0.5 + 0.5)) * height()));
+            if (r.contains(sp)) {
+                ids.append(u.id);
+            }
+        }
+        return ids;
+    }
+
+    // ---------- 动画 ----------
+
+    void stepAnimation(float dt) {
+        const float k = 1.0f - std::exp(-dt * 9.0f);
+        for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
+            RenderUnit &u = it.value();
+            u.pos += (u.goal - u.pos) * k;
+            float d = u.yawGoal - u.yaw;
+            while (d > 180.0f) d -= 360.0f;
+            while (d < -180.0f) d += 360.0f;
+            u.yaw += d * (1.0f - std::exp(-dt * 8.0f));
+        }
+
+        autoFire(dt);
+        updateShots(dt);
+        updateParticles(dt);
+
+        for (size_t i = 0; i < m_wrecks.size();) {
+            m_wrecks[i].life -= dt;
+            if (m_wrecks[i].life <= 0.0f) {
+                m_wrecks.erase(m_wrecks.begin() + long(i));
+            } else {
+                ++i;
+            }
+        }
+        for (size_t i = 0; i < m_marks.size();) {
+            m_marks[i].life += dt;
+            if (m_marks[i].life > 1.2f) {
+                m_marks.erase(m_marks.begin() + long(i));
+            } else {
+                ++i;
             }
         }
     }
-    bool screenToGround(const QPoint &p, QVector3D &out) const {
-        const QMatrix4x4 inv=(m_lastProj*m_lastView).inverted();
-        const float nx=2.0f*p.x()/qMax(1,width())-1.0f;
-        const float ny=1.0f-2.0f*p.y()/qMax(1,height());
-        const QVector4D a=inv*QVector4D(nx,ny,-1.0f,1.0f);
-        const QVector4D b=inv*QVector4D(nx,ny, 1.0f,1.0f);
-        if (qFuzzyIsNull(a.w()) || qFuzzyIsNull(b.w())) return false;
-        const QVector3D pa=a.toVector3DAffine(), pb=b.toVector3DAffine();
-        const QVector3D dir=pb-pa;
-        if (qFuzzyIsNull(dir.y())) return false;
-        const float t=-pa.y()/dir.y();
-        out=pa+dir*t;
-        return true;
-    }
-    bool pickUnit(const QPoint &p, QString &out) const {
-        double best=1e9;
-        for (const auto &u : m_simUnits) {
-            const QVector4D clip=m_lastProj*m_lastView*QVector4D(u.pos+QVector3D(0,2.0f,0),1.0f);
-            if (clip.w()<=0.0f) continue;
-            const QVector3D ndc=clip.toVector3DAffine();
-            const QPointF sp((ndc.x()*0.5+0.5)*width(), (1.0-(ndc.y()*0.5+0.5))*height());
-            const double d=QLineF(sp,p).length();
-            if (d<45.0 && d<best) { best=d; out=u.id; }
+
+    void autoFire(float dt) {
+        for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
+            RenderUnit &u = it.value();
+            if (u.targetId.isEmpty() || !u.alive) {
+                continue;
+            }
+            if (!m_ru.contains(u.targetId)) {
+                continue;
+            }
+            const RenderUnit &t = m_ru.value(u.targetId);
+            if (!t.alive || !unitVisible(u)) {
+                continue;
+            }
+            float &cd = m_fireCd[u.id];
+            cd -= dt;
+            if (cd > 0.0f) {
+                continue;
+            }
+            float period = 0.75f;
+            float duration = 0.28f;
+            float arc = 0.0f;
+            int kind = 0;
+            QVector3D color(1.0f, 0.88f, 0.45f);
+            switch (u.model) {
+            case 0: period = 0.85f; duration = 0.26f; break;                       // 坦克
+            case 1: period = 0.42f; duration = 0.20f; break;                       // 装甲
+            case 2: period = 1.8f; duration = 1.15f; arc = 1.0f; kind = 1;          // 火炮
+                [[fallthrough]];
+            case 3: period = 2.2f; duration = 1.35f; arc = 1.0f; kind = 1;          // 火箭炮
+                [[fallthrough]];
+            case 4: period = 1.3f; duration = 0.75f; kind = 2;                      // 反坦克/防空
+                [[fallthrough]];
+            case 6: period = 0.45f; duration = 0.22f; break;                        // 步兵
+            case 7: continue;                                                        // 工兵
+            case 8:
+            case 9: period = 0.9f; duration = 0.35f; break;                          // 飞机
+            default: break;
+            }
+            cd = period * (0.85f + 0.3f * float(std::rand() % 100) / 100.0f);
+
+            Projectile p;
+            const float h = kUnitSize[u.model] * 0.45f;
+            p.from = u.pos + QVector3D(0, h, 0);
+            p.to = t.pos + QVector3D(0, kUnitSize[t.model] * 0.35f, 0);
+            p.duration = duration;
+            p.arc = arc;
+            p.kind = kind;
+            p.color = color;
+            m_shots.push_back(p);
+            spawnMuzzle(p.from, color);
         }
-        return best<1e8;
-    }
-    void mouseMoveEvent(QMouseEvent*e) override {
-        if(!(e->buttons()&(Qt::LeftButton|Qt::MiddleButton|Qt::RightButton))) return;
-        QPoint d=e->pos()-m_last; m_last=e->pos();
-        const float scale=2.0f*m_zoom/qMax(1,height());
-        const float yaw=qDegreesToRadians(45.0f);
-        const float cy=cosf(yaw), sy=sinf(yaw);
-        const QVector3D fwd(-cy,0,-sy), right(-sy,0,cy);
-        m_target += right*(-float(d.x())*scale) + fwd*(-float(d.y())*scale);
-        m_target.setX(qBound(-290.0f,m_target.x(),290.0f));
-        m_target.setZ(qBound(-170.0f,m_target.z(),170.0f));
-        m_target.setY(0.0f);
-        update();
-    }
-    void wheelEvent(QWheelEvent*e) override { m_zoom=qBound(55.0f,m_zoom-e->angleDelta().y()*0.05f,260.0f); update(); }
-private:
-    float fogRadiusAt(const SimUnit &u) const {
-        return float(kFogRadius) + (terrainHeight(u.pos.x(),u.pos.z())>6.0f ? 35.0f : 0.0f);
-    }
-    float fogFactorAt(float wx, float wz) const {
-        if (!m_fog) return 1.0f;
-        for (const auto &f : m_simUnits) {
-            if (f.side!=m_friendly) continue;
-            const float r=fogRadiusAt(f);
-            const float dx=wx-f.pos.x(), dz=wz-f.pos.z();
-            if (dx*dx+dz*dz < r*r) return 1.0f;
-        }
-        const int gx=int((wx+300.0f)/2.0f), gz=int((wz+180.0f)/2.0f);
-        if (gx>=0 && gz>=0 && gx<301 && gz<181) {
-            const int idx=gz*301+gx;
-            if (idx<int(m_explored.size()) && m_explored[idx]) return 0.55f;
-        }
-        return 0.16f;
     }
 
-    bool unitVisible(const SimUnit &u) const {
-        if (!m_fog || u.side==m_friendly) return true;
-        for (const auto &f : m_simUnits) {
-            if (f.side!=m_friendly) continue;
-            const float r=fogRadiusAt(f);
-            const float dx=u.pos.x()-f.pos.x(), dz=u.pos.z()-f.pos.z();
-            if (dx*dx+dz*dz < r*r) return true;
+    void updateShots(float dt) {
+        for (size_t i = 0; i < m_shots.size();) {
+            Projectile &s = m_shots[i];
+            s.t += dt / std::max(0.05f, s.duration);
+            if (s.kind == 2) {
+                s.trail -= dt;
+                if (s.trail <= 0.0f) {
+                    s.trail = 0.035f;
+                    const QVector3D pos = shotPos(s);
+                    Particle p;
+                    p.pos = pos;
+                    p.vel = QVector3D(0, 1.5f, 0);
+                    p.maxLife = 0.55f;
+                    p.life = 0.0f;
+                    p.size0 = 1.0f;
+                    p.size1 = 3.6f;
+                    p.c0 = QVector3D(0.72f, 0.72f, 0.72f);
+                    p.c1 = QVector3D(0.55f, 0.55f, 0.55f);
+                    p.a0 = 0.45f;
+                    p.a1 = 0.0f;
+                    p.tile = 2;
+                    p.additive = false;
+                    m_parts.push_back(p);
+                }
+            }
+            if (s.t >= 1.0f) {
+                spawnImpact(s.to, s.kind, s.color);
+                m_shots.erase(m_shots.begin() + long(i));
+            } else {
+                ++i;
+            }
+        }
+    }
+
+    QVector3D shotPos(const Projectile &s) const {
+        const float t = qBound(0.0f, s.t, 1.0f);
+        QVector3D p = s.from + (s.to - s.from) * t;
+        p.setY(p.y() + s.arc * 4.0f * t * (1.0f - t) * 34.0f);
+        return p;
+    }
+
+    void updateParticles(float dt) {
+        for (size_t i = 0; i < m_parts.size();) {
+            Particle &p = m_parts[i];
+            p.life += dt;
+            if (p.life >= p.maxLife) {
+                m_parts.erase(m_parts.begin() + long(i));
+                continue;
+            }
+            p.vel.setY(p.vel.y() - p.gravity * dt);
+            p.vel *= (1.0f - p.drag * dt);
+            p.pos += p.vel * dt;
+            ++i;
+        }
+    }
+
+    void spawnMuzzle(const QVector3D &pos, const QVector3D &color) {
+        Particle f;
+        f.pos = pos;
+        f.maxLife = 0.09f;
+        f.size0 = 8.5f;
+        f.size1 = 2.5f;
+        f.c0 = QVector3D(1.0f, 0.95f, 0.65f);
+        f.c1 = color;
+        f.a0 = 1.0f;
+        f.a1 = 0.0f;
+        f.tile = 1;
+        f.additive = true;
+        m_parts.push_back(f);
+
+        Particle s;
+        s.pos = pos;
+        s.vel = QVector3D(0, 2.0f, 0);
+        s.maxLife = 0.45f;
+        s.size0 = 2.0f;
+        s.size1 = 6.0f;
+        s.c0 = QVector3D(0.62f, 0.62f, 0.60f);
+        s.c1 = QVector3D(0.48f, 0.48f, 0.46f);
+        s.a0 = 0.32f;
+        s.a1 = 0.0f;
+        s.tile = 2;
+        s.additive = false;
+        m_parts.push_back(s);
+    }
+
+    void spawnImpact(const QVector3D &pos, int kind, const QVector3D &color) {
+        (void)color;
+        if (kind == 0) {
+            for (int i = 0; i < 4; ++i) {
+                Particle p;
+                p.pos = pos;
+                const float a = float(std::rand() % 628) * 0.01f;
+                p.vel = QVector3D(std::cos(a) * 8.0f, 5.0f + float(std::rand() % 5), std::sin(a) * 8.0f);
+                p.gravity = 18.0f;
+                p.maxLife = 0.25f + float(std::rand() % 20) * 0.01f;
+                p.size0 = 1.8f;
+                p.size1 = 0.4f;
+                p.c0 = QVector3D(1.0f, 0.85f, 0.4f);
+                p.c1 = QVector3D(0.9f, 0.35f, 0.1f);
+                p.tile = 1;
+                m_parts.push_back(p);
+            }
+            Particle s;
+            s.pos = pos;
+            s.vel = QVector3D(0, 2.4f, 0);
+            s.maxLife = 0.6f;
+            s.size0 = 2.0f;
+            s.size1 = 6.5f;
+            s.c0 = QVector3D(0.55f, 0.52f, 0.48f);
+            s.c1 = QVector3D(0.42f, 0.40f, 0.38f);
+            s.a0 = 0.4f;
+            s.a1 = 0.0f;
+            s.tile = 2;
+            s.additive = false;
+            m_parts.push_back(s);
+            return;
+        }
+        spawnExplosion(pos, kind == 1 ? 1.0f : 0.7f);
+    }
+
+    void spawnExplosion(const QVector3D &pos, float scale) {
+        // 闪光
+        Particle f;
+        f.pos = pos;
+        f.maxLife = 0.16f;
+        f.size0 = 26.0f * scale;
+        f.size1 = 6.0f;
+        f.c0 = QVector3D(1.0f, 0.96f, 0.75f);
+        f.c1 = QVector3D(1.0f, 0.55f, 0.15f);
+        f.tile = 1;
+        f.additive = true;
+        m_parts.push_back(f);
+
+        // 火球
+        for (int i = 0; i < 3; ++i) {
+            Particle p;
+            p.pos = pos + QVector3D(float(std::rand() % 9 - 4), float(std::rand() % 5), float(std::rand() % 9 - 4));
+            p.vel = QVector3D(0, 5.0f + float(std::rand() % 4), 0);
+            p.maxLife = 0.55f + 0.1f * float(i);
+            p.size0 = (9.0f + float(std::rand() % 6)) * scale;
+            p.size1 = (16.0f + float(std::rand() % 8)) * scale;
+            p.c0 = QVector3D(1.0f, 0.62f, 0.16f);
+            p.c1 = QVector3D(0.55f, 0.22f, 0.06f);
+            p.a0 = 0.95f;
+            p.a1 = 0.0f;
+            p.tile = 0;
+            f.additive = true;
+            m_parts.push_back(p);
+        }
+
+        // 烟柱
+        for (int i = 0; i < 5; ++i) {
+            Particle p;
+            p.pos = pos + QVector3D(float(std::rand() % 12 - 6), 2.0f, float(std::rand() % 12 - 6));
+            p.vel = QVector3D(0, 3.0f + float(std::rand() % 4), 0);
+            p.maxLife = 1.1f + 0.2f * float(i);
+            p.size0 = 8.0f * scale;
+            p.size1 = 26.0f * scale;
+            p.c0 = QVector3D(0.30f, 0.28f, 0.26f);
+            p.c1 = QVector3D(0.62f, 0.60f, 0.58f);
+            p.a0 = 0.55f;
+            p.a1 = 0.0f;
+            p.tile = 2;
+            p.additive = false;
+            m_parts.push_back(p);
+        }
+
+        // 火花
+        for (int i = 0; i < 10; ++i) {
+            Particle p;
+            p.pos = pos + QVector3D(0, 1.0f, 0);
+            const float a = float(std::rand() % 628) * 0.01f;
+            const float up = 6.0f + float(std::rand() % 12);
+            const float r = 6.0f + float(std::rand() % 10);
+            p.vel = QVector3D(std::cos(a) * r, up, std::sin(a) * r);
+            p.gravity = 26.0f;
+            p.maxLife = 0.5f + float(std::rand() % 30) * 0.01f;
+            p.size0 = 2.6f * scale;
+            p.size1 = 0.6f;
+            p.c0 = QVector3D(1.0f, 0.85f, 0.4f);
+            p.c1 = QVector3D(1.0f, 0.35f, 0.05f);
+            p.tile = 1;
+            m_parts.push_back(p);
+        }
+
+        // 冲击环
+        Particle ring;
+        ring.pos = QVector3D(pos.x(), terrain::ground(pos.x(), pos.z()).y() + 0.6f, pos.z());
+        ring.maxLife = 0.5f;
+        ring.size0 = 8.0f * scale;
+        ring.size1 = 34.0f * scale;
+        ring.c0 = QVector3D(1.0f, 0.9f, 0.6f);
+        ring.c1 = QVector3D(0.9f, 0.6f, 0.3f);
+        ring.a0 = 0.75f;
+        ring.a1 = 0.0f;
+        ring.tile = 3;
+        ring.additive = true;
+        m_parts.push_back(ring);
+    }
+
+    // ---------- 可见性 ----------
+
+    void invalidateFog() {
+        m_fogDirty = true;
+        m_dirty = true;
+    }
+
+    float sightOf(const RenderUnit &u) const {
+        switch (u.model) {
+        case 5: return 120.0f;   // 雷达
+        case 8:
+        case 9: return 110.0f;   // 飞机
+        case 2:
+        case 3: return 95.0f;    // 炮兵
+        case 6:
+        case 7: return 62.0f;    // 步兵
+        default: return 78.0f;
+        }
+    }
+
+    void recomputeFog() {
+        if (m_vis.empty()) {
+            return;
+        }
+        std::fill(m_vis.begin(), m_vis.end(), 0.0f);
+        if (!m_fog) {
+            std::fill(m_vis.begin(), m_vis.end(), 1.0f);
+            std::fill(m_seen.begin(), m_seen.end(), 1);
+            m_fogDirty = false;
+            return;
+        }
+        const float sx = (terrain::kMaxX - terrain::kMinX) / float(m_visW);
+        const float sz = (terrain::kMaxZ - terrain::kMinZ) / float(m_visH);
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &u = it.value();
+            if (u.side != m_friendly || !u.alive) {
+                continue;
+            }
+            const float r = sightOf(u);
+            const int gx = int((u.pos.x() - terrain::kMinX) / sx);
+            const int gz = int((u.pos.z() - terrain::kMinZ) / sz);
+            const int rad = int(std::ceil(r / std::min(sx, sz)));
+            for (int dz = -rad; dz <= rad; ++dz) {
+                const int z = gz + dz;
+                if (z < 0 || z >= m_visH) {
+                    continue;
+                }
+                for (int dx = -rad; dx <= rad; ++dx) {
+                    const int x = gx + dx;
+                    if (x < 0 || x >= m_visW) {
+                        continue;
+                    }
+                    const float wx = terrain::kMinX + (float(x) + 0.5f) * sx;
+                    const float wz = terrain::kMinZ + (float(z) + 0.5f) * sz;
+                    const float ddx = wx - u.pos.x(), ddz = wz - u.pos.z();
+                    if (ddx * ddx + ddz * ddz <= r * r) {
+                        const size_t idx = size_t(z) * size_t(m_visW) + size_t(x);
+                        m_vis[idx] = 1.0f;
+                        m_seen[idx] = 1;
+                    }
+                }
+            }
+        }
+        for (size_t i = 0; i < m_vis.size(); ++i) {
+            if (m_vis[i] == 0.0f) {
+                m_vis[i] = m_seen[i] ? 0.45f : 0.0f;
+            }
+        }
+        m_fogDirty = false;
+        m_visUpload = true;
+    }
+
+    bool unitVisible(const RenderUnit &u) const {
+        if (!m_fog || u.side == m_friendly) {
+            return true;
+        }
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &f = it.value();
+            if (f.side != m_friendly || !f.alive) {
+                continue;
+            }
+            const float r = sightOf(f);
+            const float dx = u.pos.x() - f.pos.x(), dz = u.pos.z() - f.pos.z();
+            if (dx * dx + dz * dz < r * r) {
+                return true;
+            }
         }
         return false;
     }
-    void applyFog() {
-        if (m_groundBase.empty()) return;
-        for (size_t i=0;i<m_groundBase.size();++i) {
-            bool vis=false;
-            if (m_fog) {
-                for (const auto &f : m_simUnits) {
-                    if (f.side!=m_friendly) continue;
-                    const float r=fogRadiusAt(f);
-                    const float dx=m_groundPos[i].x()-f.pos.x(), dz=m_groundPos[i].z()-f.pos.z();
-                    if (dx*dx+dz*dz < r*r) { vis=true; break; }
-                }
+
+    // ---------- 网格构建 ----------
+
+    void buildTerrain() {
+        // 索引网格：约 1.65 个世界单位一个格子，起伏与颜色过渡更细腻。
+        const int nx = 361;
+        const int nz = 217;
+        m_terrainMesh.verts.clear();
+        m_terrainMesh.verts.reserve(size_t(nx * nz * kVertexFloats));
+        for (int j = 0; j < nz; ++j) {
+            const float z = terrain::kMinZ + (terrain::kMaxZ - terrain::kMinZ) * float(j) / float(nz - 1);
+            for (int i = 0; i < nx; ++i) {
+                const float x = terrain::kMinX + (terrain::kMaxX - terrain::kMinX) * float(i) / float(nx - 1);
+                const QVector3D c = terrain::color(x, z);
+                const QVector3D n = terrain::normal(x, z);
+                const float y = terrain::height(x, z);
+                m_terrainMesh.verts.push_back(x);
+                m_terrainMesh.verts.push_back(y);
+                m_terrainMesh.verts.push_back(z);
+                m_terrainMesh.verts.push_back(n.x());
+                m_terrainMesh.verts.push_back(n.y());
+                m_terrainMesh.verts.push_back(n.z());
+                m_terrainMesh.verts.push_back(c.x());
+                m_terrainMesh.verts.push_back(c.y());
+                m_terrainMesh.verts.push_back(c.z());
             }
-            if (vis) m_explored[i]=1;
-            float factor=1.0f;
-            if (m_fog) factor = vis ? 1.0f : (m_explored[i] ? 0.55f : 0.16f);
-            float r=m_groundBase[i].x()*factor, g=m_groundBase[i].y()*factor, b=m_groundBase[i].z()*factor;
-            if (m_deployMode && m_groundPos[i].x()<0.0f) {
-                r=r*0.72f+0.34f*0.28f; g=g*0.72f+0.10f*0.28f; b=b*0.72f+0.08f*0.28f;
-            }
-            m_groundData[i*9+6]=r; m_groundData[i*9+7]=g; m_groundData[i*9+8]=b;
         }
-        m_groundDirty = true;
-        if (m_fog) m_batchDirty = true;
+        m_terrainMesh.vertexCount = nx * nz;
+        m_terrainMesh.indices.clear();
+        m_terrainMesh.indices.reserve(size_t((nx - 1) * (nz - 1) * 6));
+        for (int j = 0; j < nz - 1; ++j) {
+            for (int i = 0; i < nx - 1; ++i) {
+                const unsigned int a = static_cast<unsigned int>(j * nx + i);
+                const unsigned int b = a + 1;
+                const unsigned int c = a + static_cast<unsigned int>(nx);
+                const unsigned int d = c + 1;
+                m_terrainMesh.indices.push_back(a);
+                m_terrainMesh.indices.push_back(c);
+                m_terrainMesh.indices.push_back(b);
+                m_terrainMesh.indices.push_back(b);
+                m_terrainMesh.indices.push_back(c);
+                m_terrainMesh.indices.push_back(d);
+            }
+        }
+        m_terrainInstance = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     }
-    QVector3D eye() const {
-        const float yaw=qDegreesToRadians(45.0f), pitch=qDegreesToRadians(38.0f);
-        const float cy=cosf(yaw), sy=sinf(yaw), cp=cosf(pitch), sp=sinf(pitch);
-        return m_target + QVector3D(cp*cy,sp,cp*sy)*420.0f;
+
+    void buildStaticInstances() {
+        const std::vector<terrain::Plant> &plants = terrain::plants();
+        for (int i = 0; i < 10; ++i) {
+            m_propInst[size_t(i)].clear();
+        }
+        // 道具 OBJ 的顶点色是导素材时烘进去的近似色（树是黄绿、草与房子接近白色），
+        // 逐型号再乘一层基色，才能得到正确的植被与建材色调。
+        static const QVector3D kPropTint[10] = {
+            QVector3D(0.34f, 0.50f, 0.17f),  // 树
+            QVector3D(0.58f, 0.57f, 0.53f),  // 石
+            QVector3D(0.78f, 0.68f, 0.53f),  // 房
+            QVector3D(0.36f, 0.55f, 0.19f),  // 草
+            QVector3D(0.32f, 0.48f, 0.17f),  // 灌木
+            QVector3D(0.74f, 0.64f, 0.50f),  // 房 2
+            QVector3D(0.72f, 0.62f, 0.48f),  // 房 3
+            QVector3D(0.82f, 0.68f, 0.48f),  // 木桶
+            QVector3D(0.80f, 0.66f, 0.45f),  // 木箱
+            QVector3D(0.78f, 0.65f, 0.46f),  // 栅栏
+        };
+        m_propShadowInst.clear();
+        for (const terrain::Plant &p : plants) {
+            if (p.model < 0 || p.model >= 10) {
+                continue;
+            }
+            const float tint = qBound(0.6f, p.tint, 1.25f);
+            const QVector3D base = kPropTint[p.model] * tint;
+            m_propInst[size_t(p.model)].push_back(p.pos.x());
+            m_propInst[size_t(p.model)].push_back(p.pos.y());
+            m_propInst[size_t(p.model)].push_back(p.pos.z());
+            m_propInst[size_t(p.model)].push_back(p.yaw);
+            m_propInst[size_t(p.model)].push_back(p.scale);
+            m_propInst[size_t(p.model)].push_back(base.x());
+            m_propInst[size_t(p.model)].push_back(base.y());
+            m_propInst[size_t(p.model)].push_back(base.z());
+
+            // 静态接触阴影：树、房、石，草与灌木不投
+            if (p.model != 3 && p.model != 4) {
+                const float s = p.scale * (p.model == 0 ? 0.72f : (p.model == 2 ? 0.9f : 0.6f));
+                pushQuad(m_propShadowInst, p.pos + QVector3D(0.0f, 0.08f, 0.0f), s, s,
+                         QColor(0, 0, 0, 64), p.yaw, 0);
+            }
+        }
+        const std::vector<terrain::Mountain> &mountains = terrain::mountains();
+        m_bigMtnInst.clear();
+        m_smallMtnInst.clear();
+        for (const terrain::Mountain &m : mountains) {
+            std::vector<float> &dst = m.model == 0 ? m_bigMtnInst : m_smallMtnInst;
+            dst.push_back(m.pos.x());
+            dst.push_back(m.pos.y());
+            dst.push_back(m.pos.z());
+            dst.push_back(m.yaw);
+            dst.push_back(m.scale);
+            dst.push_back(0.46f);
+            dst.push_back(0.45f);
+            dst.push_back(0.43f);
+        }
+        bakeBoxes();
     }
-    QOpenGLShaderProgram m_prog, m_skyProg, m_depthProg;
-    GLuint m_shadowFbo=0, m_shadowTex=0; QMatrix4x4 m_lightVP;
-    static const int kShadowSize=1024;
-    int m_lightVPLoc=-1, m_shadowLoc=-1, m_shadowTexelLoc=-1;
-    int m_dLightVPLoc=-1, m_dModelLoc=-1;
-    QOpenGLVertexArrayObject m_groundVao, m_skyVao; QOpenGLBuffer m_groundVbo{QOpenGLBuffer::VertexBuffer}, m_groundIbo{QOpenGLBuffer::IndexBuffer}, m_skyVbo{QOpenGLBuffer::VertexBuffer};
-    int m_groundCount=0;
-    std::vector<std::unique_ptr<Model>> m_props, m_units;
-    struct Mount { QVector3D pos; float rot; float radius; float height; };
-    Model m_mountain, m_hill, m_ridge, m_ridgeLine, m_bigMtn, m_smallMtn, m_bridgeModel;
-    QOpenGLVertexArrayObject m_lineVao; QOpenGLBuffer m_lineVbo{QOpenGLBuffer::VertexBuffer};
-    std::vector<float> m_lineData; bool m_lineDirty=false;
-    std::vector<Mount> m_mounts, m_hills, m_ridges, m_bigMtnSpots, m_smallMtnSpots, m_bridges;
-    QOpenGLVertexArrayObject m_skirtVao; QOpenGLBuffer m_skirtVbo{QOpenGLBuffer::VertexBuffer}; int m_skirtCount=0;
-    QOpenGLVertexArrayObject m_batchVao; QOpenGLBuffer m_batchVbo{QOpenGLBuffer::VertexBuffer};
-    int m_batchCount=0; std::vector<float> m_batchData; bool m_batchDirty=true; bool m_glReady=false;
-    struct Box { QVector3D pos, size; float rot; QVector3D color; };
-    Model m_box; std::vector<Box> m_boxes;
-    std::vector<Plant> m_plants; QVector<QVector3D> m_plantPos;
-    std::vector<SimUnit> m_simUnits;
-    bool m_fog = false; bool m_deployMode = false; Side m_friendly = Side::Red;
-    std::vector<float> m_groundData;
-    std::vector<QVector3D> m_groundBase;
-    std::vector<QVector3D> m_groundPos;
-    std::vector<unsigned char> m_explored;
-    bool m_groundDirty = false;
-    static const int kFogRadius = 65;
-    QVector3D m_target{0,0,0};
-    float m_zoom=85.0f, m_aspect=16.0f/9.0f; QPoint m_last;
-    QMatrix4x4 m_lastProj, m_lastView;
-    int m_lightLoc=-1,m_colorLoc=-1,m_mvpLoc=-1,m_modelLoc=-1,m_useColorLoc=-1,m_camLoc=-1,m_fogLoc=-1;
+
+    // 桥面与栏杆是非等比立方体，实例化无法表达，这里把几何直接烘焙到世界坐标，
+    // 顶点色写入物件颜色，最终整批只画一次。
+    void bakeBoxes() {
+        m_box.verts.clear();
+        const int n = m_boxUnit.vertexCount;
+        for (const terrain::PropBox &b : terrain::boxes()) {
+            const float cy = std::cos(b.yaw), sy = std::sin(b.yaw);
+            for (int i = 0; i < n; ++i) {
+                const float *v = &m_boxUnit.verts[size_t(i) * kVertexFloats];
+                const float px = v[0] * b.size.x();
+                const float py = v[1] * b.size.y();
+                const float pz = v[2] * b.size.z();
+                const float nx = v[3], ny = v[4], nz = v[5];
+                m_box.verts.push_back(b.pos.x() + px * cy + pz * sy);
+                m_box.verts.push_back(b.pos.y() + py);
+                m_box.verts.push_back(b.pos.z() - px * sy + pz * cy);
+                m_box.verts.push_back(nx * cy + nz * sy);
+                m_box.verts.push_back(ny);
+                m_box.verts.push_back(-nx * sy + nz * cy);
+                m_box.verts.push_back(b.color.x());
+                m_box.verts.push_back(b.color.y());
+                m_box.verts.push_back(b.color.z());
+            }
+        }
+        m_box.vertexCount = int(m_box.verts.size() / kVertexFloats);
+        m_boxInst = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    }
+
+    void buildGroundQuads(std::vector<float> &out) {
+        // 静态布景的接触阴影
+        out.insert(out.end(), m_propShadowInst.begin(), m_propShadowInst.end());
+
+        // 部署格
+        if (m_deploy) {
+            for (const QVector3D &c : m_deployCells) {
+                const QVector3D g = terrain::ground(c.x(), c.z());
+                pushQuad(out, g + QVector3D(0, 0.16f, 0),
+                         (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.4f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.4f,
+                         QColor(70, 210, 120, 90), 0.0f, 5);
+            }
+            // 悬停格
+            if (m_hoverCellValid) {
+                const QVector3D g = terrain::ground(m_hoverCell.x(), m_hoverCell.z());
+                const float pulse = 0.55f + 0.25f * std::sin(m_time * 6.0f);
+                pushQuad(out, g + QVector3D(0, 0.22f, 0),
+                         (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.2f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.2f,
+                         QColor(120, 255, 150, int(120 * pulse)), 0.0f, 4);
+                pushQuad(out, g + QVector3D(0, 0.30f, 0), 18.0f, 18.0f,
+                         QColor(255, 220, 110, int(150 * pulse)), 0.0f, 3);
+            }
+        }
+
+        // 选中环
+        for (const QString &id : m_selection) {
+            if (!m_ru.contains(id)) {
+                continue;
+            }
+            const RenderUnit &u = m_ru.value(id);
+            const QVector3D g = terrain::ground(u.pos.x(), u.pos.z());
+            const float pulse = 0.80f + 0.20f * std::sin(m_time * 4.0f);
+            pushQuad(out, g + QVector3D(0, 0.16f, 0), 26.0f, 26.0f,
+                     QColor(255, 214, 90, int(180 * pulse)), 0.0f, 3);
+            pushQuad(out, g + QVector3D(0, 0.30f, 0), 20.0f, 20.0f,
+                     QColor(255, 214, 90, 40), 0.0f, 4);
+        }
+
+        // 命令标记
+        for (const OrderMark &m : m_marks) {
+            const float k = m.life / 1.2f;
+            const QVector3D g = terrain::ground(m.pos.x(), m.pos.z());
+            pushQuad(out, g + QVector3D(0, 0.4f, 0), 6.0f + 30.0f * k, 6.0f + 30.0f * k,
+                     QColor(120, 255, 160, int(200 * (1.0f - k))), 0.0f, 3);
+        }
+
+        // 单位落地阴影
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &u = it.value();
+            if (!u.alive || kUnitAir[u.model]) {
+                continue;
+            }
+            const QVector3D g = terrain::ground(u.pos.x(), u.pos.z());
+            const float s = kUnitSize[u.model] * 0.95f;
+            pushQuad(out, g + QVector3D(0, 0.10f, 0), s, s, QColor(0, 0, 0, 90), u.yaw, 0);
+        }
+        for (const Wreck &w : m_wrecks) {
+            const QVector3D g = terrain::ground(w.pos.x(), w.pos.z());
+            pushQuad(out, g + QVector3D(0, 0.12f, 0), kUnitSize[w.model] * 0.9f,
+                     kUnitSize[w.model] * 0.9f, QColor(0, 0, 0, 110), w.yaw, 0);
+        }
+    }
+
+    void buildUnitInstances(std::array<std::vector<float>, 10> &inst, bool wrecks) {
+        if (!wrecks) {
+            for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                const RenderUnit &u = it.value();
+                if (!u.alive || !unitVisible(u)) {
+                    continue;
+                }
+                const int m = qBound(0, u.model, 9);
+                const float size = kUnitSize[m];
+                QVector3D pos = u.pos;
+                if (kUnitAir[m]) {
+                    pos.setY(pos.y() + 24.0f + 1.6f * std::sin(m_time * 1.8f + float(u.id.size())));
+                }
+                const QVector3D tint = u.side == Side::Red ? QVector3D(0.92f, 0.34f, 0.26f)
+                                                           : QVector3D(0.30f, 0.46f, 0.95f);
+                inst[m].push_back(pos.x());
+                inst[m].push_back(pos.y());
+                inst[m].push_back(pos.z());
+                inst[m].push_back(u.yaw + 180.0f);
+                inst[m].push_back(size);
+                inst[m].push_back(tint.x());
+                inst[m].push_back(tint.y());
+                inst[m].push_back(tint.z());
+            }
+        } else {
+            for (const Wreck &w : m_wrecks) {
+                const int m = qBound(0, w.model, 9);
+                const float k = qBound(0.0f, 1.0f, (6.0f - w.life) / 6.0f);
+                inst[m].push_back(w.pos.x());
+                inst[m].push_back(w.pos.y() - 1.8f * k);
+                inst[m].push_back(w.pos.z());
+                inst[m].push_back(w.yaw + 180.0f);
+                inst[m].push_back(kUnitSize[m]);
+                inst[m].push_back(0.22f);
+                inst[m].push_back(0.20f);
+                inst[m].push_back(0.18f);
+            }
+        }
+    }
+
+    void drawParticles(const QMatrix4x4 &vp) {
+        if (m_parts.empty()) {
+            return;
+        }
+        std::vector<float> additive;
+        std::vector<float> alpha;
+        additive.reserve(m_parts.size() * 4);
+        alpha.reserve(m_parts.size() * 4);
+        for (const Particle &p : m_parts) {
+            const float t = qBound(0.0f, p.life / std::max(0.001f, p.maxLife), 1.0f);
+            const float size = p.size0 + (p.size1 - p.size0) * t;
+            const QVector3D c = p.c0 + (p.c1 - p.c0) * t;
+            const float a = p.a0 + (p.a1 - p.a0) * t;
+            const QColor col(int(c.x() * 255.0f), int(c.y() * 255.0f), int(c.z() * 255.0f),
+                             int(qBound(0.0f, a, 1.0f) * 255.0f));
+            std::vector<float> &dst = p.additive ? additive : alpha;
+            if (p.additive) {
+                pushBillboard(dst, p.pos, size, size, col, m_time * 2.0f, p.tile);
+            } else {
+                pushBillboard(dst, p.pos, size, size, col, m_time * 0.7f, p.tile);
+            }
+        }
+
+        m_billboardProg.bind();
+        m_billboardProg.setUniformValue("uVP", vp);
+        m_billboardProg.setUniformValue("uRight", m_right);
+        m_billboardProg.setUniformValue("uUp", m_up);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_fxTex);
+        m_billboardProg.setUniformValue("uTex", 0);
+
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        if (!alpha.empty()) {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            m_billboardBatch.draw(this, alpha);
+        }
+        if (!additive.empty()) {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            m_billboardBatch.draw(this, additive);
+        }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+
+        // 血条
+        std::vector<float> bars;
+        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+            const RenderUnit &u = it.value();
+            if (!u.alive || !unitVisible(u) || u.maxHp <= 0) {
+                continue;
+            }
+            const bool selected = m_selection.contains(u.id);
+            if (u.hp >= u.maxHp && !selected) {
+                continue;
+            }
+            const float ratio = qBound(0.0f, float(u.hp) / float(u.maxHp), 1.0f);
+            const int m = qBound(0, u.model, 9);
+            const float h = kUnitSize[m] * 0.9f + (kUnitAir[m] ? 24.0f : 0.0f);
+            const QVector3D base = u.pos + QVector3D(0, h, 0);
+            const float w = 22.0f;
+            pushBillboard(bars, base + m_right * 0.0f, w + 2.0f, 5.2f, QColor(0, 0, 0, 150), 0.0f, 4);
+            const QColor fill = ratio > 0.55f ? QColor(96, 214, 90, 235)
+                                 : (ratio > 0.28f ? QColor(232, 190, 60, 235) : QColor(222, 74, 54, 235));
+            const QVector3D off = m_right * (-(1.0f - ratio) * w * 0.5f);
+            pushBillboard(bars, base + off, w * ratio, 3.6f, fill, 0.0f, 4);
+        }
+        if (!bars.empty()) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+            m_billboardBatch.draw(this, bars);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
+    }
+
+    void uploadOverlay(const float *verts, int count) {
+        if (!m_overlayVao.isCreated()) {
+            m_overlayVao.create();
+            m_overlayVbo.create();
+        }
+        m_overlayVao.bind();
+        m_overlayVbo.bind();
+        m_overlayVbo.allocate(verts, count * int(sizeof(float)));
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
+    }
+
+    // ---------- 状态 ----------
+
+    std::array<MeshData, 10> m_propModels;
+    std::array<MeshData, 10> m_unitModels;
+    MeshData m_bigMtn, m_smallMtn, m_box, m_boxUnit, m_terrainMesh, m_skirtMesh;
+    std::vector<float> m_skirtInst;
+
+    std::vector<float> m_propInst[10];
+    std::vector<float> m_propShadowInst;
+    std::vector<float> m_bigMtnInst, m_smallMtnInst, m_boxInst;
+    std::vector<float> m_terrainInstance;
+
+    QHash<QString, RenderUnit> m_ru;
+    QHash<QString, float> m_fireCd;
+    QStringList m_selection;
+    std::vector<Particle> m_parts;
+    std::vector<Projectile> m_shots;
+    std::vector<Wreck> m_wrecks;
+    std::vector<OrderMark> m_marks;
+    std::vector<QVector3D> m_deployCells;
+    QSet<int> m_deployKeys;
+
+    bool m_fog = false;
+    bool m_deploy = false;
+    Side m_friendly = Side::Red;
+    bool m_dirty = true;
+    bool m_glReady = false;
+    float m_time = 0.0f;
+    qint64 m_lastMs = 0;
+
+    QVector3D m_targetGoal{0, 0, 0};
+    QVector3D m_target{0, 0, 0};
+    QVector3D m_eye{0, 200, 400};
+    QVector3D m_right{1, 0, 0};
+    QVector3D m_up{0, 1, 0};
+    QVector3D m_sunDir{-0.42f, 0.82f, -0.38f};
+    float m_zoom = 92.0f, m_zoomGoal = 92.0f;
+    float m_yaw = 45.0f, m_yawGoal = 45.0f;
+    float m_pitch = 38.0f;
+    float m_aspect = 16.0f / 9.0f;
+
+    QMatrix4x4 m_lastVP;
+    bool m_hasVP = false;
+    QElapsedTimer m_clock;
+    QTimer *m_frameTimer = nullptr;
+
+    // 输入
+    QPoint m_pressPos, m_cursorPos;
+    bool m_leftDown = false, m_panDown = false, m_dragging = false, m_boxSelectActive = false;
+    QVector3D m_hoverCell;
+    bool m_hoverCellValid = false;
+    int m_previewModel = -1;
+
+    // 弹窗回调
+    std::function<void(const QString &)> m_onPick;
+    std::function<void(const QVector3D &)> m_onGroundClick;
+    std::function<void(const QVector3D &)> m_onGroundRightClick;
+    std::function<void(const QVector3D &)> m_onGroundOrder;
+    std::function<void(const QStringList &)> m_onBoxSelect;
+    std::function<void()> m_onTogglePlay;
+
+    // GL
+    QOpenGLShaderProgram m_worldProg, m_waterProg, m_quadProg, m_billboardProg, m_skyProg,
+        m_overlayProg;
+    QuadBatch m_quadBatch, m_billboardBatch;
+    QOpenGLVertexArrayObject m_skyVao, m_waterVao, m_overlayVao;
+    QOpenGLBuffer m_skyVbo{QOpenGLBuffer::VertexBuffer}, m_waterVbo{QOpenGLBuffer::VertexBuffer},
+        m_waterIbo{QOpenGLBuffer::IndexBuffer}, m_overlayVbo{QOpenGLBuffer::VertexBuffer};
+    int m_waterCount = 0;
+    GLuint m_fxTex = 0, m_visTex = 0;
+    int m_visW = 0, m_visH = 0;
+    std::vector<float> m_vis;
+    std::vector<unsigned char> m_seen;
+    bool m_fogDirty = true;
+    bool m_visUpload = false;
+
+    int m_lastHoverGx = -999, m_lastHoverGz = -999;
+
+    int cellKey(float x, float z) const {
+        const int gx = int((x - terrain::kMinX) / ((terrain::kMaxX - terrain::kMinX) / 50.0f));
+        const int gz = int((z - terrain::kMinZ) / ((terrain::kMaxZ - terrain::kMinZ) / 30.0f));
+        return gx * 1000 + gz;
+    }
 };
 
+}  // namespace
 
+BattleScene *createBattleScene() { return new BattleView; }
 
+void registerMapObstacles(Battlefield &field) { field.setObstacles(terrain::obstacleRects()); }
 
-BattleScene *createBattleScene() { return new GLW; }
-
-void registerMapObstacles(Battlefield &field)
-{
-    QVector<Rect> obs;
-    auto addRect=[&](double wx,double wz,double ww,double wh){
-        obs.push_back(Rect{(wx-ww*0.5+250.0)*4.0,(wz-wh*0.5+150.0)*4.0,ww*4.0,wh*4.0});
-    };
-    for (const auto &h : villageHouses()) addRect(h.x,h.z,8.0,8.0);
-    for (const auto &seg : kRanges) {
-        const double dx=seg.x2-seg.x1, dz=seg.z2-seg.z1;
-        const double len=std::sqrt(dx*dx+dz*dz);
-        const int n=qMax(1,int(len/16.0));
-        for (int i=0;i<=n;++i) {
-            const double t=double(i)/n;
-            addRect(seg.x1+dx*t, seg.z1+dz*t, 40.0, 40.0);
-        }
-    }
-    field.setObstacles(obs);
+int unitModelIndex(const QString &type, const QString &modelName) {
+    if (type == QLatin1String("tank")) return 0;
+    if (type == QLatin1String("armor")) return 1;
+    if (type == QLatin1String("artillery")) return 2;
+    if (type == QLatin1String("missile")) return 3;
+    if (type == QLatin1String("atgm") || type == QLatin1String("antiair")) return 4;
+    if (type == QLatin1String("radar")) return 5;
+    if (type == QLatin1String("infantry")) return 6;
+    if (type == QLatin1String("engineer")) return 7;
+    if (type == QLatin1String("aircraft")) return modelName == QLatin1String("uav") ? 9 : 8;
+    return 1;
 }

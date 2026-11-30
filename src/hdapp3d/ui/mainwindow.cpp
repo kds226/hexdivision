@@ -51,7 +51,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             b->setFixedWidth(96);
             const QString ty=QString::fromLatin1(t.type), mo=QString::fromLatin1(t.model);
             const int cost=t.cost;
-            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{ m_selType=ty; m_selModel=mo; m_selCost=cost; refreshTypeButtons(); });
+            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{
+                m_selType=ty; m_selModel=mo; m_selCost=cost;
+                refreshTypeButtons();
+                if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(ty,mo));
+            });
             m_typeBtns.push_back(b);
             deployRow->addWidget(b);
         }
@@ -153,10 +157,21 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             m_gl->setFogEnabled(on);
             m_btnFog->setLabel(on?QString::fromUtf8("己方视角"):QString::fromUtf8("上帝视角"));
         });
-        m_gl->setOnPick([this](const QString &id){ m_selected=id; m_gl->setSelected(id); updateInfo(); });
+        m_gl->setOnPick([this](const QString &id){
+            m_selected=id;
+            m_selection=QStringList{id};
+            m_gl->setSelection(m_selection);
+            updateInfo();
+        });
         m_gl->setOnGroundClick([this](const QVector3D &g){ onGroundClick(g); });
         m_gl->setOnGroundRightClick([this](const QVector3D &g){ onGroundRightClick(g); });
         m_gl->setOnGroundOrder([this](const QVector3D &g){ onGroundOrder(g); });
+        m_gl->setOnBoxSelect([this](const QStringList &ids){ onBoxSelect(ids); });
+        m_gl->setOnTogglePlay([this]{ togglePlay(); });
+        m_gl->setViewSide(Side::Red);
+        m_gl->setCameraZoom(95.0f);
+        m_gl->widget()->setFocusPolicy(Qt::StrongFocus);
+        if (m_mini) m_mini->setOnFocus([this](double dx,double dy){ focusCameraAt(dx,dy); });
         m_gl->setFogEnabled(true);
         m_btnFog->setLabel(QString::fromUtf8("己方视角"));
 
@@ -175,7 +190,14 @@ void MainWindow::advance(int n) { for (int i=0;i<n;++i) stepOnce(); }
 void MainWindow::combatDemo() {
     auto spawnFx=[this]{
         std::vector<SimUnit> live;
-        for (const auto &u : m_snap.units) live.push_back({u.id,QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0)),float(u.heading),0,QVector3D(),u.side,QString()});
+        for (const auto &u : m_snap.units) {
+            SimUnit su;
+            su.id=u.id;
+            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.heading=float(u.heading);
+            su.side=u.side;
+            live.push_back(su);
+        }
         for (const auto &r : live) {
             if (r.side!=Side::Red) continue;
             for (const auto &b : live) {
@@ -393,8 +415,10 @@ void MainWindow::toggleDeploy() {
             if (m_deployHint) m_deployHint->show();
             refreshTypeButtons();
             refreshDeployCells();
+            m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
             rebuildDeployView();
         } else {
+            m_gl->setDeployPreview(-1);
             refresh();
         }
     }
@@ -403,15 +427,19 @@ void MainWindow::rebuildDeployView() {
         std::vector<SimUnit> units;
         int i=0;
         for (const auto &d : m_deps) {
-            int model=1;
-            if (d.type=="tank") model=0;
-            else if (d.type=="artillery"||d.type=="atgm") model=2;
-            units.push_back({QString("D%1").arg(++i),
-                QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0)),90.0f,model,
-                QVector3D(0.62f,0.20f,0.16f),Side::Red,QString()});
+            SimUnit su;
+            su.id=QString("D%1").arg(++i);
+            su.pos=QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0));
+            su.heading=90.0f;
+            su.model=unitModelIndex(d.type,d.model);
+            su.color=QVector3D(0.62f,0.20f,0.16f);
+            su.side=Side::Red;
+            su.hp=100; su.maxHp=100; su.ammo=8; su.maxAmmo=8;
+            su.type=d.type; su.modelName=d.model;
+            units.push_back(su);
         }
         m_gl->setUnits(units);
-        m_gl->setSelected(m_selected);
+        m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
         if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetLeft));
         if (m_chipStep) m_chipStep->setValue("0");
@@ -490,8 +518,26 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
 void MainWindow::selectFirstUnit() {
     m_selected.clear();
     for (const auto &u : m_snap.units) if (u.side==Side::Red) { m_selected=u.id; break; }
-    if (m_gl) m_gl->setSelected(m_selected);
+    m_selection=m_selected.isEmpty()?QStringList():QStringList{m_selected};
+    if (m_gl) m_gl->setSelection(m_selection);
     updateInfo();
+}
+
+void MainWindow::onBoxSelect(const QStringList &ids) {
+    m_selection=ids;
+    m_selected=ids.isEmpty()?QString():ids.first();
+    if (m_gl) m_gl->setSelection(m_selection);
+    if (ids.isEmpty()) {
+        netNote(QString::fromUtf8("框选结果为空"));
+    } else {
+        netNote(QString::fromUtf8("已选中 %1 个单位").arg(ids.size()));
+    }
+    updateInfo();
+}
+
+void MainWindow::focusCameraAt(double domainX, double domainY) {
+    if (!m_gl) return;
+    m_gl->focusAt(QVector3D(float(domainX*0.3-300.0),0.0f,float(domainY*0.3-180.0)));
 }
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {
@@ -564,14 +610,21 @@ void MainWindow::refresh() {
         m_snap = m_externalSnapshot ? m_viewSnap : m_runner->snapshot();
         std::vector<SimUnit> units;
         for (const auto &u : m_snap.units) {
-            int model=1;
-            if (u.type.contains("tank")) model=0;
-            else if (u.type.contains("radar")) model=3;
-            else if (u.type.contains("artillery")||u.type.contains("missile")||u.type.contains("atgm")||u.type.contains("antiair")) model=2;
-            const QVector3D color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
-            units.push_back({u.id,QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0)),float(u.heading),model,color,u.side,u.targetId});
+            SimUnit su;
+            su.id=u.id;
+            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.heading=float(u.heading);
+            su.model=unitModelIndex(u.type,u.model);
+            su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
+            su.side=u.side;
+            su.targetId=u.targetId;
+            su.hp=u.hp; su.maxHp=u.maxHp;
+            su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
+            su.type=u.type; su.modelName=u.model;
+            units.push_back(su);
         }
         m_gl->setUnits(units);
+        m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
         QStringList fresh;
         QSet<QString> nowIds;
@@ -641,7 +694,10 @@ void MainWindow::updateInfo() {
             found=true;
         }
         if (!found) m_card->clear();
-        if (m_mini) m_mini->setSnapshot(m_snap,m_selected);
+        if (m_mini) {
+            m_mini->setSnapshot(m_snap,m_selected);
+            if (m_gl) m_mini->setCamera(m_gl->cameraCenter(),m_gl->cameraHalfHeight(),m_gl->cameraYawDegrees());
+        }
     }
 
 void MainWindow::stepOnce() {
@@ -663,6 +719,7 @@ void MainWindow::togglePlay() {
 
 void MainWindow::resetRun() {
         m_selected.clear();
+        m_selection.clear();
         if (m_runner) m_runner->reset();
         refresh();
     }
@@ -670,29 +727,45 @@ void MainWindow::resetRun() {
 void MainWindow::sendCommand(CmdType type, double heading) {
         if (m_runner==nullptr || m_selected.isEmpty()) return;
         if (m_externalSnapshot) return;
-        Side side=Side::Red;
-        Vec2 selectPos;
-        for (const auto &u : m_snap.units) if (u.id==m_selected) { side=u.side; selectPos=u.pos; }
-        QString target;
-        double best=1e18;
-        if (type==CmdType::SetTarget) {
-            for (const auto &u : m_snap.units) {
-                if (u.side==side) continue;
-                const double dx=u.pos.x-selectPos.x, dy=u.pos.y-selectPos.y;
-                const double d=dx*dx+dy*dy;
-                if (d<best) { best=d; target=u.id; }
+        QStringList ids=m_selection;
+        if (ids.isEmpty()) ids=QStringList{m_selected};
+        ids.removeAll(QString());
+        if (ids.isEmpty()) return;
+        int accepted=0, rejected=0;
+        QString firstReason;
+        for (const QString &unitId : ids) {
+            Side side=Side::Red;
+            Vec2 selectPos;
+            bool found=false;
+            for (const auto &u : m_snap.units) if (u.id==unitId) { side=u.side; selectPos=u.pos; found=true; }
+            if (!found) continue;
+            QString target;
+            double best=1e18;
+            if (type==CmdType::SetTarget) {
+                for (const auto &u : m_snap.units) {
+                    if (u.side==side) continue;
+                    const double dx=u.pos.x-selectPos.x, dy=u.pos.y-selectPos.y;
+                    const double d=dx*dx+dy*dy;
+                    if (d<best) { best=d; target=u.id; }
+                }
             }
+            Command c;
+            c.id=StepRunner::makeCommandId();
+            c.side=side; c.unitId=unitId; c.type=type; c.heading=heading; c.targetId=target;
+            if (m_client && m_client->isAccepted()) {
+                m_client->sendCommand(c);
+                accepted++;
+                continue;
+            }
+            const CommandReceipt r=m_runner->submit(c);
+            if (r.accepted) accepted++; else { rejected++; if (firstReason.isEmpty()) firstReason=r.reason; }
         }
-        Command c;
-        c.id=StepRunner::makeCommandId();
-        c.side=side; c.unitId=m_selected; c.type=type; c.heading=heading; c.targetId=target;
         if (m_client && m_client->isAccepted()) {
-            m_client->sendCommand(c);
-            m_log->append(QString::fromUtf8("<span style='color:#e0a030'>指令已发往主机</span>"));
+            netNote(QString::fromUtf8("指令已发往主机（%1 个单位）").arg(accepted));
             return;
         }
-        const CommandReceipt r=m_runner->submit(c);
-        m_log->append(r.accepted
-            ? QString("<span style='color:#e0a030'>指令 %1</span><span style='color:#8fa3b8'> 已受理，第 %2 步生效</span>").arg(c.id).arg(r.appliedStep)
-            : QString("<span style='color:#e06a5a'>指令被拒：%1</span>").arg(r.reason));
+        if (rejected==0)
+            netNote(QString::fromUtf8("指令已受理（%1 个单位）").arg(accepted));
+        else
+            netNote(QString::fromUtf8("指令部分被拒：%1 个成功，%2 个失败（%3）").arg(accepted).arg(rejected).arg(firstReason));
     }

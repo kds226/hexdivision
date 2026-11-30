@@ -30,3 +30,6 @@ SOURCES += \
     core/assets.cpp \
     ui/widgets.cpp \
     ui/mainwindow.cpp
+
+HEADERS += view/terrain.h
+SOURCES += view/terrain.cpp

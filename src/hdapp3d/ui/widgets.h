@@ -2,6 +2,8 @@
 #include <QAbstractButton>
 #include <QWidget>
 #include <QLabel>
+#include <QVector3D>
+#include <functional>
 #include <QPlainTextEdit>
 #include "domain/snapshot.h"
 #include "domain/types.h"
@@ -43,11 +45,18 @@ class MiniMap : public QWidget {
 public:
     explicit MiniMap(QWidget *parent = nullptr);
     void setSnapshot(const Snapshot &s, const QString &selected);
+    void setCamera(const QVector3D &center, float halfHeight, float yawDeg);
+    void setOnFocus(std::function<void(double,double)> f) { m_onFocus = std::move(f); }
 protected:
     void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *e) override;
 private:
     Snapshot m_snap;
     QString m_selected;
+    QVector3D m_camCenter;
+    float m_camHalf = 0.0f;
+    float m_camYaw = 45.0f;
+    std::function<void(double,double)> m_onFocus;
 };
 
 IconButton *makeButton(QWidget *parent, const QString &symbol, const QString &text);

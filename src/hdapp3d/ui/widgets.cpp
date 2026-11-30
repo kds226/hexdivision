@@ -4,6 +4,7 @@
 #include <QLineF>
 #include <QPainter>
 #include <QPen>
+#include <QMouseEvent>
 
 IconButton::IconButton(const QString &glyph, const QString &label, QWidget *parent)
     : QAbstractButton(parent), m_glyph(glyph), m_label(label)
@@ -106,6 +107,24 @@ MiniMap::MiniMap(QWidget *parent) : QWidget(parent) { setFixedHeight(170); }
 
 void MiniMap::setSnapshot(const Snapshot &s, const QString &selected) { m_snap=s; m_selected=selected; update(); }
 
+void MiniMap::setCamera(const QVector3D &center, float halfHeight, float yawDeg)
+{
+    m_camCenter = center;
+    m_camHalf = halfHeight;
+    m_camYaw = yawDeg;
+    update();
+}
+
+void MiniMap::mousePressEvent(QMouseEvent *e)
+{
+    if (!m_onFocus) { return; }
+    const QRectF r = QRectF(rect()).adjusted(1,1,-1,-1);
+    const QRectF field(r.left()+10, r.top()+28, r.width()-20, r.height()-38);
+    if (!field.contains(e->pos())) { return; }
+    m_onFocus((e->pos().x()-field.left()) / field.width() * 2000.0,
+              (e->pos().y()-field.top()) / field.height() * 1200.0);
+}
+
 void MiniMap::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
@@ -127,6 +146,20 @@ void MiniMap::paintEvent(QPaintEvent *)
         p.setBrush(c); p.setPen(Qt::NoPen);
         const double rad=(u.id==m_selected)?4.5:2.6;
         p.drawEllipse(QPointF(x,y),rad,rad);
+    }
+    if (m_camHalf > 0.0f) {
+        const double dx=(m_camCenter.x()+300.0)/600.0*2000.0;
+        const double dy=(m_camCenter.z()+180.0)/360.0*1200.0;
+        const double half=m_camHalf*3.3333;
+        const QPointF center(field.left()+dx/2000.0*field.width(), field.top()+dy/1200.0*field.height());
+        const double rx=half/2000.0*field.width();
+        const double ry=half/1200.0*field.height();
+        QPolygonF poly;
+        poly << QPointF(center.x()-rx,center.y()) << QPointF(center.x(),center.y()-ry)
+             << QPointF(center.x()+rx,center.y()) << QPointF(center.x(),center.y()+ry);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(220,230,245,190),1.2));
+        p.drawPolygon(poly);
     }
 }
 

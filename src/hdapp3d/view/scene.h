@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QStringList>
 #include <QVector3D>
 #include <QImage>
 #include <QPoint>
@@ -7,10 +8,25 @@
 #include <vector>
 #include "domain/types.h"
 
-struct SimUnit { QString id; QVector3D pos; float heading; int model; QVector3D color; Side side = Side::Red; QString targetId; };
+// 渲染层使用的单位视图状态。推演层与渲染层之间只传这个结构，不共享内部对象。
+struct SimUnit {
+    QString id;
+    QVector3D pos;
+    float heading = 0.0f;
+    int model = 0;              // 渲染模型下标，见 unitModelIndex()
+    QVector3D color;            // 保留字段：阵营色
+    Side side = Side::Red;
+    QString targetId;
+    int hp = 0;
+    int maxHp = 0;
+    int ammo = 0;
+    int maxAmmo = 0;
+    QString type;               // 领域类型标识，用于弹道种类
+    QString modelName;
+};
 
 class QWidget;
-class Battlefield;
+
 class BattleScene {
 public:
     virtual ~BattleScene() = default;
@@ -30,7 +46,25 @@ public:
     virtual void setDeployCells(const std::vector<QVector3D> &freeCells) = 0;
     virtual void setOnGroundOrder(std::function<void(const QVector3D &)> f) = 0;
     virtual void setSelected(const QString &id) = 0;
+
+    // ---- 第二批接口：多选、阵营视角、相机与小地图 ----
+    virtual void setSelection(const QStringList &ids) = 0;
+    virtual void setOnBoxSelect(std::function<void(const QStringList &)> f) = 0;
+    virtual void setOnTogglePlay(std::function<void()> f) = 0;
+    virtual void setDeployPreview(int modelIndex) = 0;
+    virtual void focusOn(const QString &id) = 0;
+    virtual void focusAt(const QVector3D &world) = 0;
+    virtual void setCameraZoom(float zoom) = 0;
+    virtual QVector3D cameraCenter() const = 0;
+    virtual float cameraHalfHeight() const = 0;
+    virtual float cameraYawDegrees() const = 0;
+    virtual void setViewSide(Side side) = 0;
+    // 部署预览用的模型编号；-1 表示无
+    virtual int deployPreviewModel() const = 0;
 };
 
 BattleScene *createBattleScene();
-void registerMapObstacles(Battlefield &field);
+void registerMapObstacles(class Battlefield &field);
+
+// 领域类型 + 型号 → 渲染模型下标。
+int unitModelIndex(const QString &type, const QString &modelName);

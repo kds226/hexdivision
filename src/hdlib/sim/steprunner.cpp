@@ -239,6 +239,18 @@ void StepRunner::phaseMove() {
                 continue;
             }
         }
+        // 目标在射程内则停车开火，脱离后继续行进。
+        bool engaging = false;
+        if (!u->targetId().isEmpty()) {
+            const Unit *target = findUnit(u->targetId());
+            if (target != nullptr && target->isAlive()) {
+                const double dx = target->position().x - u->position().x;
+                const double dy = target->position().y - u->position().y;
+                const double dist = std::sqrt(dx * dx + dy * dy);
+                engaging = dist <= u->spec().range;
+            }
+        }
+        u->setEngaging(engaging);
         u->update(1.0, m_field);
     }
 }

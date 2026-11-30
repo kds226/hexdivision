@@ -1090,6 +1090,13 @@ void main(){ FragColor = vC; }
         m_lastMs = now;
         dt = qBound(0.0f, dt, 0.08f);
         m_time += dt;
+        for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
+            RenderUnit &r = it.value();
+            float diff = r.yawGoal - r.yaw;
+            while (diff > 180.0f) { diff -= 360.0f; }
+            while (diff < -180.0f) { diff += 360.0f; }
+            r.yaw += diff * qMin(1.0f, dt * 10.0f);
+        }
 
         stepAnimation(dt);
 
@@ -1309,23 +1316,78 @@ void main(){ FragColor = vC; }
                     glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
                 }
             } else {
+                auto ruVisible=[this](const RenderUnit &u) {
+                    if (!m_fog || u.side == m_friendly) return true;
+                    for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                        const RenderUnit &f = it.value();
+                        if (f.side != m_friendly || !f.alive) continue;
+                        if ((f.pos - u.pos).lengthSquared() < 90.0f * 90.0f) return true;
+                    }
+                    return false;
+                };
+                // 交战连线：谁在打谁
+                std::vector<float> lines;
+                for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                    const RenderUnit &u = it.value();
+                    if (!u.alive || u.targetId.isEmpty() || !ruVisible(u)) continue;
+                    auto t = m_ru.constFind(u.targetId);
+                    if (t == m_ru.constEnd() || !t.value().alive || !ruVisible(t.value())) continue;
+                    float a[2], b[2];
+                    projectNd(u.pos.x(), u.pos.z(), a);
+                    projectNd(t.value().pos.x(), t.value().pos.z(), b);
+                    lines.push_back(a[0]); lines.push_back(a[1]);
+                    lines.push_back(b[0]); lines.push_back(b[1]);
+                }
+                if (!lines.empty()) {
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.35f, 0.28f, 0.75f));
+                    uploadOverlay(lines.data(), int(lines.size()));
+                    glLineWidth(1.6f);
+                    glDrawArrays(GL_LINES, 0, int(lines.size() / 2));
+                }
+                // 单位状态圈：发现目标变红，否则淡蓝
+                const float rx = 13.0f / float(qMax(1, width()));
+                const float ry = 13.0f / float(qMax(1, height()));
+                const float pulse = 0.65f + 0.35f * std::sin(m_time * 6.0f);
+                for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                    const RenderUnit &u = it.value();
+                    if (!u.alive || !ruVisible(u)) continue;
+                    float c[2];
+                    projectNd(u.pos.x(), u.pos.z(), c);
+                    std::vector<float> ring;
+                    ring.reserve(48);
+                    for (int k = 0; k < 20; ++k) {
+                        const float a = 6.2831853f * float(k) / 20.0f;
+                        ring.push_back(c[0] + std::cos(a) * rx);
+                        ring.push_back(c[1] + std::sin(a) * ry);
+                    }
+                    const bool engaged = !u.targetId.isEmpty();
+                    if (engaged) {
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.28f, 0.22f, 0.9f * pulse));
+                    } else {
+                        m_overlayProg.setUniformValue("uColor", QVector4D(0.70f, 0.82f, 1.0f, 0.38f));
+                    }
+                    uploadOverlay(ring.data(), int(ring.size()));
+                    glLineWidth(engaged ? 2.2f : 1.4f);
+                    glDrawArrays(GL_LINE_LOOP, 0, 20);
+                }
+                // 选中：金色大圈
                 for (const QString &id : m_selection) {
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd()) { continue; }
                     float c[2];
                     projectNd(it.value().pos.x(), it.value().pos.z(), c);
-                    const float rx = 26.0f / float(qMax(1, width()));
-                    const float ry = 26.0f / float(qMax(1, height()));
+                    const float srx = 26.0f / float(qMax(1, width()));
+                    const float sry = 26.0f / float(qMax(1, height()));
                     std::vector<float> ring;
                     ring.reserve(64);
                     for (int k = 0; k < 24; ++k) {
                         const float a = 6.2831853f * float(k) / 24.0f;
-                        ring.push_back(c[0] + std::cos(a) * rx);
-                        ring.push_back(c[1] + std::sin(a) * ry * 1.8f);
+                        ring.push_back(c[0] + std::cos(a) * srx);
+                        ring.push_back(c[1] + std::sin(a) * sry * 1.8f);
                     }
                     m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.84f, 0.25f, 0.95f));
                     uploadOverlay(ring.data(), int(ring.size()));
-                    glLineWidth(2.0f);
+                    glLineWidth(2.4f);
                     glDrawArrays(GL_LINE_LOOP, 0, 24);
                 }
             }

@@ -44,6 +44,10 @@ public:
     double heading() const { return m_heading; }
     void setHeading(double degrees);  // 归一化到 [0, 360)
 
+    // 最大转向角速度，单位：度/步。车体按此速度朝目标方向转动。
+    void setTurnRate(double degreesPerStep) { m_turnRate = degreesPerStep; }
+    double turnRate() const { return m_turnRate; }
+
     // 点到点行进：设置后每步朝目标点转向并前进，到达即清除。
     void setMoveTo(const Vec2 &point) { m_moveTo = point; m_hasMoveTo = true; }
     void clearMoveTo() { m_hasMoveTo = false; }
@@ -90,6 +94,7 @@ public:
 
     // 待命：为真时本步不位移。改变方向或清除覆盖即解除。
     bool isHolding() const { return m_holding; }
+    bool isEngaging() const { return m_engaging; }
     void setHolding(bool holding) { m_holding = holding; }
 
     // ---- 状态机 ----
@@ -123,6 +128,8 @@ private:
     DeathCause m_deathCause = DeathCause::None;
     QString m_overrideTarget;
     bool m_holding = false;
+    bool m_engaging = false;
+    double m_turnRate = 18.0;
     Vec2 m_moveTo{0.0, 0.0};
     bool m_hasMoveTo = false;
     int m_enduranceSteps = -1;

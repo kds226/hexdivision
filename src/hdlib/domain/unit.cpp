@@ -74,12 +74,13 @@ void Unit::activate() {
 }
 
 void Unit::setEngaging(bool engaging) {
+    m_engaging = engaging;
     if (!isAlive()) {
         return;
     }
-    if (engaging && m_state == UnitState::Moving) {
+    if (engaging) {
         m_state = UnitState::Engaging;
-    } else if (!engaging && m_state == UnitState::Engaging) {
+    } else if (m_state == UnitState::Engaging) {
         m_state = UnitState::Moving;
     }
 }
@@ -99,6 +100,12 @@ void Unit::update(double dt, const TerrainProbe &probe) {
         return;
     }
 
+    // 交战：目标在射程内时停车开火，不位移。
+    if (m_engaging) {
+        m_state = UnitState::Engaging;
+        return;
+    }
+
     // 待命：不位移，但保持存活并可交战
     if (m_holding) {
         if (m_state == UnitState::Moving) {
@@ -113,6 +120,8 @@ void Unit::update(double dt, const TerrainProbe &probe) {
         return;
     }
 
+    // 行进目标方向：MoveTo 时朝目标点，否则维持当前方向。
+    double desired = m_heading;
     if (m_hasMoveTo) {
         const double dx = m_moveTo.x - m_pos.x;
         const double dy = m_moveTo.y - m_pos.y;
@@ -126,22 +135,54 @@ void Unit::update(double dt, const TerrainProbe &probe) {
             m_state = UnitState::Stopped;
             return;
         }
-        setHeading(std::atan2(dy, dx) * 180.0 / kPi);
+        desired = std::atan2(dy, dx) * 180.0 / kPi;
     }
 
-    const double radians = m_heading * kPi / 180.0;
-    const Vec2 next{m_pos.x + std::cos(radians) * step, m_pos.y + std::sin(radians) * step};
+    // 车体转向：按最大转向角速度逼近目标方向（最短转角）。
+    double delta = desired - m_heading;
+    while (delta > 180.0) { delta -= 360.0; }
+    while (delta < -180.0) { delta += 360.0; }
+    const double maxTurn = m_turnRate * dt;
+    if (std::fabs(delta) <= maxTurn) {
+        m_heading = desired;
+    } else {
+        m_heading += (delta > 0.0 ? maxTurn : -maxTurn);
+    }
+    while (m_heading < 0.0) { m_heading += 360.0; }
+    while (m_heading >= 360.0) { m_heading -= 360.0; }
 
-    // 被阻挡时停在原地，不移动；下次转向后由 update 恢复为 Moving
-    if (probe.blocked(next)) {
-        m_state = UnitState::Stopped;
+    // 沿车头方向前进；正面被挡时依次尝试左右转向绕行。
+    auto stepTowards = [&](double headingDeg, Vec2 *out) {
+        const double rad = headingDeg * kPi / 180.0;
+        const Vec2 next{m_pos.x + std::cos(rad) * step, m_pos.y + std::sin(rad) * step};
+        if (probe.blocked(next)) {
+            return false;
+        }
+        *out = next;
+        return true;
+    };
+
+    Vec2 next;
+    if (stepTowards(m_heading, &next)) {
+        m_pos = next;
+        m_state = UnitState::Moving;
         return;
     }
 
-    m_pos = next;
-    if (m_state == UnitState::Stopped) {
-        m_state = UnitState::Moving;
+    static const double kAvoidOffsets[] = {35.0, -35.0, 70.0, -70.0, 100.0, -100.0, 140.0, -140.0};
+    for (double offset : kAvoidOffsets) {
+        const double candidate = m_heading + offset;
+        if (stepTowards(candidate, &next)) {
+            m_heading = candidate;
+            while (m_heading < 0.0) { m_heading += 360.0; }
+            while (m_heading >= 360.0) { m_heading -= 360.0; }
+            m_pos = next;
+            m_state = UnitState::Moving;
+            return;
+        }
     }
+
+    m_state = UnitState::Stopped;
 }
 
 UnitSnapshot Unit::snapshot() const {

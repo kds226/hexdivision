@@ -101,8 +101,10 @@ void TestUnit::blockedByTerrain() {
     FakeProbe probe;  // x > 100 被阻挡
     u.update(1.0, probe);
 
-    QCOMPARE(u.state(), UnitState::Stopped);
-    QCOMPARE(u.position().x, 99.0);
+    // 正面被挡时按左右转向绕行：不进入障碍，且产生侧向位移。
+    QCOMPARE(u.state(), UnitState::Moving);
+    QVERIFY(u.position().x <= 100.0 + 1e-9);
+    QVERIFY(std::fabs(u.position().y - 10.0) > 1e-6);
 }
 
 // 未到上场步号的单元不推进。

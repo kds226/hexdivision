@@ -1,4 +1,55 @@
 classDiagram
+  class Troops {
+    <<abstract>>
+    +spec() ModelSpec
+    +fight(AttackRequest) AttackOutcome
+    +requiresLineOfSight() bool
+    +canEngage(UnitDomain) bool
+    +ignoresObstacles() bool
+    +isCombatant() bool
+  }
+  class Army {
+    +fight(AttackRequest) AttackOutcome
+  }
+  class Airforce {
+    +fight(AttackRequest) AttackOutcome
+  }
+  class Tank
+  class Armor
+  class Artillery
+  class MissileLauncher
+  class Atgm
+  class Infantry
+  class Radar
+  class AntiAir
+  class Engineer
+  class Aircraft
+  class TankLight
+  class TankMedium
+  class TankHeavy
+  class AircraftAttacker
+  class AircraftBomber
+  class AircraftUav
+
+  Troops <|-- Army
+  Troops <|-- Airforce
+  Army <|-- Tank
+  Army <|-- Armor
+  Army <|-- Artillery
+  Army <|-- MissileLauncher
+  Army <|-- Atgm
+  Army <|-- Infantry
+  Army <|-- Radar
+  Army <|-- AntiAir
+  Army <|-- Engineer
+  Airforce <|-- Aircraft
+  Tank <|-- TankLight
+  Tank <|-- TankMedium
+  Tank <|-- TankHeavy
+  Aircraft <|-- AircraftAttacker
+  Aircraft <|-- AircraftBomber
+  Aircraft <|-- AircraftUav
+
   class Battlefield {
     -double m_width
     -double m_height
@@ -8,43 +59,29 @@ classDiagram
   }
   class Unit {
     -string m_id
-    -double m_x
-    -double m_y
+    -Vec2 m_pos
     -double m_speed
     -double m_heading
     -int m_hp
     -int m_ammo
-    -Unit* m_target
+    -Troops* m_weapon
     +update(double dt) void
-    +selectTarget(list~Unit~& es) void
-    +attack(Unit* t) Damage
     +isAlive() bool
   }
-  class WeaponType {
-    <<abstract>>
-    -int m_range
-    -int m_baseAttack
-    -int m_baseDefense
-    +createModel() Model*
-    +kind() string
-  }
-  class Model {
-    <<abstract>>
-    -int m_cost
-    -double m_maxSpeed
-    -int m_maxHp
-    -int m_maxAmmo
-    +newUnit() Unit*
+  class CombatResolver {
+    +resolve(Unit* a, Unit* d, ModifierChain& c, Context& ctx) Damage
   }
   class DamageModifier {
     <<interface>>
     +name() string
-    +apply(int s, const Context& c) int
+    +attackerBonus(Context& c) int
+    +defenderBonus(Context& c) int
   }
   class ModifierChain {
     -list~DamageModifier*~ m_items
     +add(DamageModifier* m) void
-    +evaluate(int base, const Context& c) int
+    +attackerTotal(Context& c) int
+    +defenderTotal(Context& c) int
   }
   class StepRunner {
     -int m_stepNo
@@ -54,23 +91,11 @@ classDiagram
     +step() void
     +report() Snapshot
   }
+
   Battlefield "1" o-- "*" Unit
-  WeaponType <|-- Tank
-  WeaponType <|-- Armor
-  WeaponType <|-- Artillery
-  WeaponType <|-- MissileLauncher
-  WeaponType <|-- ATGM
-  WeaponType <|-- Infantry
-  WeaponType <|-- Radar
-  WeaponType <|-- Aircraft
-  WeaponType <|-- AA
-  WeaponType <|-- Engineer
-  Tank <|-- TankLight
-  Tank <|-- TankMedium
-  Tank <|-- TankHeavy
-  WeaponType "1" *-- "*" Model
-  Model "1" ..> "*" Unit : 实例化
+  Unit "1" o-- "1" Troops : 持有型号
+  Unit ..> CombatResolver : 交战时使用
   ModifierChain o-- "*" DamageModifier
-  Unit ..> ModifierChain : 交战时使用
+  CombatResolver ..> ModifierChain : 取修正
   StepRunner --> Battlefield
   StepRunner ..> Unit : 驱动

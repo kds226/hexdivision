@@ -1,45 +1,76 @@
 # hexdivision
 
-可视化兵力部署与推演模拟系统（Visualized Force Deployment and Simulation System）
+> 可视化兵力部署与推演仿真系统（Visualized Force Deployment and Simulation System）
 
-0. 本仓库说明（课程项目版）
-本仓库为《计算机软件基础》课程大作业的实现仓库。系统按课程要求完成红蓝双方兵力部署、实时推演、可视化与双人联机，并配套需求、概要设计、详细设计、测试报告与过程记录。
+[![Qt](https://img.shields.io/badge/Qt-5.14.2-41CD52?logo=qt&logoColor=white)](https://www.qt.io/)
+[![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white)]()
+[![OpenGL](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl&logoColor=white)]()
+[![Tests](https://img.shields.io/badge/tests-128%20passed-brightgreen)]()
+[![Build](https://img.shields.io/badge/build-0%20warnings-blue)]()
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)]()
 
-当前 `main` 为 2.5D 等距视图版本，相对最初交付做了以下本地调整：
+红蓝双方在 2000x1200 的矩形战场上完成部署、推演与交战。系统采用 C++17 / Qt 5.14，
+自研 OpenGL 3.3 等距渲染管线，推演内核与界面完全分离；推演结果以不可变快照在界面、
+记录与联机三方共享。
 
-- 表现层由 Qt Widgets 2D 战场绘制改为 2.5D 等距 OpenGL 视图，地形、植被与单位统一为低多边形模型；
-- 新增部署阶段（预算、兵种、网格吸附）、战争迷雾、交战特效、联机与回放入口；
-- 推演内核、脚本格式、联机协议与记录格式保持不变，仍按课程设计要求实现；
-- 旧版本分别存档于 `legacy-2d`（2D 版）与 `legacy-3d`（纯 3D 版）分支，不再维护。
+![hexdivision 演示](assets/images/demo.gif)
 
-1. Introduction
-本系统模拟一场红蓝双方的实时战术对抗：想定脚本生成双方兵力，玩家在部署阶段按预算摆兵，开战后推演按固定步长自动推进，单位自动索敌、交战，玩家可对单位下达指令，并通过战争迷雾获取战场信息。系统采用 C++17 / Qt 5.14（Widgets + OpenGL + SQLite + TCP）实现，推演与界面分离，推演结果以不可变快照在界面、记录与联机三方共享。
+## 特性
 
-目前提供以下功能：
+| 模块 | 说明 |
+|---|---|
+| 2.5D 等距渲染 | 自研 QOpenGLWidget 渲染管线：实例化绘制、地形/植被/建筑/水面、迷雾可见性纹理、粒子与弹道特效 |
+| 推演内核 | 固定步长推进、确定性随机、自动索敌、伤害裁决、弹药与造价约束；与界面零依赖，可独立测试 |
+| 全局寻路 | 40 单位网格 A\* 寻路、障碍膨胀、禁止斜穿墙角、视线平滑；MoveTo 指令逐路径点行驶 |
+| 战术 AI | 按兵种分固定/前压/跟随，开局散开探图、发现敌人后接近射程开火；玩家指令可随时接管 |
+| 部署阶段 | 网格吸附、兵种与预算约束、示例部署、导出想定 |
+| 战争迷雾 | 视野、已探索记忆、敌我视角切换；迷雾在地表与模型上一致生效 |
+| 联机与回放 | 主机广播快照、客户端上传指令；SQLite 逐步记录，支持回放 |
+| 交战表现 | 状态圈（红=交战中）、交战连线、曳光弹、爆炸粒子、伤害数字与战报日志 |
 
-- 2.5D 等距战场视图：等距正交相机、平移缩放、地形与植被、单位渲染与选中高亮
-- 部署阶段：己方半场网格吸附、兵种与预算约束、一键示例部署、导出想定
-- 实时推演：固定步长推进、自动索敌、伤害裁决与修正链、弹药与造价约束
-- 单位指令：移动到指定点、待命、改向、指定攻击目标
-- 战争迷雾：视野范围、已探索区域记忆、敌我视角切换
-- 双人联机：主机监听并广播快照，客户端渲染快照并上传指令
-- 记录与回放：每步快照写入 SQLite，可按局回放
-- 战报与表现：伤害数字、曳光弹、爆炸粒子、交战事件日志
+## 截图
 
-![2.5D 等距战场](assets/images/2p5d_battle.png)
+| | |
+|---|---|
+| ![战场](assets/images/hero.png) | ![部署](assets/images/deploy.png) |
+| 交战中的 2.5D 战场 | 部署阶段（网格吸附 + 预算） |
+| ![迷雾](assets/images/fog.png) | ![AI 散开](assets/images/ai.png) |
+| 战争迷雾与选中单位 | 战术 AI 开局散开推进 |
 
-![部署网格](assets/images/deploy_grid.png)
+## 架构
 
-![战争迷雾与选中的单位](assets/images/fog_combat.png)
+![分层结构](assets/images/fig-architecture.png)
 
-2. Quick Start
-2.1 环境要求
+```text
+src/
+├── hdlib/                  推演内核静态库（无界面依赖，可独立测试）
+│   ├── domain/             单元、武器、战场、索敌、伤害裁决
+│   ├── sim/                固定步长推演、想定脚本、战术 AI
+│   ├── nav/                全局寻路网格（A* + 视线平滑）
+│   ├── core/ infra/        日志、SQLite 记录
+│   ├── net/                TCP 协议、主机、客户端
+│   └── ...
+├── hdapp3d/                2.5D 客户端
+│   ├── app/                入口与命令行参数
+│   ├── view/               地形数据、OpenGL 场景、相机、迷雾、特效
+│   ├── ui/                 主窗口、自绘控件、小地图
+│   ├── core/               资源路径解析
+│   └── assets/             模型、字体、想定脚本
+└── tests/                  Qt Test 单元测试（14 套件 128 项）
+```
 
-- Windows 10/11 64 位
-- Qt 5.14.2（MinGW 7.3 64 位套件）、MinGW-w64 GCC 7.3
-- 本机约定 Qt 安装于 `E:\Qt`，命令行入口 `E:\Qt\qt-env.cmd`（仅注入 PATH）
+分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，包含任何界面头文件即编译失败；
+`hdapp3d` 只做表现与交互。快照、指令、脚本格式由推演、记录、联机三方共享。
 
-2.2 Build From Source
+## 快速开始
+
+### 环境
+
+- Windows 10/11 x64
+- Qt 5.14.2（MinGW 7.3 64-bit 套件）与 MinGW-w64 GCC 7.3
+- 本机约定 Qt 安装于 `E:\Qt`，命令行入口 `E:\Qt\qt-env.cmd`
+
+### 构建
 
 ```bash
 cd build
@@ -50,100 +81,82 @@ mingw32-make -j4
 产物：
 
 - `build/hdapp3d/release/hddivision3d.exe`：2.5D 主程序
-- `build/tests/release/tests.exe`：单元测试（14 套件 128 项）
-- `build/hdlib/release/libhdlib.a`：静态库
+- `build/tests/release/tests.exe`：单元测试
+- `build/hdlib/release/libhdlib.a`：推演内核静态库
 
-2.3 运行
+### 运行与测试
 
 ```bash
-./build/hdapp3d/release/hddivision3d.exe
+./build/hdapp3d/release/hddivision3d.exe      # 启动游戏
+./build/tests/release/tests.exe               # 运行 128 项单元测试
 ```
 
-程序自带以下调试参数：
+无界面冒烟（用于截图/CI）：
 
-| 参数 | 说明 |
+```bash
+./build/hdapp3d/release/hddivision3d.exe --deploydemo --deployauto --deploystart --steps 240 --god --hud shot.png
+```
+
+### 常用命令行参数
+
+| 参数 | 作用 |
 |---|---|
-| `--hud <png>` | 3 秒后截整窗并退出 |
-| `--shot <png>` | 截视口并退出 |
-| `--steps <n>` | 启动后先推演 n 步 |
-| `--god` | 关闭战争迷雾 |
-| `--deploydemo / --deployauto / --deploystart` | 部署演示 / 自动部署 / 自动部署后开战 |
-| `--host <port> / --join <host:port>` | 作为主机开房 / 作为客户端加入 |
-| `--play` | 自动按 250ms 步进 |
-| `--replay` | 回放最近一局记录 |
+| `--steps N` | 直接推进 N 步 |
+| `--god` | 上帝视角（关闭迷雾） |
+| `--deploydemo / --deployauto / --deploystart` | 部署演示 / 自动部署 / 部署后开战 |
+| `--selectfirst` | 选中第一个红方单位 |
+| `--movetest` | 对首个单位下发一次 MoveTo 指令 |
+| `--host PORT / --join HOST` | 开房 / 加入联机 |
+| `--replay` | 回放最近一局 |
+| `--hud PATH / --shot PATH` | 保存带 HUD 截图 / 纯场景截图后退出 |
+| `--play` | 自动开始推演 |
+| `--combatdemo` | 持续播放交战特效 |
 
-鼠标操作：
+## 操作
 
 | 操作 | 效果 |
 |---|---|
-| 左键点选单位 | 选中，车底显示金色方框，右侧显示单位卡 |
-| 右键点地面 | 已选中单位向该点行进，到达后自动待命 |
-| 左键/中键/右键拖拽 | 平移战场 |
-| 滚轮 | 缩放（视野半高 55–260） |
+| 左键点单位 / 拖框 | 选中 / 框选 |
+| 右键点地面 | MoveTo（A\* 寻路，自动绕障） |
+| 左键/中键/右键拖拽 | 平移相机；滚轮/方向键缩放与平移 |
+| Q / E | 旋转视点（±15°） |
+| 空格 | 开始 / 暂停 |
+| 小地图点击 | 相机跳转 |
+| 顶栏按钮 | 部署、待命、改向 90°、指定目标、取消覆盖、开房/加入/回放 |
 
-部署流程：点击顶栏“部署”进入部署模式，选择兵种，在红方半场绿色网格处点击放置（自动吸附到格心），右键删除；完成后点击“⚔ 开战”，系统用部署结果替换红方并与脚本中的蓝方开始推演。
+## 测试与质量
 
-3. 当前状态与已知问题
-| 项 | 状态 |
-|---|---|
-| 构建 | 可构建，hdlib + hdapp3d 全量重编 0 错误 0 警告 |
-| 单元测试 | 14 套件 128 项全部通过 |
-| 主程序 | 可运行：2.5D 视图、部署（网格吸附）、推演、多选与框选、键盘与小地图控制、联机、回放 |
-| 交付文档 | md 正文已同步，四份 PDF 仍为旧版，需重出 |
-| 小组分工 | 未填写 |
+- `tests.exe`：14 套件 128 项，覆盖几何、单元、武器、战斗、索敌、脚本、推演、寻路、AI、联机协议、SQLite 记录、Worker 线程等；
+- 构建脚本无警告（`-Wall -Wextra`）；
+- 推演确定性：同脚本 + 同指令 + 同种子结果一致；
+- 快照/指令/脚本三类共享结构改动需同步界面、记录、联机并补测试，规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-当前版本问题较多，距离可玩仍有差距：
-
-- 缺陷：MoveTo 已接入全局 A* 寻路与路径跟随，动态障碍导致重算失败时会退回局部避障，复杂地形仍可能卡住；部署与选中为 2D 叠层，边角情形仍需验收。
-- 表现：地形已重做（树、田、路、水、山），单位换成 10 类兵种模型，但素材种类仍有限，与商业 RTS 存在明显差距。
-- 性能：渲染改为实例化，迷雾改为可见性纹理采样，较上一版明显改善；低配机器仍需复测。
-- 测试：128 项均为 hdlib 单元测试，界面与联机缺少自动化测试，依赖手动清单。
-- 交付：需求、概要设计、详细设计、测试报告四份 PDF 未重出，小组分工表未填写。
-
-4. 代码结构
-```text
-src/
-├── hdlib/                 与界面无关的静态库，可独立测试
-│   ├── domain/            单元、武器、战场、索敌、伤害裁决
-│   ├── sim/               步进器、脚本加载
-│   ├── core/ infra/       日志、SQLite 记录
-│   └── net/               协议、主机、客户端
-├── hdapp3d/               2.5D 客户端
-│   ├── app/main.cpp       入口与调试参数
-│   ├── view/              场景渲染与相机；terrain.* 为地形/布景/障碍纯数据
-│   ├── ui/                主窗口、自绘控件
-│   ├── core/assets.*      资源路径解析
-│   └── assets/            模型、字体、想定脚本
-└── tests/                 Qt Test 套件
-```
-
-底层 `hdlib` 按课程要求实现：单元与武器模型、矩形战场与障碍、索敌与伤害裁决、脚本加载、固定步长推演、联机协议与记录。快照、指令、脚本格式由界面、记录、联机三处共用，修改时须三处同步并补充单元测试；这部分为课程要求的主体，非必要不改动。
-
-上层 `hdapp3d` 只做表现与交互：`view/terrain` 提供地形、植被与障碍数据；`view/scene` 负责实例化渲染、相机、迷雾与特效；`ui/mainwindow` 负责推演控制、部署与联机，`ui/widgets` 负责自绘控件。玩法与表现改动集中在这一层。
-
-5. 分支与提交
-- `main`：唯一开发分支。合并前必须可构建且 128 项单元测试通过。
-- `legacy-2d`、`legacy-3d`：历史版本存档，不在其上开发。
-- 开发分支命名：`feat/<模块>-<简述>`，例如 `feat/view-bridge`、`feat/ui-deploy-grid`。
-- 提交信息格式：`<type>(<scope>): <中文简述>`，例如 `fix(view): 修正单位朝向`、`docs: 更新测试报告`。
-- 推送前本地构建并运行 `build/tests/release/tests.exe`，保持 `git status` 干净。
-
-6. 文档与素材
-文档位于 `docs/`：
+## 文档
 
 | 文档 | 内容 |
 |---|---|
-| `requirements.md` | 需求规格：功能域、约束、型号表、脚本格式 |
-| `design.md` | 概要设计：四层结构、16 个模块与依赖关系 |
-| `detailed-design.md` | 详细设计：数据结构、接口与算法 |
-| `test-report.md` | 测试报告：环境、用例与缺陷记录 |
-| `view-migration.md` | 视图演进记录（2D → 3D → 2.5D）与已知问题 |
-| `records.md` | 阶段进度、待办与变更记录 |
-| `src/hdapp3d/README.md` | 客户端构建、参数、操作、联机与部署细节 |
+| [需求规格说明书](docs/requirements.md) · [PDF](docs/HD-SRS-001-requirements-v0.3.pdf) | 功能域、约束、型号表、脚本格式、追踪矩阵 |
+| [概要设计说明书](docs/design.md) · [PDF](docs/HD-HLD-001-design-v0.2.pdf) | 四层结构、模块划分与依赖、接口与数据设计 |
+| [详细设计说明书](docs/detailed-design.md) · [PDF](docs/HD-DLD-001-detailed-design-v0.2.pdf) | 数据结构、接口签名、关键算法 |
+| [测试报告](docs/test-report.md) · [PDF](docs/HD-STR-001-test-report-v0.2.pdf) | 环境、用例、缺陷与手动测试清单 |
+| [过程记录](docs/records.md) | 阶段进度、变更记录与待办 |
+| [视图演进](docs/view-migration.md) | 2D → 3D → 2.5D 的演进与取舍 |
 
-素材说明：
+## 素材与致谢
 
-- 3D 模型来自 Quaternius（CC0），字体为 Rajdhani 与 ZCOOL（OFL），想定脚本为自写。
-- 全部素材位于 `src/hdapp3d/assets/`（约 21MB），已随仓库提交：`models/units2/` 为 10 类兵种模型，`models/` 下另有植被、建筑、山体。模型为 ASCII 格式的 `.obj`，`.gitignore` 中的 `*.obj` 规则针对编译产物，已为素材目录添加例外。
-- 运行期资源查找顺序：程序同级 `assets/` → 源码树 `src/hdapp3d/assets/`；分发时需一并携带 `assets/`。
-- 不使用商业游戏素材；课程课件原件不入库、不外传。
+- 3D 模型：Quaternius（CC0）；字体：Rajdhani、ZCOOL（OFL）；想定脚本自写；
+- 不使用商业游戏素材，课程课件与教师材料不入库；
+- 全部素材位于 `src/hdapp3d/assets/`（约 21 MB），随仓库提交。
+
+## 已知限制
+
+- 单位之间没有碰撞，拥堵时会重叠；寻路网格只含静态障碍；
+- 火炮为固定单位，暂不支持转移阵地与架设表现；
+- 目标选择按距离最近，尚无兵种优先级；
+- 无音效与 BGM；仅一张想定地图；
+- UI 与联机仅有手动测试清单，尚无自动化测试。
+
+## 分支
+
+- `main`：当前开发分支（2.5D 版本）；
+- `legacy-2d` / `legacy-3d`：历史版本存档，不再维护。

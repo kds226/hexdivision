@@ -3,9 +3,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档编号 | HD-HLD-001 |
-| 版本 | v0.1 |
+| 版本 | v0.2 |
 | 状态 | 草稿 |
-| 依据 | 《软件需求规格说明书》HD-SRS-001 v0.2 |
+| 依据 | 《软件需求规格说明书》HD-SRS-001 v0.3 |
 | 编写日期 | 2026-11-28 |
 
 ## 1 引言
@@ -73,17 +73,20 @@
 | 14 | `ui/mainwindow` | 表现 | 主窗口：推演控制、部署、指令与日志 | UI |
 | 15 | `view/scene` | 表现 | 2.5D 等距场景：地形、植被、单位渲染与相机 | UI、MAP |
 | 16 | `ui/widgets` | 表现 | 自绘控件：图标按钮、状态块、单位卡、小地图 | UI |
+| 17 | `nav/navgrid` | 推演 | 全局寻路：障碍膨胀、A* 搜索、视线平滑 | MOVE |
+| 18 | `sim/stepworker` | 推演 | 推演线程门面：后台推进与快照投递 | CONC |
+| 19 | `view/terrain` | 表现 | 地形高度场、地表颜色、植被/建筑/山体布景、障碍矩形 | MAP、UI |
 
-表现层工程为 `src/hdapp3d`，另有 `app/main.cpp`（入口）与 `core/assets`（资源路径解析）两个辅助文件，不单列为模块。视图当前为等距正交 2.5D（固定方位俯角、平移缩放），单位与地形同为低多边形模型；地形、水面、桥面与布景数据在 `view/terrain` 模块，渲染在 `view/scene`。
+表现层工程为 `src/hdapp3d`，另有 `app/main.cpp`（入口）与 `core/assets`（资源路径解析）两个辅助文件，不单列为模块。视图为等距正交 2.5D，默认方位 90°、俯角 38°（地图东向右、南向下，Q/E 可旋转），支持平移与缩放；单位与地形同为低多边形模型。地形数据在 `view/terrain`，渲染、相机、迷雾与特效在 `view/scene`。
 
 **与课程第 2 章第 13 页的五模块划分对应**：课件把作战推演系统分为战场环境、兵力管理、作战决策、
-武器系统、战场记录五块。本项目的 16 个模块是这五块在实现层的细分，对应关系如下，便于评审时对账。
+武器系统、战场记录五块。本项目的 19 个模块是这五块在实现层的细分，对应关系如下，便于评审时对账。
 
 | 课程的五大模块 | 本项目对应的模块 |
 |---|---|
-| 战场环境模块 | `domain/geometry`、`domain/battlefield`、`view/scene` |
+| 战场环境模块 | `domain/geometry`、`domain/battlefield`、`view/terrain`、`view/scene` |
 | 兵力管理模块 | `domain/weapon`、`domain/unit`、`sim/scriptloader` |
-| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner` |
+| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner`、`nav/navgrid` |
 | 武器系统模块 | `domain/weapon` 的型号层、`domain/combat` 的修正项链 |
 | 战场记录模块 | `infra/recordstore`、`core/log`、`ui/widgets` 的报告区 |
 
@@ -94,11 +97,12 @@
 | `ui/mainwindow` | `view/scene`、`ui/widgets`、`sim/steprunner`、`net/server`、`net/client` | 组装与信号槽 |
 | `view/scene` | `domain/battlefield`、`domain/unit` | 只读 |
 | `ui/widgets` | `sim/steprunner`、`domain/unit` | 只读快照 |
-| `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting`、`net/protocol` | 调用；快照交协议层序列化 |
+| `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting`、`nav/navgrid`、`net/protocol` | 调用；快照交协议层序列化 |
 | `sim/scriptloader` | `domain/weapon`、`domain/battlefield` | 构造对象 |
 | `domain/combat` | `domain/unit`、`domain/weapon` | 只读 |
 | `domain/unit` | `domain/weapon` | 只读型号数据 |
 | `domain/targeting` | `domain/unit`、`domain/battlefield` | 只读 |
+| `nav/navgrid` | `domain/battlefield` | 只读 |
 | 各层 | `core/log` | 单向调用 |
 | `domain/geometry` | **无**（仅标准库数学） | — |
 | `domain/battlefield`、`domain/targeting` | `domain/geometry` | 只读调用 |
@@ -112,10 +116,10 @@
 
 | 目录 | 内容 |
 |---|---|
-| `tests/` | 单元测试工程，用 Qt Test（`QT += testlib`），按被测模块命名 `test_<模块>.cpp` |
+| `tests/` | 单元测试工程，用 Qt Test（`QT += testlib`），按被测模块命名 `tst_<模块>.cpp` |
 | `tests/main.cpp` | 测试入口，聚合各测试类 |
 
-可测性由分层保证：领域层不依赖 Qt Widgets，五个领域模块都能脱离界面直接构造与断言。
+可测性由分层保证：领域层不依赖 Qt Widgets，六个领域模块都能脱离界面直接构造与断言。
 基础层中 `core/log` 与 `infra/*` 允许在测试中被替换或跳过（数据库用临时文件、网络用回环）。
 
 ## 4 模块设计
@@ -193,7 +197,7 @@
 | 弱内聚 | 课件的例子 | 本项目的规避做法 |
 |---|---|---|
 | 时间内聚 | 把初始化作战地图、加载部队数据库、初始化通信模块放进同一模块，只因为它们都在启动时执行 | **不设「系统初始化模块」**。各模块自管初始化：战场尺寸由 `Battlefield` 构造时给定，型号表是编译期常量，联机端口由 `net/server` 在启动时打开。没有一个模块是因为"同时执行"而聚合的 |
-| 偶然内聚 | 把打印系统时间、初始化地图、统计作战单元数量塞进同一个模块 | **不设 `utils` / `common` / `misc` 这类大杂烩模块**。当前 16 个模块之外没有工具模块；将来若出现确实被多处复用的纯函数，放入 `domain/geometry` 或 `core/log`，两者都有明确的功能边界 |
+| 偶然内聚 | 把打印系统时间、初始化地图、统计作战单元数量塞进同一个模块 | **不设 `utils` / `common` / `misc` 这类大杂烩模块**。当前 19 个模块之外没有工具模块；将来若出现确实被多处复用的纯函数，放入 `domain/geometry` 或 `core/log`，两者都有明确的功能边界 |
 
 这两条是本项目在模块划分上刻意保持克制的证据：宁可不建模块，也不建一个说不清职责的模块。
 
@@ -295,7 +299,7 @@ public:
 ### 7.2 脚本
 
 脚本格式见需求文档附录 B。加载流程：读文件 → 解析 JSON → 逐条校验（字段完整、型号存在、
-位置在本方半场）→ 汇总造价并与上限比较 → 全部通过才构造单元。
+位置在本方半场）→ 汇总造价并与上限比较 → 全部通过才构造单元；构造后由 `StepRunner` 初始化战术 AI（兵种分工、散开位置、视野搜索）。
 
 ### 7.3 数据库表
 

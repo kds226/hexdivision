@@ -2,6 +2,9 @@
 
 QT += core gui widgets opengl svg network sql
 
+# Qt 6 把 QOpenGLWidget 拆到独立模块 openglwidgets；该模块名在 Qt 5 下不存在。
+greaterThan(QT_MAJOR_VERSION, 5): QT += openglwidgets
+
 CONFIG += c++17
 CONFIG -= app_bundle
 
@@ -12,10 +15,12 @@ QMAKE_CXXFLAGS += -Wall -Wextra
 
 INCLUDEPATH += $$PWD $$PWD/../hdlib
 
+# 用相对路径链接 hdlib：影子构建下源码路径可能含非 ASCII 字符（如中文目录名），
+# qmake 生成的绝对路径在链接阶段会被按 ANSI 解释而找不到库。
 CONFIG(debug, debug|release) {
-    LIBS += -L$$OUT_PWD/../hdlib/debug -lhdlib
+    LIBS += -L../hdlib/debug -lhdlib
 } else {
-    LIBS += -L$$OUT_PWD/../hdlib/release -lhdlib
+    LIBS += -L../hdlib/release -lhdlib
 }
 
 HEADERS += \

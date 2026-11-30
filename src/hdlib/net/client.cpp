@@ -8,10 +8,14 @@ GameClient::GameClient(QObject *parent) : QObject(parent) {
     connect(m_socket, &QTcpSocket::connected, this, &GameClient::onConnected);
     connect(m_socket, &QTcpSocket::readyRead, this, &GameClient::onReadyRead);
     connect(m_socket, &QTcpSocket::disconnected, this, &GameClient::onDisconnected);
-    connect(m_socket, QOverload<QAbstractSocket::SocketError>::of(&QTcpSocket::error),
-            this, [this](QAbstractSocket::SocketError) {
-                emit errorOccurred(m_socket->errorString());
-            });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const auto errorSignal = &QAbstractSocket::errorOccurred;
+#else
+    const auto errorSignal = QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::error);
+#endif
+    connect(m_socket, errorSignal, this, [this](QAbstractSocket::SocketError) {
+        emit errorOccurred(m_socket->errorString());
+    });
 }
 
 GameClient::~GameClient() {

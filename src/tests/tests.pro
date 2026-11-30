@@ -13,10 +13,11 @@ QMAKE_CXXFLAGS += -Wall -Wextra
 
 INCLUDEPATH += $$PWD/../hdlib
 
+# 与 hdapp3d.pro 同理：相对路径链接，避开含中文的绝对路径。
 CONFIG(debug, debug|release) {
-    LIBS += -L$$OUT_PWD/../hdlib/debug -lhdlib
+    LIBS += -L../hdlib/debug -lhdlib
 } else {
-    LIBS += -L$$OUT_PWD/../hdlib/release -lhdlib
+    LIBS += -L../hdlib/release -lhdlib
 }
 
 HEADERS += \

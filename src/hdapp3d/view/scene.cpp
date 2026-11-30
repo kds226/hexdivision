@@ -1578,12 +1578,13 @@ void main(){ FragColor = vC; }
             return;
         }
         QVector3D before;
-        const bool hasBefore = screenToGround(e->pos(), before);
+        const QPoint cursor = e->position().toPoint();
+        const bool hasBefore = screenToGround(cursor, before);
         const float f = std::pow(0.88f, float(delta) / 120.0f);
         m_zoomGoal = qBound(24.0f, m_zoomGoal * f, 170.0f);
         if (hasBefore) {
             QVector3D after;
-            if (groundAt(e->pos(), m_zoomGoal, m_targetGoal, after)) {
+            if (groundAt(cursor, m_zoomGoal, m_targetGoal, after)) {
                 m_targetGoal += before - after;
                 m_targetGoal.setY(0.0f);
                 clampTarget();

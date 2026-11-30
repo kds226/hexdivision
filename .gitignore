@@ -74,3 +74,8 @@ _work/
 
 # 模型素材（ASCII OBJ 正文，不是编译产物）
 !src/hdapp3d/assets/**/*.obj
+
+# ---- 课程课件与教师材料（版权归授课教员，仅本地参考，不入库） ----
+course/
+**/原页截图/
+docs/_tmp*

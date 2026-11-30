@@ -4,6 +4,7 @@
 // 一步的顺序固定为：投放 → 推进 → 索敌 → 裁决 → 清理与快照，顺序改变会改变结果。
 // 随机数发生器由本类持有并逐局播种，不使用全局实例。
 
+#include <QHash>
 #include <QRandomGenerator>
 #include <QString>
 #include <QVector>
@@ -73,6 +74,21 @@ private:
     void phaseResolve();
     void phaseCleanup();
     double nextRandomFactor();
+
+    // 简单战术 AI：按兵种分前压/跟随/固定，开局散开，发现目标后接近到射程内。
+    struct AiOrder {
+        int role = 1;      // 0=固定，1=前压，2=跟随
+        Vec2 scout{0.0, 0.0};
+        double fx = 1.0;
+        double fy = 0.0;
+        bool scoutDone = false;
+        bool playerControlled = false;
+        int nextDecision = 0;
+    };
+    void setupAi();
+    void runAi();
+    void issueNavMove(Unit *unit, const Vec2 &goal);
+    QHash<QString, AiOrder> m_ai;
 
     Battlefield m_field;
     Log *m_log = nullptr;

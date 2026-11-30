@@ -8,6 +8,7 @@ class TestStepRunner : public QObject {
 
 private slots:
     void buildsUnitsFromScript();
+    void aiSpreadsAndHoldsArtillery();
     void spawnsAtScriptedStep();
     void unitsAdvanceEachStep();
     void engagesAndDamages();

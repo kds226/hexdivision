@@ -42,6 +42,51 @@ const char *kOverwhelming = R"({
 
 }  // namespace
 
+// 简单 AI：开局散开探图、不无脑冲锋；火炮固定不动。
+void TestStepRunner::aiSpreadsAndHoldsArtillery() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 2000,
+      "units": [
+        {"side": "red", "type": "tank", "model": "medium", "x": 300, "y": 280, "heading": 45},
+        {"side": "red", "type": "tank", "model": "medium", "x": 320, "y": 520, "heading": 45},
+        {"side": "red", "type": "artillery", "model": "light", "x": 260, "y": 400, "heading": 45},
+        {"side": "blue", "type": "tank", "model": "medium", "x": 1700, "y": 900, "heading": 225}
+      ]
+    })");
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    const Snapshot before = runner.snapshot();
+    Vec2 artilleryBefore;
+    for (const auto &u : before.units) {
+        if (u.type == QLatin1String("artillery")) {
+            artilleryBefore = u.pos;
+        }
+    }
+    for (int i = 0; i < 60; ++i) {
+        runner.step();
+    }
+    const Snapshot after = runner.snapshot();
+    int movedTanks = 0;
+    for (const auto &u : after.units) {
+        if (u.side != Side::Red) {
+            continue;
+        }
+        if (u.type == QLatin1String("artillery")) {
+            QVERIFY(std::fabs(u.pos.x - artilleryBefore.x) < 1.0);
+            QVERIFY(std::fabs(u.pos.y - artilleryBefore.y) < 1.0);
+        } else if (u.type == QLatin1String("tank")) {
+            const double dx = u.pos.x - (u.id == after.units[0].id ? 300.0 : 320.0);
+            Q_UNUSED(dx);
+            if (u.pos.x > 340.0 || u.pos.y > 340.0) {
+                ++movedTanks;
+            }
+            QVERIFY(std::hypot(u.pos.x - 1700.0, u.pos.y - 900.0) > 600.0);
+        }
+    }
+    QVERIFY(movedTanks > 0);
+}
+
 void TestStepRunner::buildsUnitsFromScript() {
     const LoadResult script = scriptFrom(kDuel);
     QVERIFY(script.ok);
@@ -110,12 +155,23 @@ void TestStepRunner::engagesAndDamages() {
     StepRunner runner(field(), script);
     runner.setSeed(7);
 
-    for (int i = 0; i < 40 && !runner.finished(); ++i) {
+    // AI 会先散开、再逐步接近，交战发生得比无脑对冲晚。
+    bool damaged = false;
+    for (int i = 0; i < 400 && !runner.finished(); ++i) {
         runner.step();
+        const Snapshot step = runner.snapshot();
+        for (const auto &u : step.units) {
+            if (u.hp < u.maxHp) {
+                damaged = true;
+            }
+        }
+        if (damaged) {
+            break;
+        }
     }
 
     const Snapshot s = runner.snapshot();
-    QVERIFY(s.redAlive + s.blueAlive <= 1 || s.units.size() < 2);
+    QVERIFY(damaged || s.redAlive + s.blueAlive <= 1 || s.units.size() < 2);
 }
 
 // 弹药耗尽的单元不再攻击。

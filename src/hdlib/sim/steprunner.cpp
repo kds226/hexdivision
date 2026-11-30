@@ -29,6 +29,7 @@ StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
     }
     m_script = script;
     buildUnits(script);
+    setupAi();
 }
 
 StepRunner::~StepRunner() = default;
@@ -125,6 +126,10 @@ CommandReceipt StepRunner::submit(const Command &command) {
         }
     }
 
+    if (m_ai.contains(unit->id())) {
+        m_ai[unit->id()].playerControlled = true;
+    }
+
     m_pending.append(command);
     receipt.accepted = true;
     return receipt;
@@ -202,6 +207,161 @@ void StepRunner::applyCommands() {
     m_pending.clear();
 }
 
+void StepRunner::setupAi()
+{
+    m_ai.clear();
+
+    Vec2 own[2] = {{0.0, 0.0}, {0.0, 0.0}};
+    int ownN[2] = {0, 0};
+    for (const auto &u : m_units) {
+        if (!u->isAlive()) continue;
+        const int side = u->side() == Side::Red ? 0 : 1;
+        own[side].x += u->position().x;
+        own[side].y += u->position().y;
+        ++ownN[side];
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (ownN[i] > 0) { own[i].x /= ownN[i]; own[i].y /= ownN[i]; }
+    }
+
+    QHash<int, int> seen;
+    for (const auto &u : m_units) {
+        if (!u->isAlive()) continue;
+        const int side = u->side() == Side::Red ? 0 : 1;
+        const double dx = own[1 - side].x - own[side].x;
+        const double dy = own[1 - side].y - own[side].y;
+        const double len = std::sqrt(dx * dx + dy * dy);
+        const double fx = len > 1e-6 ? dx / len : 1.0;
+        const double fy = len > 1e-6 ? dy / len : 0.0;
+        const double rx = -fy;
+        const double ry = fx;
+
+        AiOrder order;
+        const QString &type = u->spec().type;
+        if (type == QLatin1String("artillery") || type == QLatin1String("radar")) {
+            order.role = 0;
+        } else if (type == QLatin1String("infantry") || type == QLatin1String("engineer")
+                   || type == QLatin1String("atgm") || type == QLatin1String("antiair")) {
+            order.role = 2;
+        }
+        const int idx = seen[side]++;
+        const double lateral = (double(idx) - 1.5) * 70.0;
+        const double depth = order.role == 1 ? len * 0.30 : (order.role == 2 ? len * 0.12 : 0.0);
+        order.scout.x = u->position().x + fx * depth * 0.0 + rx * lateral;
+        order.scout.y = u->position().y + fy * depth * 0.0 + ry * lateral;
+        order.scout.x = qBound(60.0, order.scout.x, m_field.width() - 60.0);
+        order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
+        // 先横向散开，再按角色向前推进一段。
+        order.scout.x += fx * depth;
+        order.scout.y += fy * depth;
+        order.scoutDone = (order.role == 0);
+        order.fx = fx;
+        order.fy = fy;
+
+        m_ai.insert(u->id(), order);
+        if (order.role == 0) {
+            u->setHolding(true);
+        }
+    }
+}
+
+void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
+{
+    NavGrid grid(m_field, 40.0, 10.0);
+    std::vector<Vec2> path;
+    if (grid.findPath(unit->position(), goal, path) && !path.empty()) {
+        unit->setPath(path, goal);
+        unit->setHolding(false);
+        return;
+    }
+    unit->setMoveTo(goal);
+    unit->setHolding(false);
+}
+
+void StepRunner::runAi()
+{
+    for (const auto &u : m_units) {
+        if (!u->isAlive()) continue;
+        Unit *unit = u.get();
+        auto it = m_ai.find(unit->id());
+        if (it == m_ai.end()) {
+            AiOrder order;
+            order.scout = unit->position();
+            order.scoutDone = false;
+            it = m_ai.insert(unit->id(), order);
+        }
+        AiOrder &order = it.value();
+        if (order.playerControlled) continue;
+
+        const Unit *target = nullptr;
+        if (!unit->targetId().isEmpty()) {
+            target = findUnit(unit->targetId());
+        }
+        // 武器射程内才有 targetId；AI 需要更早发现敌人，按视野半径另行搜索。
+        if (target == nullptr || !target->isAlive()) {
+            target = nullptr;
+            double best = 420.0;
+            for (const auto &candidate : m_units) {
+                if (!candidate->isAlive() || candidate->side() == unit->side()) {
+                    continue;
+                }
+                const double dx = candidate->position().x - unit->position().x;
+                const double dy = candidate->position().y - unit->position().y;
+                const double dist = std::sqrt(dx * dx + dy * dy);
+                if (dist < best && !m_field.blockedSegment(unit->position(), candidate->position())) {
+                    best = dist;
+                    target = candidate.get();
+                }
+            }
+        }
+        const bool hasTarget = target != nullptr && target->isAlive();
+        const double range = unit->spec().range;
+
+        if (hasTarget) {
+            const double dx = target->position().x - unit->position().x;
+            const double dy = target->position().y - unit->position().y;
+            const double dist = std::sqrt(dx * dx + dy * dy);
+            if (order.role != 0 && dist > range * 0.85 && m_stepNo >= order.nextDecision) {
+                issueNavMove(unit, target->position());
+                order.nextDecision = m_stepNo + 45;
+            }
+            continue;
+        }
+
+        if (order.role == 0) { unit->setHolding(true); continue; }
+        if (order.scoutDone) {
+            // 到达散开位置后短暂停留，再沿进攻方向推进一段，形成边散开边探图的节奏。
+            if (m_stepNo >= order.nextDecision) {
+                Vec2 next{order.scout.x + order.fx * 150.0, order.scout.y + order.fy * 150.0};
+                next.x = qBound(60.0, next.x, m_field.width() - 60.0);
+                next.y = qBound(60.0, next.y, m_field.height() - 60.0);
+                const double ndx = next.x - unit->position().x;
+                const double ndy = next.y - unit->position().y;
+                if (std::sqrt(ndx * ndx + ndy * ndy) > 40.0) {
+                    order.scout = next;
+                    order.scoutDone = false;
+                    order.nextDecision = m_stepNo + 80;
+                    issueNavMove(unit, order.scout);
+                    continue;
+                }
+            }
+            unit->setHolding(true);
+            continue;
+        }
+
+        const double dx = order.scout.x - unit->position().x;
+        const double dy = order.scout.y - unit->position().y;
+        if (std::sqrt(dx * dx + dy * dy) < 24.0) {
+            order.scoutDone = true;
+            unit->setHolding(true);
+            continue;
+        }
+        if (!unit->hasPath() && !unit->hasMoveTo()) {
+            issueNavMove(unit, order.scout);
+        }
+    }
+}
+
 void StepRunner::step() {
     if (m_finished) {
         return;
@@ -216,6 +376,7 @@ void StepRunner::step() {
     ++m_stepNo;
     applyCommands();
     phaseSpawn();
+    runAi();
     phaseMove();
     phaseTarget();
     phaseResolve();

@@ -26,6 +26,7 @@ HEADERS += \
     tst_command.h \
     tst_geometry.h \
     tst_log.h \
+    tst_nav.h \
     tst_protocol.h \
     tst_recordstore.h \
     tst_scriptloader.h \
@@ -42,6 +43,7 @@ SOURCES += \
     tst_command.cpp \
     tst_geometry.cpp \
     tst_log.cpp \
+    tst_nav.cpp \
     tst_protocol.cpp \
     tst_recordstore.cpp \
     tst_scriptloader.cpp \

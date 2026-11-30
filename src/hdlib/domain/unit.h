@@ -5,6 +5,8 @@
 
 #include <QString>
 
+#include <vector>
+
 #include "domain/geometry.h"
 #include "domain/snapshot.h"
 #include "domain/types.h"
@@ -53,6 +55,11 @@ public:
     void clearMoveTo() { m_hasMoveTo = false; }
     bool hasMoveTo() const { return m_hasMoveTo; }
     const Vec2 &moveToPoint() const { return m_moveTo; }
+
+    // 全局寻路结果：依次经过的路径点（不含起点，最后一点是目标）。
+    void setPath(const std::vector<Vec2> &path, const Vec2 &goal);
+    bool hasPath() const { return m_hasPath; }
+    void clearPath();
 
     // 初始速度，单位：长度单位/步。默认取型号的 maxSpeed，可由脚本覆盖。
     double baseSpeed() const { return m_baseSpeed; }
@@ -132,5 +139,8 @@ private:
     double m_turnRate = 18.0;
     Vec2 m_moveTo{0.0, 0.0};
     bool m_hasMoveTo = false;
+    std::vector<Vec2> m_path;
+    std::size_t m_pathIndex = 0;
+    bool m_hasPath = false;
     int m_enduranceSteps = -1;
 };

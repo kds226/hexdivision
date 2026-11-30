@@ -11,6 +11,7 @@ private slots:
     void speedDegradesWithHp();
     void movesAlongHeading();
     void blockedByTerrain();
+    void followsPath();
     void waitsUntilActivated();
     void damageKills();
     void ammoLimit();

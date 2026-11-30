@@ -73,6 +73,21 @@ void Unit::activate() {
     }
 }
 
+void Unit::setPath(const std::vector<Vec2> &path, const Vec2 &goal) {
+    m_path = path;
+    m_pathIndex = 0;
+    m_hasPath = !m_path.empty();
+    m_moveTo = goal;
+    m_hasMoveTo = true;
+    m_holding = false;
+}
+
+void Unit::clearPath() {
+    m_path.clear();
+    m_pathIndex = 0;
+    m_hasPath = false;
+}
+
 void Unit::setEngaging(bool engaging) {
     m_engaging = engaging;
     if (!isAlive()) {
@@ -122,7 +137,31 @@ void Unit::update(double dt, const TerrainProbe &probe) {
 
     // 行进目标方向：MoveTo 时朝目标点，否则维持当前方向。
     double desired = m_heading;
-    if (m_hasMoveTo) {
+    if (m_hasPath) {
+        // 沿路径点逐段行驶，到达当前点后切换到下一个。
+        while (m_pathIndex < m_path.size()) {
+            const Vec2 &wp = m_path[m_pathIndex];
+            const double dx = wp.x - m_pos.x;
+            const double dy = wp.y - m_pos.y;
+            const double dist = std::sqrt(dx * dx + dy * dy);
+            if (dist <= step + 4.0) {
+                ++m_pathIndex;
+                continue;
+            }
+            desired = std::atan2(dy, dx) * 180.0 / kPi;
+            break;
+        }
+        if (m_pathIndex >= m_path.size()) {
+            if (!probe.blocked(m_moveTo)) {
+                m_pos = m_moveTo;
+            }
+            clearPath();
+            m_hasMoveTo = false;
+            m_holding = true;
+            m_state = UnitState::Stopped;
+            return;
+        }
+    } else if (m_hasMoveTo) {
         const double dx = m_moveTo.x - m_pos.x;
         const double dy = m_moveTo.y - m_pos.y;
         const double dist = std::sqrt(dx * dx + dy * dy);

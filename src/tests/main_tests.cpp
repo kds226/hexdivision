@@ -8,6 +8,7 @@
 #include "tst_command.h"
 #include "tst_geometry.h"
 #include "tst_log.h"
+#include "tst_nav.h"
 #include "tst_protocol.h"
 #include "tst_recordstore.h"
 #include "tst_scriptloader.h"
@@ -37,6 +38,9 @@ int main(int argc, char *argv[]) {
 
     TestLog logSuite;
     status |= QTest::qExec(&logSuite, argc, argv);
+
+    TestNav nav;
+    status |= QTest::qExec(&nav, argc, argv);
 
     TestProtocol protocol;
     status |= QTest::qExec(&protocol, argc, argv);

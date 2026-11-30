@@ -27,6 +27,7 @@ HEADERS += \
     domain/unit.h \
     domain/weapon.h \
     net/client.h \
+    nav/navgrid.h \
     net/protocol.h \
     net/server.h \
     sim/scriptloader.h \
@@ -46,5 +47,6 @@ SOURCES += \
     sim/steprunner.cpp \
     sim/stepworker.cpp \
     net/client.cpp \
+    nav/navgrid.cpp \
     net/protocol.cpp \
     net/server.cpp

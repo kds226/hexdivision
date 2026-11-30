@@ -17,6 +17,12 @@ public:
     bool blocked(const Vec2 &point) const override { return point.x > 100.0; }
 };
 
+// 空战场：任何点都可通行，用于验证路径跟随。
+class ClearProbe : public TerrainProbe {
+public:
+    bool blocked(const Vec2 &) const override { return false; }
+};
+
 // 取一个已知型号，避免测试依赖型号表的全部内容。
 const WeaponType *mediumTank() {
     static const std::unique_ptr<WeaponType> obj =
@@ -105,6 +111,26 @@ void TestUnit::blockedByTerrain() {
     QCOMPARE(u.state(), UnitState::Moving);
     QVERIFY(u.position().x <= 100.0 + 1e-9);
     QVERIFY(std::fabs(u.position().y - 10.0) > 1e-6);
+}
+
+// 沿全局路径点行驶，到达后清除路径并待命。
+void TestUnit::followsPath() {
+    Unit u(QStringLiteral("r1"), Side::Red, 0, mediumTank());
+    u.activate();
+    u.setPosition(Vec2{100.0, 500.0});
+    u.setHeading(0.0);
+    std::vector<Vec2> path{{400.0, 500.0}, {700.0, 500.0}, {700.0, 900.0}};
+    u.setPath(path, Vec2{700.0, 900.0});
+    QVERIFY(u.hasPath());
+
+    ClearProbe probe;
+    for (int i = 0; i < 4000 && u.hasPath(); ++i) {
+        u.update(1.0, probe);
+    }
+    QVERIFY(!u.hasPath());
+    QVERIFY(std::fabs(u.position().x - 700.0) < 1.0);
+    QVERIFY(std::fabs(u.position().y - 900.0) < 1.0);
+    QCOMPARE(u.state(), UnitState::Stopped);
 }
 
 // 未到上场步号的单元不推进。

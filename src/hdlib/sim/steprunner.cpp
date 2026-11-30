@@ -1,5 +1,7 @@
 #include "sim/steprunner.h"
 
+#include "nav/navgrid.h"
+
 #include <QDateTime>
 #include <QUuid>
 #include <QRandomGenerator>
@@ -180,10 +182,18 @@ void StepRunner::applyCommands() {
             unit->clearOverrideTarget();
             unit->setHolding(false);
             break;
-        case CmdType::MoveTo:
-            unit->setMoveTo(Vec2{cmd.pointX, cmd.pointY});
+        case CmdType::MoveTo: {
+            const Vec2 goal{cmd.pointX, cmd.pointY};
+            NavGrid grid(m_field, 40.0, 10.0);
+            std::vector<Vec2> path;
+            if (grid.findPath(unit->position(), goal, path) && !path.empty()) {
+                unit->setPath(path, goal);
+            } else {
+                unit->setMoveTo(goal);
+            }
             unit->setHolding(false);
             break;
+        }
         }
 
         receipt.accepted = true;
@@ -251,6 +261,16 @@ void StepRunner::phaseMove() {
             }
         }
         u->setEngaging(engaging);
+        // 有路径但被挡住时重算一次；失败则退回局部避障。
+        if (u->hasPath() && !engaging && u->state() == UnitState::Stopped) {
+            NavGrid grid(m_field, 40.0, 10.0);
+            std::vector<Vec2> path;
+            if (grid.findPath(u->position(), u->moveToPoint(), path) && !path.empty()) {
+                u->setPath(path, u->moveToPoint());
+            } else {
+                u->clearPath();
+            }
+        }
         u->update(1.0, m_field);
     }
 }

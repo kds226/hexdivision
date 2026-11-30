@@ -596,6 +596,14 @@ public:
                 r.alive = true;
             }
         }
+        if (!m_dbgFocused && qEnvironmentVariableIsSet("HD_DEBUG_HEADING") && !m_ru.isEmpty()) {
+            m_dbgFocused = true;
+            for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                m_targetGoal = it.value().pos;
+                m_zoomGoal = 40.0f;
+                break;
+            }
+        }
         // 消失的单位：爆炸 + 残骸
         QStringList gone;
         for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
@@ -1344,31 +1352,99 @@ void main(){ FragColor = vC; }
                     glLineWidth(1.6f);
                     glDrawArrays(GL_LINES, 0, int(lines.size() / 2));
                 }
-                // 单位状态圈：发现目标变红，否则淡蓝
-                const float rx = 13.0f / float(qMax(1, width()));
-                const float ry = 13.0f / float(qMax(1, height()));
-                const float pulse = 0.65f + 0.35f * std::sin(m_time * 6.0f);
+                // 单位状态圈：淡蓝=正常，红色脉冲=交战中；圆环加半透明填充。
+                const float pulse = 0.60f + 0.40f * std::sin(m_time * 6.0f);
                 for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
                     const RenderUnit &u = it.value();
                     if (!u.alive || !ruVisible(u)) continue;
                     float c[2];
                     projectNd(u.pos.x(), u.pos.z(), c);
-                    std::vector<float> ring;
-                    ring.reserve(48);
-                    for (int k = 0; k < 20; ++k) {
-                        const float a = 6.2831853f * float(k) / 20.0f;
-                        ring.push_back(c[0] + std::cos(a) * rx);
-                        ring.push_back(c[1] + std::sin(a) * ry);
-                    }
                     const bool engaged = !u.targetId.isEmpty();
+                    const float radPx = engaged ? 30.0f : 24.0f;
+                    const float rx = radPx / float(qMax(1, width()));
+                    const float ry = radPx / float(qMax(1, height()));
+                    std::vector<float> fan;
+                    std::vector<float> ring;
+                    fan.reserve(3 * 22);
+                    ring.reserve(2 * 22);
+                    for (int k = 0; k <= 22; ++k) {
+                        const float a = 6.2831853f * float(k) / 22.0f;
+                        const float x = c[0] + std::cos(a) * rx;
+                        const float y = c[1] + std::sin(a) * ry;
+                        ring.push_back(x); ring.push_back(y);
+                    }
+                    // 填充扇
+                    for (int k = 0; k < 22; ++k) {
+                        const float a0 = 6.2831853f * float(k) / 22.0f;
+                        const float a1 = 6.2831853f * float(k + 1) / 22.0f;
+                        fan.push_back(c[0]); fan.push_back(c[1]);
+                        fan.push_back(c[0] + std::cos(a0) * rx); fan.push_back(c[1] + std::sin(a0) * ry);
+                        fan.push_back(c[0] + std::cos(a1) * rx); fan.push_back(c[1] + std::sin(a1) * ry);
+                    }
                     if (engaged) {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.28f, 0.22f, 0.9f * pulse));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.45f * pulse));
+                        uploadOverlay(fan.data(), int(fan.size()));
+                        glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.24f, 0.16f, 1.0f));
                     } else {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(0.70f, 0.82f, 1.0f, 0.38f));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(0.25f, 0.48f, 1.0f, 0.22f));
+                        uploadOverlay(fan.data(), int(fan.size()));
+                        glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(0.55f, 0.74f, 1.0f, 0.75f));
                     }
                     uploadOverlay(ring.data(), int(ring.size()));
-                    glLineWidth(engaged ? 2.2f : 1.4f);
-                    glDrawArrays(GL_LINE_LOOP, 0, 20);
+                    glLineWidth(engaged ? 3.4f : 2.4f);
+                    glDrawArrays(GL_LINE_STRIP, 0, 22);
+                    if (engaged) {
+                        // 顶部红色三角，表示正在交战
+                        QVector2D p[3] = {QVector2D(c[0], c[1] - 34.0f / float(qMax(1, height()))),
+                                          QVector2D(c[0] - 9.0f / float(qMax(1, width())), c[1] - 46.0f / float(qMax(1, height()))),
+                                          QVector2D(c[0] + 9.0f / float(qMax(1, width())), c[1] - 46.0f / float(qMax(1, height())))};
+                        const float tri[6] = {p[0].x(), p[0].y(), p[1].x(), p[1].y(), p[2].x(), p[2].y()};
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.25f, 0.20f, 0.95f));
+                        uploadOverlay(tri, 6);
+                        glDrawArrays(GL_TRIANGLES, 0, 3);
+                    }
+                    // 调试：车头方向箭头
+                    if (qEnvironmentVariableIsSet("HD_DEBUG_HEADING")) {
+                        const double rad = double(u.yaw) * 3.14159265358979323846 / 180.0;
+                        const QVector3D tipW = u.pos + QVector3D(float(std::cos(rad)) * 26.0f, 0.0f,
+                                                                 float(std::sin(rad)) * 26.0f);
+                        const QVector4D clip = m_lastVP * QVector4D(tipW, 1.0f);
+                        if (std::fabs(clip.w()) > 1e-5f) {
+                            const float tx = clip.x() / clip.w(), ty = clip.y() / clip.w();
+                            const float arr[4] = {c[0], c[1], tx, ty};
+                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.95f, 0.1f, 1.0f));
+                            uploadOverlay(arr, 4);
+                            glLineWidth(3.0f);
+                            glDrawArrays(GL_LINES, 0, 2);
+                        }
+                    }
+                }
+                // 弹道：当前弹丸位置与拖尾，作战时清晰可见。
+                for (const Projectile &sh : m_shots) {
+                    const QVector3D head = shotPos(sh);
+                    Projectile tailShot = sh;
+                    tailShot.t = qMin(1.0f, sh.t + 0.10f);
+                    const QVector3D tail = shotPos(tailShot);
+                    float a[2], b[2];
+                    projectNd(head.x(), head.z(), a);
+                    projectNd(tail.x(), tail.z(), b);
+                    const float seg[4] = {a[0], a[1], b[0], b[1]};
+                    QVector4D col(sh.color.x(), sh.color.y(), sh.color.z(), 1.0f);
+                    if (sh.kind == 2) col = QVector4D(0.95f, 0.95f, 0.95f, 1.0f);
+                    m_overlayProg.setUniformValue("uColor", col);
+                    uploadOverlay(seg, 4);
+                    glLineWidth(5.0f);
+                    glDrawArrays(GL_LINES, 0, 2);
+                    // 弹丸亮点
+                    const float rr = 4.0f;
+                    const float dotv[6] = {a[0] + rr / float(qMax(1, width())), a[1],
+                                           a[0] - rr / float(qMax(1, width())), a[1] + rr / float(qMax(1, height())),
+                                           a[0] - rr / float(qMax(1, width())), a[1] - rr / float(qMax(1, height()))};
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.95f, 0.65f, 1.0f));
+                    uploadOverlay(dotv, 6);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
                 }
                 // 选中：金色大圈
                 for (const QString &id : m_selection) {
@@ -2292,7 +2368,12 @@ private:
                 inst[m].push_back(pos.x());
                 inst[m].push_back(pos.y());
                 inst[m].push_back(pos.z());
-                inst[m].push_back(u.yaw + 180.0f);
+                // 模型局部车头朝 -X；shader 中绕 Y 旋转 phi 把 +X 映射到 (cos, -sin)，
+                // 故让车头对准世界方向 (cosθ, sinθ) 需要 phi = 180° - θ。
+                float modelYaw = 180.0f - u.yaw;
+                while (modelYaw < 0.0f) modelYaw += 360.0f;
+                while (modelYaw >= 360.0f) modelYaw -= 360.0f;
+                inst[m].push_back(modelYaw);
                 inst[m].push_back(size);
                 inst[m].push_back(tint.x());
                 inst[m].push_back(tint.y());
@@ -2305,7 +2386,7 @@ private:
                 inst[m].push_back(w.pos.x());
                 inst[m].push_back(w.pos.y() - 1.8f * k);
                 inst[m].push_back(w.pos.z());
-                inst[m].push_back(w.yaw + 180.0f);
+                inst[m].push_back(180.0f - w.yaw);
                 inst[m].push_back(kUnitSize[m]);
                 inst[m].push_back(0.22f);
                 inst[m].push_back(0.20f);
@@ -2445,6 +2526,7 @@ private:
 
     QMatrix4x4 m_lastVP;
     bool m_hasVP = false;
+    bool m_dbgFocused = false;
     QElapsedTimer m_clock;
     QTimer *m_frameTimer = nullptr;
 

@@ -1,4 +1,5 @@
 #include "ui/mainwindow.h"
+#include "view/terrain.h"
 #include "core/assets.h"
 #include <QPropertyAnimation>
 #include <QLabel>
@@ -231,6 +232,27 @@ void MainWindow::demoDeploy() {
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署中"));
     }
 
+static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
+    for (ScriptUnit &u : units) {
+        const auto freeAt = [&](double x, double y) {
+            if (x < 40.0 || x > 1960.0 || y < 40.0 || y > 1160.0) return false;
+            if (terrain::isWater(terrain::worldX(x), terrain::worldZ(y))) return false;
+            if (field.blocked(Vec2{x, y})) return false;
+            return true;
+        };
+        if (freeAt(u.x, u.y)) continue;
+        bool placed = false;
+        for (double r = 40.0; r <= 320.0 && !placed; r += 40.0) {
+            for (int k = 0; k < 12 && !placed; ++k) {
+                const double a = 6.2831853 * double(k) / 12.0;
+                const double nx = u.x + std::cos(a) * r;
+                const double ny = u.y + std::sin(a) * r;
+                if (freeAt(nx, ny)) { u.x = nx; u.y = ny; placed = true; }
+            }
+        }
+    }
+}
+
 void MainWindow::loadScript(const QString &path) {
         m_field=Battlefield(2000.0,1200.0);
         registerMapObstacles(m_field);
@@ -240,6 +262,7 @@ void MainWindow::loadScript(const QString &path) {
             for (const auto &e : m_script.errors) m_log->append(e.message.toHtmlEscaped());
             return;
         }
+        sanitizeSpawns(m_script.units, m_field);
         m_runner.reset(new StepRunner(m_field,m_script));
         m_runner->setSeed(7);
         m_selected.clear();

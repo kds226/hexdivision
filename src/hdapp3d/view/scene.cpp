@@ -2511,7 +2511,7 @@ private:
     QVector3D m_right{1, 0, 0};
     QVector3D m_up{0, 1, 0};
     QVector3D m_sunDir{-0.42f, 0.82f, -0.38f};
-    float m_zoom = 92.0f, m_zoomGoal = 92.0f;
+    float m_zoom = 190.0f, m_zoomGoal = 190.0f;
     float m_yaw = 90.0f, m_yawGoal = 90.0f;
     float m_pitch = 38.0f;
     float m_aspect = 16.0f / 9.0f;

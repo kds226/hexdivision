@@ -383,9 +383,10 @@ void MainWindow::refreshDeployCells() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>1000.0) break;
+        if (bx>900.0) break;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
+            if (by>700.0) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
         }
@@ -403,9 +404,10 @@ void MainWindow::autoDeploy() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>1000.0) break;
+        if (bx>900.0) break;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
+            if (by>700.0) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
         }
@@ -453,7 +455,7 @@ void MainWindow::rebuildDeployView() {
             SimUnit su;
             su.id=QString("D%1").arg(++i);
             su.pos=QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0));
-            su.heading=90.0f;
+            su.heading=45.0f;
             su.model=unitModelIndex(d.type,d.model);
             su.color=QVector3D(0.62f,0.20f,0.16f);
             su.side=Side::Red;
@@ -471,7 +473,7 @@ void MainWindow::rebuildDeployView() {
             const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
             const QStringList types={"tank","armor","artillery","infantry","atgm"};
             const int idx=qMax(0,types.indexOf(m_selType));
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前兵种：%1（%2）　剩余预算 %3\n点击红方左半场放置，右键删除，放好后点「开始」开战")
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前兵种：%1（%2）　剩余预算 %3\n点击红方左上部署区放置，右键删除，放好后点「开始」开战")
                 .arg(names.value(idx)).arg(m_selCost).arg(m_budgetLeft));
             m_deployHint->adjustSize();
         }
@@ -589,7 +591,7 @@ void MainWindow::exportDeploy() {
         for (const auto &d : m_deps) {
             QJsonObject o;
             o["side"]="red"; o["type"]=d.type; o["model"]=d.model;
-            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed; o["heading"]=90.0; o["spawnStep"]=0;
+            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed; o["heading"]=45.0; o["spawnStep"]=0;
             arr.append(o);
         }
         QJsonObject root; root["budget"]=1200; root["units"]=arr;
@@ -608,7 +610,7 @@ void MainWindow::startDeployRun() {
         for (const auto &d : m_deps) {
             ScriptUnit su;
             su.side=Side::Red; su.type=d.type; su.model=d.model;
-            su.x=d.x; su.y=d.y; su.speed=d.speed; su.heading=90.0; su.spawnStep=0;
+            su.x=d.x; su.y=d.y; su.speed=d.speed; su.heading=45.0; su.spawnStep=0;
             script.units.push_back(su);
             script.redCost+=d.cost;
         }

@@ -113,14 +113,15 @@ float roadDistance(float x, float z) {
 
 // ---------- 水系 ----------
 
-float riverCenterZ(float x) { return -18.f + 0.13f * x + 7.0f * std::sin(x * 0.011f + 0.4f); }
-float riverBase(float x) { return -0.8f + 0.55f * std::sin(x * 0.017f + 1.2f); }
+// 水系移到战场范围之外，战场内保持一整块陆地，不再被河湖切成三块。
+float riverCenterZ(float x) { (void)x; return kMaxZ + 90.0f; }
+float riverBase(float x) { (void)x; return -2.0f; }
 
-float creekCenterZ(float x) { return 62.f + 0.11f * (x + 178.f) + 3.0f * std::sin(x * 0.021f); }
-float creekBase(float x) { return 0.2f + 0.4f * std::sin(x * 0.02f + 0.7f); }
+float creekCenterZ(float x) { (void)x; return kMinZ - 90.0f; }
+float creekBase(float x) { (void)x; return -2.0f; }
 
-constexpr float kLakeX = -186.f;
-constexpr float kLakeZ = 62.f;
+constexpr float kLakeX = kMaxX + 160.0f;
+constexpr float kLakeZ = kMinZ - 140.0f;
 constexpr float kLakeRX = 46.f;
 constexpr float kLakeRZ = 29.f;
 constexpr float kLakeBase = 0.2f;

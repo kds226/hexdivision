@@ -1,18 +1,18 @@
 {
   "budget": 2400,
   "units": [
-    {"side":"red","type":"tank","model":"medium","x":640,"y":480,"speed":2.0,"heading":0,"spawnStep":0},
-    {"side":"red","type":"tank","model":"heavy","x":720,"y":620,"speed":1.8,"heading":0,"spawnStep":0},
-    {"side":"red","type":"armor","model":"ifv","x":560,"y":600,"speed":3.0,"heading":0,"spawnStep":0},
-    {"side":"red","type":"artillery","model":"light","x":600,"y":760,"speed":1.6,"heading":0,"spawnStep":0},
-    {"side":"red","type":"infantry","model":"rifle","x":520,"y":500,"speed":1.4,"heading":0,"spawnStep":0},
-    {"side":"red","type":"atgm","model":"portable","x":780,"y":720,"speed":2.2,"heading":0,"spawnStep":0},
+    {"side":"red","type":"tank","model":"medium","x":300,"y":300,"speed":2.0,"heading":45,"spawnStep":0},
+    {"side":"red","type":"tank","model":"heavy","x":420,"y":360,"speed":1.8,"heading":45,"spawnStep":0},
+    {"side":"red","type":"armor","model":"ifv","x":340,"y":460,"speed":3.0,"heading":45,"spawnStep":0},
+    {"side":"red","type":"artillery","model":"light","x":260,"y":520,"speed":1.6,"heading":45,"spawnStep":0},
+    {"side":"red","type":"infantry","model":"rifle","x":480,"y":280,"speed":1.4,"heading":45,"spawnStep":0},
+    {"side":"red","type":"atgm","model":"portable","x":520,"y":480,"speed":2.2,"heading":45,"spawnStep":0},
 
-    {"side":"blue","type":"tank","model":"light","x":1380,"y":480,"speed":2.4,"heading":180,"spawnStep":0},
-    {"side":"blue","type":"tank","model":"medium","x":1300,"y":620,"speed":2.0,"heading":180,"spawnStep":0},
-    {"side":"blue","type":"armor","model":"scout","x":1460,"y":600,"speed":3.4,"heading":180,"spawnStep":0},
-    {"side":"blue","type":"artillery","model":"light","x":1420,"y":760,"speed":1.6,"heading":180,"spawnStep":0},
-    {"side":"blue","type":"infantry","model":"rifle","x":1500,"y":500,"speed":1.4,"heading":180,"spawnStep":0},
-    {"side":"blue","type":"armor","model":"ifv","x":1240,"y":720,"speed":3.0,"heading":180,"spawnStep":0}
+    {"side":"blue","type":"tank","model":"light","x":1700,"y":900,"speed":2.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"tank","model":"medium","x":1580,"y":840,"speed":2.0,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"armor","model":"scout","x":1660,"y":740,"speed":3.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"artillery","model":"light","x":1740,"y":680,"speed":1.6,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"infantry","model":"rifle","x":1520,"y":920,"speed":1.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"armor","model":"ifv","x":1480,"y":760,"speed":3.0,"heading":225,"spawnStep":0}
   ]
 }

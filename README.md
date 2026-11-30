@@ -56,6 +56,7 @@ src/
 │   ├── ui/                 主窗口、自绘控件、小地图
 │   ├── core/               资源路径解析
 │   └── assets/             模型、字体、想定脚本
+├── tools/                  文档构建脚本（Markdown → LaTeX → PDF）
 └── tests/                  Qt Test 单元测试（14 套件 128 项）
 ```
 

@@ -519,6 +519,25 @@ struct OrderMark {
 };
 
 const float kUnitSize[10] = {17.0f, 13.5f, 13.0f, 13.5f, 12.5f, 15.0f, 3.8f, 3.8f, 26.0f, 9.0f};
+// 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
+// 已逐模型用 debug 单模型视图核对：坦克/装甲/火箭炮 -X，火炮/无人机 -Z，防空/雷达/步兵/工兵 +Z，飞机 +X。
+constexpr int kUnitForwardAxis[10] = {1, 1, 3, 1, 2, 2, 2, 2, 0, 3};
+
+// 世界朝向 heading（0=+X，逆时针为正）换算为实例绕 Y 的旋转角 φ。
+inline float modelYawFor(int modelIdx, float headingDeg)
+{
+    const int m = qBound(0, modelIdx, 9);
+    float phi = 0.0f;
+    switch (kUnitForwardAxis[m]) {
+    case 0: phi = -headingDeg; break;
+    case 1: phi = 180.0f - headingDeg; break;
+    case 2: phi = 90.0f - headingDeg; break;
+    default: phi = 270.0f - headingDeg; break;
+    }
+    while (phi < 0.0f) phi += 360.0f;
+    while (phi >= 360.0f) phi -= 360.0f;
+    return phi;
+}
 const bool kUnitAir[10] = {false, false, false, false, false, false, false, false, true, true};
 
 // ================= 主控件 =================
@@ -594,14 +613,6 @@ public:
                 r.type = u.type;
                 r.targetId = u.targetId;
                 r.alive = true;
-            }
-        }
-        if (!m_dbgFocused && qEnvironmentVariableIsSet("HD_DEBUG_HEADING") && !m_ru.isEmpty()) {
-            m_dbgFocused = true;
-            for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
-                m_targetGoal = it.value().pos;
-                m_zoomGoal = 40.0f;
-                break;
             }
         }
         // 消失的单位：爆炸 + 残骸
@@ -1229,7 +1240,7 @@ void main(){ FragColor = vC; }
             inst.push_back(m_hoverCell.x());
             inst.push_back(m_hoverCell.y());
             inst.push_back(m_hoverCell.z());
-            inst.push_back(180.0f);
+            inst.push_back(modelYawFor(m, 90.0f));
             inst.push_back(kUnitSize[m]);
             inst.push_back(0.55f);
             inst.push_back(1.0f);
@@ -1245,7 +1256,7 @@ void main(){ FragColor = vC; }
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
         }
-        // 残骸
+        // 残骸        // 残骸        // 残骸
         {
             std::array<std::vector<float>, 10> inst;
             buildUnitInstances(inst, true);
@@ -1405,21 +1416,6 @@ void main(){ FragColor = vC; }
                         uploadOverlay(tri, 6);
                         glDrawArrays(GL_TRIANGLES, 0, 3);
                     }
-                    // 调试：车头方向箭头
-                    if (qEnvironmentVariableIsSet("HD_DEBUG_HEADING")) {
-                        const double rad = double(u.yaw) * 3.14159265358979323846 / 180.0;
-                        const QVector3D tipW = u.pos + QVector3D(float(std::cos(rad)) * 26.0f, 0.0f,
-                                                                 float(std::sin(rad)) * 26.0f);
-                        const QVector4D clip = m_lastVP * QVector4D(tipW, 1.0f);
-                        if (std::fabs(clip.w()) > 1e-5f) {
-                            const float tx = clip.x() / clip.w(), ty = clip.y() / clip.w();
-                            const float arr[4] = {c[0], c[1], tx, ty};
-                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.95f, 0.1f, 1.0f));
-                            uploadOverlay(arr, 4);
-                            glLineWidth(3.0f);
-                            glDrawArrays(GL_LINES, 0, 2);
-                        }
-                    }
                 }
                 // 弹道：当前弹丸位置与拖尾，作战时清晰可见。
                 for (const Projectile &sh : m_shots) {
@@ -1446,7 +1442,7 @@ void main(){ FragColor = vC; }
                     uploadOverlay(dotv, 6);
                     glDrawArrays(GL_TRIANGLES, 0, 3);
                 }
-                // 选中：金色大圈
+                // 选中：金色大圈                // 选中：金色大圈
                 for (const QString &id : m_selection) {
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd()) { continue; }
@@ -2368,12 +2364,7 @@ private:
                 inst[m].push_back(pos.x());
                 inst[m].push_back(pos.y());
                 inst[m].push_back(pos.z());
-                // 模型局部车头朝 -X；shader 中绕 Y 旋转 phi 把 +X 映射到 (cos, -sin)，
-                // 故让车头对准世界方向 (cosθ, sinθ) 需要 phi = 180° - θ。
-                float modelYaw = 180.0f - u.yaw;
-                while (modelYaw < 0.0f) modelYaw += 360.0f;
-                while (modelYaw >= 360.0f) modelYaw -= 360.0f;
-                inst[m].push_back(modelYaw);
+                inst[m].push_back(modelYawFor(m, u.yaw));
                 inst[m].push_back(size);
                 inst[m].push_back(tint.x());
                 inst[m].push_back(tint.y());
@@ -2386,7 +2377,7 @@ private:
                 inst[m].push_back(w.pos.x());
                 inst[m].push_back(w.pos.y() - 1.8f * k);
                 inst[m].push_back(w.pos.z());
-                inst[m].push_back(180.0f - w.yaw);
+                inst[m].push_back(modelYawFor(m, w.yaw));
                 inst[m].push_back(kUnitSize[m]);
                 inst[m].push_back(0.22f);
                 inst[m].push_back(0.20f);
@@ -2526,7 +2517,6 @@ private:
 
     QMatrix4x4 m_lastVP;
     bool m_hasVP = false;
-    bool m_dbgFocused = false;
     QElapsedTimer m_clock;
     QTimer *m_frameTimer = nullptr;
 

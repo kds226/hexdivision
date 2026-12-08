@@ -88,6 +88,11 @@ public:
     // 当前状态的文字报告，供命令行核对与报告区展示。
     QString reportText() const;
 
+    // 经济系统开关：关掉后不结算矿场收入、不接受增援、AI 不争矿也不采买。
+    // 推演中途也可以切换，下一步生效。
+    void setEconomyEnabled(bool enabled) { m_economy = enabled; }
+    bool economyEnabled() const { return m_economy; }
+
 private:
     void buildUnits(const LoadResult &script);
     // 按当前战场与单元取舍现金：每步调用，累加矿场产出的零头。
@@ -136,6 +141,7 @@ private:
     std::unique_ptr<OccludedVisibility> m_visibility;
 
     int m_stepNo = 0;
+    bool m_economy = true;
     int m_maxSteps = 5000;
     // 现金按 double 累计，兑换成像素级的整数余额对外暴露。
     double m_cash[2] = {0.0, 0.0};

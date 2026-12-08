@@ -35,6 +35,9 @@ public:
     QImage grabScene();
     void advance(int n);
     void setGodView();
+    // 经济系统开关：关掉后不结算矿场收入、不接受增援、AI 不争矿不采买。
+    void setEconomyEnabled(bool on);
+    bool economyEnabled() const { return m_economy; }
     void printReport() const;
     void printUnits() const;
     void combatDemo();
@@ -76,7 +79,7 @@ private:
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
     StatChip *m_chipStep=nullptr,*m_chipRed=nullptr,*m_chipBlue=nullptr;
-    IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr;
+    IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr,*m_btnEcon=nullptr;
     QTimer *m_timer=nullptr;
     Battlefield m_field{2000.0,1200.0};
     LoadResult m_script;
@@ -97,6 +100,8 @@ private:
     bool m_deploy=false;
     // 战斗中的增援模式：复用部署的网格与选兵，但花钱走 StepRunner 的现金
     bool m_reinforce=false;
+    bool m_economy=true;
+    bool m_scriptEconomy=true;
     QString m_selType="tank", m_selModel="medium";
     int m_selCost=160;
     // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。

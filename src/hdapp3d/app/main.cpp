@@ -31,6 +31,7 @@ int main(int argc,char**argv){
         if (args[i]=="--steps" && i+1<args.size()) w.advance(args[i+1].toInt());
         if (args[i]=="--god") w.setGodView();
         if (args[i]=="--report") w.printReport();
+        if (args[i]=="--noeconomy") w.setEconomyEnabled(false);
         if (args[i]=="--replay") w.replayLast();
         if (args[i]=="--host" && i+1<args.size()) w.hostAt(args[i+1].toInt());
         if (args[i]=="--join" && i+1<args.size()) w.joinAt(args[i+1]);

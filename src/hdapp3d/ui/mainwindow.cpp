@@ -59,8 +59,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnStep = makeButton(this,"▷","单步");
         m_btnReset = makeButton(this,"↺","重置");
         m_btnFog = makeButton(this,QString::fromUtf8("◉"),QString::fromUtf8("己方视角"));
+        m_btnEcon = makeButton(this,QString(),QString::fromUtf8("经济 开"));
+        m_btnEcon->setToolTip(QString::fromUtf8("开关矿场收入与增援采买，推演中途切换也会立刻生效"));
         top->addWidget(m_btnPlay); top->addWidget(m_btnStep); top->addWidget(m_btnReset);
-        top->addSpacing(12); top->addWidget(m_btnFog);
+        top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
         m_chipStep = new StatChip(QString::fromUtf8("步数"), QColor(0x6f,0x8f,0xb0));
         m_chipRed = new StatChip(QString::fromUtf8("红方"), QColor(0xd0,0x4a,0x3a));
@@ -200,6 +202,9 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             m_gl->setFogEnabled(on);
             m_btnFog->setLabel(on?QString::fromUtf8("己方视角"):QString::fromUtf8("上帝视角"));
         });
+        connect(m_btnEcon,&QAbstractButton::clicked,this,[this]{
+            setEconomyEnabled(!m_economy);
+        });
         m_gl->setOnPick([this](const QString &id){
             m_selected=id;
             m_selection=QStringList{id};
@@ -257,6 +262,23 @@ void MainWindow::combatDemo() {
 }
 
 void MainWindow::setGodView() { m_gl->setFogEnabled(false); if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角")); }
+
+// 经济系统开关：界面按钮与 --noeconomy 都走这里；
+// 想定里写了 "economy": false 时，这个开关只能关不能再打开。
+void MainWindow::setEconomyEnabled(bool on) {
+    m_economy = on && m_scriptEconomy;
+    if (m_btnEcon) {
+        m_btnEcon->setLabel(m_economy ? QString::fromUtf8("经济 开") : QString::fromUtf8("经济 关"));
+    }
+    if (m_runner) {
+        m_runner->setEconomyEnabled(m_economy);
+    }
+    if (m_log && m_runner) {
+        m_log->append(QString::fromUtf8("<span style='color:#8fa3b8'>%1</span>")
+                          .arg(m_economy ? QString::fromUtf8("经济系统已开启：矿场恢复产金，可花金钱投送增援")
+                                         : QString::fromUtf8("经济系统已关闭：矿场不产金，无法投送增援")));
+    }
+}
 
 // 把当前这步的战报打到标准输出，供命令行冒烟测试和日志核对用
 void MainWindow::printReport() const {
@@ -365,8 +387,14 @@ void MainWindow::loadScript(const QString &path) {
         m_budgetCap = (m_script.budget > 0 ? m_script.budget : 2000);
         m_budgetRedLeft = m_budgetCap;
         m_budgetBlueLeft = m_budgetCap;
+        // 想定自己写了 "economy": false，就把开关钉死在关。
+        m_scriptEconomy = m_script.economy;
         m_runner.reset(new StepRunner(m_field,m_script));
         m_runner->setSeed(7);
+        m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
+        if (!m_scriptEconomy && m_btnEcon) {
+            m_btnEcon->setLabel(QString::fromUtf8("经济 关"));
+        }
         m_selected.clear();
         refresh();
     }
@@ -850,6 +878,7 @@ void MainWindow::startDeployRun() {
         m_runner->setSeed(7);
         // 没花完的部署预算转成开局现金，战斗中用来买增援
         m_runner->setStartingCash(qMax(0,m_budgetRedLeft),qMax(0,m_budgetBlueLeft));
+        m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
         m_reinforce=false;
         m_selected.clear();
         m_gl->setFogEnabled(true);

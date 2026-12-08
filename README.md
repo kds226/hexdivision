@@ -5,7 +5,7 @@
 [![Qt](https://img.shields.io/badge/Qt-5.14.2-41CD52?logo=qt&logoColor=white)](https://www.qt.io/)
 [![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white)]()
 [![OpenGL](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl&logoColor=white)]()
-[![Tests](https://img.shields.io/badge/tests-153%20passed-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-158%20passed-brightgreen)]()
 [![Build](https://img.shields.io/badge/build-0%20warnings-blue)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)]()
 
@@ -29,6 +29,7 @@
 | 交战表现 | 状态圈（红=交战中）、交战连线、曳光弹、爆炸粒子、伤害数字与战报日志 |
 | 经济系统 | 采矿车开赴矿场产金（场内每辆每秒 +4，同一矿场双方不能同时开采），开战金钱等于部署余款，推演中可花金钱在本方半场投送增援 |
 | 矿场争夺 | 三处矿场都在「红方左上—蓝方右下」对角线的中垂线上，双方路程相等；AI 占矿多就守、少就攻近且守备弱的场子，攒够钱还会补兵补车 |
+| 经济开关 | 顶栏「经济」按钮或想定顶层 economy: false 可整体关闭矿场收入、占矿统计、增援投送与 AI 采买，推演中途切换立即生效 |
 
 ## 截图
 
@@ -59,7 +60,7 @@ src/
 │   ├── core/               资源路径解析
 │   └── assets/             模型、字体、想定脚本
 ├── tools/                  文档构建脚本（Markdown → LaTeX → PDF）
-└── tests/                  Qt Test 单元测试（16 套件 153 项）
+└── tests/                  Qt Test 单元测试（16 套件 158 项）
 ```
 
 分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，包含任何界面头文件即编译失败；
@@ -91,7 +92,7 @@ mingw32-make -j4
 
 ```bash
 ./build/hdapp3d/release/hddivision3d.exe      # 启动游戏
-./build/tests/release/tests.exe               # 运行 153 项单元测试
+./build/tests/release/tests.exe               # 运行 158 项单元测试
 ```
 
 无界面冒烟（用于截图/CI）：
@@ -129,7 +130,7 @@ mingw32-make -j4
 
 ## 测试与质量
 
-- `tests.exe`：16 套件 153 项，覆盖几何、单元、武器、战斗、索敌、脚本、推演、寻路、AI、联机协议、SQLite 记录、Worker 线程等；
+- `tests.exe`：16 套件 158 项，覆盖几何、单元、武器、战斗、索敌、脚本、推演、寻路、AI、联机协议、SQLite 记录、Worker 线程等；
 - 构建脚本无警告（`-Wall -Wextra`）；
 - 推演确定性：同脚本 + 同指令 + 同种子结果一致；
 - 快照/指令/脚本三类共享结构改动需同步界面、记录、联机并补测试，规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。

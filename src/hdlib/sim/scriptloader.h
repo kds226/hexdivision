@@ -35,6 +35,8 @@ struct LoadResult {
     QVector<ScriptUnit> units;
     int redCost = 0;
     int blueCost = 0;
+    // 想定里的经济系统开关：true 才结算矿场收入并允许增援采买，缺省为开。
+    bool economy = true;
     QVector<ScriptError> errors;
 };
 

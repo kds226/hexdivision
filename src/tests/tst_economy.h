@@ -18,4 +18,7 @@ private slots:
     void reinforcementRejectsForeignHalf();
     void reinforcementAddsUnitToBattlefield();
     void reinforcementRejectedWhenFinished();
+    void economyDisabledStopsIncome();
+    void economyDisabledRejectsReinforcement();
+    void economyToggleTakesEffectMidRun();
 };

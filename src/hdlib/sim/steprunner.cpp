@@ -57,6 +57,9 @@ int StepRunner::cash(Side side) const {
 }
 
 int StepRunner::incomePerSecond(Side side) const {
+    if (!m_economy) {
+        return 0;
+    }
     // 一个矿场里不能同时有两方采矿——两边都在场就是「争夺中」，谁都产不出钱。
     // 于是每个矿场要么归在场的一方，要么停产，收入天然是零和的。
     int income = 0;
@@ -89,6 +92,9 @@ int StepRunner::incomePerSecond(Side side) const {
 }
 
 void StepRunner::accrueIncome() {
+    if (!m_economy) {
+        return;
+    }
     for (int i = 0; i < 2; ++i) {
         const Side side = i == 0 ? Side::Red : Side::Blue;
         m_cash[i] += incomePerSecond(side) / kStepsPerSecond;
@@ -146,6 +152,10 @@ StepRunner::ReinforcementResult StepRunner::requestReinforcement(Side side,
                                                                 const QString &model,
                                                                 const Vec2 &pos) {
     ReinforcementResult result;
+    if (!m_economy) {
+        result.reason = QString::fromUtf8("经济系统已关闭，无法投送增援");
+        return result;
+    }
     if (m_finished) {
         result.reason = QString::fromUtf8("推演已结束，无法投送增援");
         return result;
@@ -530,7 +540,7 @@ void StepRunner::runAi()
         // 采矿车不认敌人只认矿场：挑一处安全的矿场，进场就停车开采；
         // 场内出现对手就挪去别的场子，绝不与对方同场挖矿。
         if (unit->spec().type == QLatin1String("miner")) {
-            if (mines.isEmpty()) {
+            if (!m_economy || mines.isEmpty()) {
                 continue;
             }
             // 生存第一：敌兵贴到 140 以内就撤回本方角。
@@ -669,7 +679,7 @@ void StepRunner::runAi()
         if (order.role == 0) { unit->setHolding(true); continue; }
 
         // 抢矿：手头没有目标时，防御方退回本方矿场看家，进攻方奔「近且守备弱」的矿场。
-        if (!mines.isEmpty()) {
+        if (m_economy && !mines.isEmpty()) {
             int goal = -1;
             double bestGoal = 1e18;
             if (defending) {
@@ -749,7 +759,7 @@ void StepRunner::runAi()
 // AI 花掉攒下的钱：预算够就按固定顺序补一辆兵，投在自己的角上。
 // 这样「占矿场 → 换兵力」这条链在观战者眼里是能看见的。
 void StepRunner::aiSpendCash() {
-    if (m_finished) {
+    if (m_finished || !m_economy) {
         return;
     }
     struct Buy {
@@ -1120,7 +1130,8 @@ Snapshot StepRunner::snapshot() const {
     s.blueCash = cash(Side::Blue);
     s.redIncome = incomePerSecond(Side::Red);
     s.blueIncome = incomePerSecond(Side::Blue);
-    for (const MineField &mine : m_field.mineFields()) {
+    // 经济系统关掉时，矿场既不算收入也不算「占矿」——否则界面会显示一个不产钱的归属。
+    for (const MineField &mine : m_economy ? m_field.mineFields() : QVector<MineField>()) {
         // 占矿判定与收入同一条规则：场内有本方采矿车且没有对方采矿车
         int redMiners = 0;
         int blueMiners = 0;

@@ -292,3 +292,65 @@ void TestEconomy::reinforcementRejectedWhenFinished() {
     QVERIFY(!r.ok);
     QVERIFY(!r.reason.isEmpty());
 }
+
+// 关掉经济：矿场不再产金，采矿车停在原地不往矿场跑。
+void TestEconomy::economyDisabledStopsIncome() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(kMinerInMine, f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    runner.setEconomyEnabled(false);
+    for (int i = 0; i < 8; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red), 0);
+    QCOMPARE(runner.cash(Side::Blue), 0);
+    const Snapshot snap = runner.snapshot();
+    QCOMPARE(snap.redIncome, 0);
+    QCOMPARE(snap.blueIncome, 0);
+    QCOMPARE(snap.redMines, 0);
+}
+
+// 关掉经济时增援必须被拒，并且拒绝理由要说清楚。
+void TestEconomy::economyDisabledRejectsReinforcement() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(kMinerInMine, f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(2000, 2000);
+    runner.setEconomyEnabled(false);
+
+    const StepRunner::ReinforcementResult r =
+        runner.requestReinforcement(Side::Red, QStringLiteral("infantry"), QStringLiteral("rifle"),
+                                    Vec2{500.0, 500.0});
+    QVERIFY(!r.ok);
+    QVERIFY(r.reason.contains(QString::fromUtf8("关闭")));
+    // 钱不能白扣
+    QCOMPARE(runner.cash(Side::Red), 2000);
+}
+
+// 中途切换要立刻生效：先关着跑，再打开，收入从下一步开始算。
+void TestEconomy::economyToggleTakesEffectMidRun() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(kMinerInMine, f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    runner.setEconomyEnabled(false);
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red), 0);
+
+    runner.setEconomyEnabled(true);
+    QVERIFY(runner.economyEnabled());
+    const int before = runner.cash(Side::Red);
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red) - before, 4);
+}

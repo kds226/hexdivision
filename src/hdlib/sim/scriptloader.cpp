@@ -65,6 +65,13 @@ LoadResult ScriptLoader::parse(const QByteArray &json, const Battlefield &field)
     }
     result.budget = budgetValue.toInt();
 
+    // 经济系统开关：想定里写 "economy": false 就关掉矿场收入与增援采买。
+    // 缺省为开，保持所有老脚本的行为不变。
+    const QJsonValue economyValue = root.value(QStringLiteral("economy"));
+    if (economyValue.isBool()) {
+        result.economy = economyValue.toBool();
+    }
+
     const QJsonValue unitsValue = root.value(QStringLiteral("units"));
     if (!unitsValue.isArray()) {
         result.errors.append({-1, QString::fromUtf8("缺少 units 数组")});

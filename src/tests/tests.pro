@@ -16,8 +16,10 @@ INCLUDEPATH += $$PWD/../hdlib
 # 与 hdapp3d.pro 同理：相对路径链接，避开含中文的绝对路径。
 CONFIG(debug, debug|release) {
     LIBS += -L../hdlib/debug -lhdlib
+    PRE_TARGETDEPS += ../hdlib/debug/libhdlib.a
 } else {
     LIBS += -L../hdlib/release -lhdlib
+    PRE_TARGETDEPS += ../hdlib/release/libhdlib.a
 }
 
 HEADERS += \

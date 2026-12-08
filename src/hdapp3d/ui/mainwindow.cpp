@@ -10,6 +10,7 @@
 #include "net/client.h"
 #include "net/server.h"
 #include "infra/recordstore.h"
+#include "domain/weapon.h"
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
@@ -52,20 +53,21 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         deployRow->addWidget(m_btnDepRed);
         deployRow->addWidget(m_btnDepBlue);
         deployRow->addSpacing(12);
-        struct TypeDef { const char *label; const char *type; const char *model; int cost; };
+        struct TypeDef { const char *label; const char *type; const char *model; };
         static const TypeDef types[] = {
-            {"坦克","tank","medium",160}, {"装甲","armor","ifv",120}, {"火炮","artillery","light",140},
-            {"步兵","infantry","rifle",60}, {"反坦克","atgm","portable",100}
+            {"坦克","tank","medium"}, {"装甲","armor","ifv"}, {"火炮","artillery","light"},
+            {"步兵","infantry","rifle"}, {"反坦克","atgm","portable"}
         };
         for (const auto &t : types) {
             auto *b = makeButton(this, QString::fromUtf8("▣"), QString::fromUtf8(t.label));
             b->setFixedWidth(96);
             const QString ty=QString::fromLatin1(t.type), mo=QString::fromLatin1(t.model);
-            const int cost=t.cost;
-            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{
-                m_selType=ty; m_selModel=mo; m_selCost=cost;
+            connect(b,&QAbstractButton::clicked,this,[this,ty,mo]{
+                const ModelSpec *s=WeaponRegistry::instance().find(ty,mo);
+                m_selType=ty; m_selModel=mo; m_selCost=s?s->cost:0;
                 refreshTypeButtons();
                 if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(ty,mo));
+                rebuildDeployView();
             });
             m_typeBtns.push_back(b);
             deployRow->addWidget(b);
@@ -232,7 +234,9 @@ void MainWindow::demoDeploy() {
         m_gl->setFogEnabled(false);
         if (m_deployHint) m_deployHint->show();
         m_gl->widget()->setCursor(Qt::CrossCursor);
-        m_selType="tank"; m_selModel="medium"; m_selCost=160;
+        m_selType="tank"; m_selModel="medium";
+        const ModelSpec *selSpec=WeaponRegistry::instance().find(m_selType,m_selModel);
+        m_selCost=selSpec?selSpec->cost:0;
         m_depSide=Side::Red;
         m_budgetRedLeft=m_budgetCap;
         m_budgetBlueLeft=m_budgetCap;
@@ -414,9 +418,15 @@ void MainWindow::replayLast() {
 void MainWindow::refreshTypeButtons() {
     const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
     const QStringList types={"tank","armor","artillery","infantry","atgm"};
+    const QStringList models={"medium","ifv","light","rifle","portable"};
     for (int i=0;i<int(m_typeBtns.size()) && i<types.size();++i) {
         const bool sel = types[i]==m_selType;
+        // 造价与速度只认型号表（domain/weapon.cpp 的 spec 表），面板不再另存一份；
+        // 按钮太窄放不下价格，价格放在悬停提示和部署提示里
+        const ModelSpec *spec=WeaponRegistry::instance().find(types[i],models[i]);
         m_typeBtns[i]->setLabel(QString(sel?QString::fromUtf8("● "):QString())+names[i]);
+        if (spec) m_typeBtns[i]->setToolTip(QString::fromUtf8("造价 %1　速度 %2")
+                                                .arg(spec->cost).arg(spec->maxSpeed));
     }
 }
 
@@ -458,11 +468,11 @@ void MainWindow::setDeploySide(Side s) {
 }
 
 void MainWindow::autoDeploy() {
-    struct P { const char *type; const char *model; int cost; double speed; };
+    struct P { const char *type; const char *model; };
     static const P ps[] = {
-        {"tank","medium",160,2.0}, {"tank","medium",160,2.0},
-        {"armor","ifv",120,3.0}, {"artillery","light",140,1.6},
-        {"infantry","rifle",60,1.4}, {"atgm","portable",100,2.2}
+        {"tank","medium"}, {"tank","medium"},
+        {"armor","ifv"}, {"artillery","light"},
+        {"infantry","rifle"}, {"atgm","portable"}
     };
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
@@ -488,11 +498,14 @@ void MainWindow::autoDeploy() {
     int placed=0;
     for (int i=0; i<want; ++i) {
         const auto &p=ps[i];
-        if (p.cost>budgetLeft()) continue;
+        const QString ty=QString::fromLatin1(p.type), mo=QString::fromLatin1(p.model);
+        const ModelSpec *spec=WeaponRegistry::instance().find(ty,mo);
+        const int price=spec?spec->cost:0;
+        if (price>budgetLeft()) continue;
         const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
         const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+150.0)*4.0;
-        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),bx,by,p.speed,p.cost,s});
-        budgetLeft()-=p.cost;
+        m_deps.push_back({ty,mo,bx,by,spec?spec->maxSpeed:2.0,price,s});
+        budgetLeft()-=price;
         ++placed;
     }
     rebuildDeployView();
@@ -583,11 +596,9 @@ void MainWindow::onGroundClick(const QVector3D &g) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>预算不足</span>"));
             return;
         }
-        double speed=2.0;
-        if (m_selType=="armor") speed=3.0;
-        else if (m_selType=="artillery") speed=1.6;
-        else if (m_selType=="infantry") speed=1.4;
-        else if (m_selType=="atgm") speed=2.2;
+        // 速度同样取型号表，避免面板另存一套数值
+        const ModelSpec *spec=WeaponRegistry::instance().find(m_selType,m_selModel);
+        const double speed=spec?spec->maxSpeed:2.0;
         m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost,m_depSide});
         budgetLeft()-=m_selCost;
         rebuildDeployView();
@@ -712,13 +723,22 @@ void MainWindow::startDeployRun() {
                     su.x=d.x; su.y=d.y; su.speed=d.speed;
                     su.heading=(s==Side::Red?45.0:225.0); su.spawnStep=0;
                     script.units.push_back(su);
-                    (s==Side::Red?script.redCost:script.blueCost)+=d.cost;
+                    // 造价一律按型号表重算，不信任部署时缓存的数字
+                    const ModelSpec *spec=WeaponRegistry::instance().find(d.type,d.model);
+                    if (spec) (s==Side::Red?script.redCost:script.blueCost)+=spec->cost;
                 }
             } else {
                 for (const auto &u : base.units) if (u.side==s) script.units.push_back(u);
                 (s==Side::Red?script.redCost:script.blueCost)+=
                     (s==Side::Red?base.redCost:base.blueCost);
             }
+        }
+        // 手动部署也要过造价校验：与 ScriptLoader 用同一套型号表数字和同一个上限
+        const int cap=script.budget;
+        if (cap>0 && (script.redCost>cap || script.blueCost>cap)) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>造价超限：红方 %1、蓝方 %2，单方上限 %3，无法开战</span>")
+                              .arg(script.redCost).arg(script.blueCost).arg(cap));
+            return;
         }
         m_deploy=false;
         m_gl->setDeployMode(false);

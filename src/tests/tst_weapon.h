@@ -13,6 +13,7 @@ private slots:
     void domainRules();
     void obstacleRules();
     void typicalDeploymentCost();
+    void deployPresetCosts();
     void fightDirectNeedsLineOfSight();
     void fightIndirectIgnoresLineOfSight();
     void fightAirforceIgnoresLineOfSight();

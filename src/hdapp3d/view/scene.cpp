@@ -1254,6 +1254,7 @@ void main(){ FragColor = vC; }
             for (int i = 0; i < 10; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
             }
+
         }
         // 部署预览
         if (m_deploy && m_hoverCellValid && m_previewModel >= 0) {
@@ -1856,12 +1857,12 @@ private:
             switch (u.model) {
             case 0: period = 0.85f; duration = 0.26f; break;                       // 坦克
             case 1: period = 0.42f; duration = 0.20f; break;                       // 装甲
-            case 2: period = 1.8f; duration = 1.15f; arc = 1.0f; kind = 1;          // 火炮
-                [[fallthrough]];
-            case 3: period = 2.2f; duration = 1.35f; arc = 1.0f; kind = 1;          // 火箭炮
-                [[fallthrough]];
-            case 4: period = 1.3f; duration = 0.75f; kind = 2;                      // 反坦克/防空
-                [[fallthrough]];
+            case 2: period = 2.4f; duration = 1.35f; arc = 0.55f; kind = 2;        // 火炮：导弹 + 尾迹
+                break;
+            case 3: period = 2.8f; duration = 1.55f; arc = 0.45f; kind = 2;        // 火箭炮
+                break;
+            case 4: period = 1.8f; duration = 0.95f; kind = 2;                     // 反坦克/防空
+                break;
             case 6: period = 0.45f; duration = 0.22f; break;                        // 步兵
             case 7: continue;                                                        // 工兵
             case 8:

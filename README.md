@@ -141,6 +141,7 @@ mingw32-make -j4
 | [详细设计说明书](docs/detailed-design.md) · [PDF](docs/HD-DLD-001-detailed-design-v0.2.pdf) | 数据结构、接口签名、关键算法 |
 | [测试报告](docs/test-report.md) · [PDF](docs/HD-STR-001-test-report-v0.2.pdf) | 环境、用例、缺陷与手动测试清单 |
 | [知识库对照](docs/knowledge-map.md) | 课程知识点与项目实现、差距与改进建议 |
+| [视觉与玩法调研](docs/inspiration-research.md) | 同类作品、UI/美术方案、AI 与实施路线 |
 | [过程记录](docs/records.md) | 阶段进度、变更记录与待办 |
 | [视图演进](docs/view-migration.md) | 2D → 3D → 2.5D 的演进与取舍 |
 

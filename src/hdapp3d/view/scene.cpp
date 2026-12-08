@@ -717,6 +717,12 @@ public:
         m_dirty = true;
     }
 
+    void setMineFields(const std::vector<QVector3D> &centers, float radius) override {
+        m_mineCenters = centers;
+        m_mineRadius = radius > 1.0f ? radius : 1.0f;
+        m_dirty = true;
+    }
+
     void setSelected(const QString &id) override {
         m_selection.clear();
         if (!id.isEmpty()) {
@@ -1302,6 +1308,30 @@ void main(){ FragColor = vC; }
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDisable(GL_DEPTH_TEST);
+            // 矿场标记：贴地圆盘，非部署态也画，让玩家看得见去哪挖矿
+            if (!m_mineCenters.empty()) {
+                std::vector<float> mv;
+                const int kSegs = 24;
+                for (const QVector3D &c : m_mineCenters) {
+                    for (int k = 0; k < kSegs; ++k) {
+                        const float a0 = float(k) * 6.2831853f / float(kSegs);
+                        const float a1 = float(k + 1) * 6.2831853f / float(kSegs);
+                        float p[3][2];
+                        projectNd(c.x(), c.z(), p[0]);
+                        projectNd(c.x() + std::cos(a0) * m_mineRadius,
+                                  c.z() + std::sin(a0) * m_mineRadius, p[1]);
+                        projectNd(c.x() + std::cos(a1) * m_mineRadius,
+                                  c.z() + std::sin(a1) * m_mineRadius, p[2]);
+                        for (int m = 0; m < 3; ++m) {
+                            mv.push_back(p[m][0]);
+                            mv.push_back(p[m][1]);
+                        }
+                    }
+                }
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.96f, 0.80f, 0.26f, 0.24f));
+                uploadOverlay(mv.data(), int(mv.size()));
+                glDrawArrays(GL_TRIANGLES, 0, int(mv.size() / 2));
+            }
             if (m_deploy && !m_deployCells.empty()) {
                 std::vector<float> v;
                 v.reserve(m_deployCells.size() * 12);
@@ -2495,6 +2525,8 @@ private:
     std::vector<Wreck> m_wrecks;
     std::vector<OrderMark> m_marks;
     std::vector<QVector3D> m_deployCells;
+    std::vector<QVector3D> m_mineCenters;
+    float m_mineRadius = 20.0f;
     QSet<int> m_deployKeys;
 
     bool m_fog = false;
@@ -2566,6 +2598,29 @@ BattleScene *createBattleScene() { return new BattleView; }
 
 void registerMapObstacles(Battlefield &field) { field.setObstacles(terrain::obstacleRects()); }
 
+void registerMapMines(Battlefield &field, BattleScene *scene) {
+    // 三处矿场：地图正中、左下角、右上角。坐标是领域坐标（2000×1200）。
+    static const struct { double x, y, r; } kMines[] = {
+        {1000.0, 600.0, 110.0},
+        {250.0, 1000.0, 100.0},
+        {1750.0, 200.0, 100.0},
+    };
+    QVector<MineField> mines;
+    std::vector<QVector3D> markers;
+    for (const auto &m : kMines) {
+        MineField mine;
+        mine.center = Vec2{m.x, m.y};
+        mine.radius = m.r;
+        mines.push_back(mine);
+        // 领域坐标 → 场景坐标：/4 再减去半张图
+        markers.push_back(QVector3D(float(m.x / 4.0 - 250.0), 0.0f, float(m.y / 4.0 - 150.0)));
+    }
+    field.setMineFields(mines);
+    if (scene != nullptr) {
+        scene->setMineFields(markers, float(kMines[0].r / 4.0));
+    }
+}
+
 int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("tank")) return 0;
     if (type == QLatin1String("armor")) return 1;
@@ -2574,7 +2629,8 @@ int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("atgm") || type == QLatin1String("antiair")) return 4;
     if (type == QLatin1String("radar")) return 5;
     if (type == QLatin1String("infantry")) return 6;
-    if (type == QLatin1String("engineer")) return 7;
+    // 采矿车借用工程车辆的模型
+    if (type == QLatin1String("engineer") || type == QLatin1String("miner")) return 7;
     if (type == QLatin1String("aircraft")) return modelName == QLatin1String("uav") ? 9 : 8;
     return 1;
 }

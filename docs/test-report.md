@@ -58,6 +58,7 @@
 | TestWeapon | `domain/weapon`（含 `fight()` 多态、部署价目一致性） | 15 | 0 |
 | TestUnit | `domain/unit`（含路径跟随） | 12 | 0 |
 | TestCrowd | `sim/crowdprobe`（单位占位） | 8 | 0 |
+| TestEconomy | 采矿车、矿场收入与增援投送 | 11 | 0 |
 | TestBattlefield | `domain/battlefield` | 8 | 0 |
 | TestTargeting | `domain/targeting` | 13 | 0 |
 | TestCombat | `domain/combat` | 14 | 0 |
@@ -69,9 +70,9 @@
 | TestProtocol | `net/*` 与主从连接 | 8 | 0 |
 | TestRecordStore | `infra/recordstore` | 7 | 0 |
 | TestStepWorker | `sim/stepworker` 线程门面 | 3 | 0 |
-| **合计** | 15 套件 | **142** | **0** |
+| **合计** | 16 套件 | **153** | **0** |
 
-每个套件各含 `initTestCase` 与 `cleanupTestCase` 两项（15 套件共 30 项），故实际用例方法 112 个。
+每个套件各含 `initTestCase` 与 `cleanupTestCase` 两项（16 套件共 32 项），故实际用例方法 121 个。
 
 构建在 `-Wall -Wextra` 下零告警。
 
@@ -193,6 +194,6 @@ T-01 至 T-05 均由人工复核几何与公式后修正；T-06 的教训是**�
 
 ### 6.3 结论
 
-单元测试 142 项（15 套件）全部通过，集成与系统测试按需求逐条验证通过，课件列出的九条硬性要求均已实现
+单元测试 153 项（16 套件）全部通过，集成与系统测试按需求逐条验证通过，课件列出的九条硬性要求均已实现
 并有对应验证手段。已发现的产品缺陷全部修复并回归。当前版本具备交付条件，
 遗留项为二期功能与界面审美确认。

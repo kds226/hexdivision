@@ -57,13 +57,13 @@
 
 | # | 模块 | 层 | 职责 | 对应需求域 |
 |---|---|---|---|---|
-| 1 | `domain/weapon` | 领域 | 武器类型与型号的定义、30 个型号的注册与查表 | UNIT |
+| 1 | `domain/weapon` | 领域 | 武器类型与型号的定义、31 个型号（10 类作战装备 × 3 + 采矿车 1 个）的注册与查表 | UNIT |
 | 2 | `domain/unit` | 领域 | 单个作战单元的状态与行为 | UNIT、MOVE、COMBAT |
 | 3 | `domain/geometry` | 领域 | 纯几何运算：距离、射程判定、线段与矩形求交 | MAP、COMBAT |
-| 4 | `domain/battlefield` | 领域 | 矩形战场、坐标换算、障碍物、半场判定 | MAP |
+| 4 | `domain/battlefield` | 领域 | 矩形战场、坐标换算、障碍物、半场判定、矿场范围判定 | MAP、ECON |
 | 5 | `domain/targeting` | 领域 | 为单元选择射程内最近的可见敌方目标 | COMBAT |
 | 6 | `domain/combat` | 领域 | 伤害裁决与修正项链 | COMBAT |
-| 7 | `sim/steprunner` | 推演 | 按固定步长推进、暂停/单步/重置、产出行状态报告 | STEP、CONC |
+| 7 | `sim/steprunner` | 推演 | 按固定步长推进、暂停/单步/重置、产出行状态报告、矿场结算与增援投送 | STEP、CONC、ECON |
 | 8 | `sim/scriptloader` | 推演 | 解析脚本、校验半场与造价 | SCRIPT |
 | 9 | `core/log` | 基础 | 分级日志输出，供裁决与推进留可追溯记录 | MAINT |
 | 10 | `infra/recordstore` | 基础 | 推演记录写入 SQLite 与按局查询 | DATA |
@@ -86,7 +86,7 @@
 |---|---|
 | 战场环境模块 | `domain/geometry`、`domain/battlefield`、`view/terrain`、`view/scene` |
 | 兵力管理模块 | `domain/weapon`、`domain/unit`、`sim/scriptloader` |
-| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner`、`sim/crowdprobe`、`nav/navgrid` |
+| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner`、`sim/crowdprobe`、`nav/navgrid`（经济结算与增援投送也落在 `sim/steprunner`，见需求 ECON） |
 | 武器系统模块 | `domain/weapon` 的型号层、`domain/combat` 的修正项链 |
 | 战场记录模块 | `infra/recordstore`、`core/log`、`ui/widgets` 的报告区 |
 
@@ -236,7 +236,7 @@
 | **快照不可变** | 跨线程传递无需加锁，界面与推演解耦 | FR-CONC-01 ~ 02 |
 | **索敌用平方距离** | 避免每步对每个候选目标开方 | NFR-PERF-01 |
 | **武器参数展平进型号表** | 每个型号只配一种武器，且武器无独立生命周期；单设武器类会多一层解引用而无收益 | FR-UNIT-02 |
-| **型号差异用虚函数而非标志位** | 30 个型号写成 `switch` 需要 30 个分支，用虚函数则新增型号不改裁决逻辑 | 面向对象评分项 |
+| **型号差异用虚函数而非标志位** | 31 个型号写成 `switch` 需要 31 个分支，用虚函数则新增型号不改裁决逻辑 | 面向对象评分项 |
 
 ### 5.3 设计模式使用
 
@@ -297,7 +297,7 @@ public:
 
 ### 7.1 型号参数
 
-30 个型号的完整参数见需求文档附录 A，本文不重复。
+31 个型号的完整参数见需求文档附录 A，本文不重复。
 
 ### 7.2 脚本
 

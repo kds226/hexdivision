@@ -61,10 +61,14 @@ public:
     virtual void setViewSide(Side side) = 0;
     // 部署预览用的模型编号；-1 表示无
     virtual int deployPreviewModel() const = 0;
+    // 矿场标记：圆心（场景坐标）与半径（场景单位）
+    virtual void setMineFields(const std::vector<QVector3D> &centers, float radius) = 0;
 };
 
 BattleScene *createBattleScene();
 void registerMapObstacles(class Battlefield &field);
+// 把矿场位置同时写进领域层与渲染层（渲染层需要画标记）。
+void registerMapMines(class Battlefield &field, BattleScene *scene);
 
 // 领域类型 + 型号 → 渲染模型下标。
 int unitModelIndex(const QString &type, const QString &modelName);

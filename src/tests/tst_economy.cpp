@@ -1,0 +1,243 @@
+// 经济系统的单元测试：采矿车、矿场收入与战斗中增援。
+
+#include "tst_economy.h"
+
+#include <QtTest>
+
+#include "domain/battlefield.h"
+#include "domain/weapon.h"
+#include "sim/scriptloader.h"
+#include "sim/steprunner.h"
+
+namespace {
+
+// 只在指定位置放一处矿场的战场。
+Battlefield fieldWithMine(const Vec2 &center, double radius) {
+    Battlefield f(2000.0, 1200.0);
+    MineField mine;
+    mine.center = center;
+    mine.radius = radius;
+    QVector<MineField> mines;
+    mines.push_back(mine);
+    f.setMineFields(mines);
+    return f;
+}
+
+LoadResult scriptFrom(const char *json, const Battlefield &f) {
+    return ScriptLoader::parse(QByteArray(json), f);
+}
+
+// 一辆红方采矿车，正压在矿场中心。
+const char *kMinerInMine = R"({
+  "budget": 4000,
+  "units": [
+    {"side": "red", "type": "miner", "model": "standard", "x": 250, "y": 1000, "heading": 0},
+    {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1100, "heading": 180}
+  ]
+})";
+
+// 一辆红方采矿车，离矿场很远。
+const char *kMinerAway = R"({
+  "budget": 4000,
+  "units": [
+    {"side": "red", "type": "miner", "model": "standard", "x": 600, "y": 300, "heading": 0},
+    {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1100, "heading": 180}
+  ]
+})";
+
+}  // namespace
+
+// 采矿车的参数：造价、生命、速度取中型，火力与步枪兵一致。
+void TestEconomy::minerSpec() {
+    const ModelSpec *miner = WeaponRegistry::instance().find(QStringLiteral("miner"),
+                                                             QStringLiteral("standard"));
+    QVERIFY(miner != nullptr);
+    QCOMPARE(miner->cost, 140);
+    QCOMPARE(miner->maxHp, 110);
+    QCOMPARE(miner->maxSpeed, 2.4);
+
+    const ModelSpec *rifle = WeaponRegistry::instance().find(QStringLiteral("infantry"),
+                                                             QStringLiteral("rifle"));
+    QVERIFY(rifle != nullptr);
+    // 攻击力等于一个步枪兵
+    QCOMPARE(miner->attack, rifle->attack);
+}
+
+// 采矿车停在矿场里，每秒产 4 金，即每步 1 金。
+void TestEconomy::incomeAccruesInMine() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(kMinerInMine, f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    QCOMPARE(runner.incomePerSecond(Side::Red), StepRunner::kMineIncomePerSecond);
+
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    // 4 步 × 1 金 = 4 金
+    QCOMPARE(runner.cash(Side::Red), 4);
+    QCOMPARE(runner.snapshot().redCash, 4);
+    QCOMPARE(runner.snapshot().redIncome, StepRunner::kMineIncomePerSecond);
+}
+
+// 不在矿场里就没有产出。
+void TestEconomy::noIncomeOutsideMine() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(kMinerAway, f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red), 0);
+    QCOMPARE(runner.snapshot().redIncome, 0);
+}
+
+// 别的兵种停在矿场里不产钱，只有采矿车算。
+void TestEconomy::nonMinerGivesNoIncome() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "infantry", "model": "rifle", "x": 250, "y": 1000, "heading": 0},
+        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1100, "heading": 180}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red), 0);
+}
+
+// 采矿车的 AI 会自己走到矿场里，到位后开始产钱。
+void TestEconomy::minerWalksToMine() {
+    const Battlefield f = fieldWithMine(Vec2{1000.0, 600.0}, 110.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "miner", "model": "standard", "x": 300, "y": 300, "heading": 45},
+        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1100, "heading": 180}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    QCOMPARE(runner.incomePerSecond(Side::Red), 0);
+
+    for (int i = 0; i < 400 && !runner.finished(); ++i) {
+        runner.step();
+    }
+    // 走到矿场里停下，收入变成 4 金/秒
+    QCOMPARE(runner.incomePerSecond(Side::Red), StepRunner::kMineIncomePerSecond);
+    QVERIFY(runner.cash(Side::Red) > 0);
+}
+
+// 增援要花钱：钱不够就拒绝，钱够就扣款并给出单元编号。
+void TestEconomy::reinforcementCostsCash() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "tank", "model": "medium", "x": 300, "y": 300, "heading": 45}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(100, 0);
+
+    // 轻型坦克 120 金，只有 100 金
+    const StepRunner::ReinforcementResult poor =
+        runner.requestReinforcement(Side::Red, QStringLiteral("tank"), QStringLiteral("light"),
+                                    Vec2{400.0, 400.0});
+    QVERIFY(!poor.ok);
+    QVERIFY(poor.reason.contains(QString::fromUtf8("金钱不足")));
+    QCOMPARE(runner.cash(Side::Red), 100);
+
+    runner.setStartingCash(200, 0);
+    const StepRunner::ReinforcementResult ok =
+        runner.requestReinforcement(Side::Red, QStringLiteral("tank"), QStringLiteral("light"),
+                                    Vec2{400.0, 400.0});
+    QVERIFY(ok.ok);
+    QVERIFY(!ok.unitId.isEmpty());
+    QCOMPARE(runner.cash(Side::Red), 200 - 120);
+}
+
+// 只能往本方半场投：蓝方点到红方半场要被拒。
+void TestEconomy::reinforcementRejectsForeignHalf() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "blue", "type": "tank", "model": "medium", "x": 1700, "y": 900, "heading": 225}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 3000);
+
+    const StepRunner::ReinforcementResult bad =
+        runner.requestReinforcement(Side::Blue, QStringLiteral("infantry"), QStringLiteral("rifle"),
+                                    Vec2{200.0, 300.0});
+    QVERIFY(!bad.ok);
+    QVERIFY(bad.reason.contains(QString::fromUtf8("本方半场")));
+    QCOMPARE(runner.cash(Side::Blue), 3000);
+}
+
+// 增援成功后，新单元出现在下一次快照里。
+void TestEconomy::reinforcementAddsUnitToBattlefield() {
+    const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "tank", "model": "medium", "x": 300, "y": 300, "heading": 45}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(1000, 0);
+    const int before = runner.snapshot().redAlive;
+
+    const StepRunner::ReinforcementResult r =
+        runner.requestReinforcement(Side::Red, QStringLiteral("infantry"), QStringLiteral("rifle"),
+                                    Vec2{500.0, 500.0});
+    QVERIFY(r.ok);
+
+    const Snapshot snap = runner.snapshot();
+    QCOMPARE(snap.redAlive, before + 1);
+    bool found = false;
+    for (const UnitSnapshot &u : snap.units) {
+        if (u.id == r.unitId) {
+            found = true;
+            QCOMPARE(u.type, QStringLiteral("infantry"));
+            QVERIFY(u.state != UnitState::Waiting);
+        }
+    }
+    QVERIFY(found);
+}
+
+// 推演结束后不再接受增援。
+void TestEconomy::reinforcementRejectedWhenFinished() {
+    Battlefield f(2000.0, 1200.0);
+    LoadResult bad;
+    bad.ok = false;
+    StepRunner runner(f, bad);
+    QVERIFY(runner.finished());
+
+    const StepRunner::ReinforcementResult r =
+        runner.requestReinforcement(Side::Red, QStringLiteral("infantry"), QStringLiteral("rifle"),
+                                    Vec2{400.0, 400.0});
+    QVERIFY(!r.ok);
+    QVERIFY(!r.reason.isEmpty());
+}

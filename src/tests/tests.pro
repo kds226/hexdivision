@@ -25,6 +25,7 @@ HEADERS += \
     tst_combat.h \
     tst_command.h \
     tst_crowd.h \
+    tst_economy.h \
     tst_geometry.h \
     tst_log.h \
     tst_nav.h \
@@ -43,6 +44,7 @@ SOURCES += \
     tst_combat.cpp \
     tst_command.cpp \
     tst_crowd.cpp \
+    tst_economy.cpp \
     tst_geometry.cpp \
     tst_log.cpp \
     tst_nav.cpp \

@@ -55,6 +55,8 @@ public:
 private:
     void loadScript(const QString &path);
     void toggleDeploy();
+    // 战斗中开/关增援模式：在本方部署区花钱投送新单位
+    void toggleReinforce();
     void rebuildDeployView();
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
@@ -91,6 +93,8 @@ private:
     struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;
+    // 战斗中的增援模式：复用部署的网格与选兵，但花钱走 StepRunner 的现金
+    bool m_reinforce=false;
     QString m_selType="tank", m_selModel="medium";
     int m_selCost=160;
     // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。

@@ -30,7 +30,7 @@
 | 软件生命周期阶段 | docs/records.md 阶段进度、四份交付文档 | 覆盖 |
 | 需求分析与建模 | docs/requirements.md 全文与追踪矩阵 | 覆盖 |
 | 模块化、耦合与内聚 | docs/design.md §4.1 按七级耦合/内聚定级 | 覆盖 |
-| 软件测试分级、黑盒/白盒 | docs/test-report.md；tests 15 套件 142 项 | 覆盖 |
+| 软件测试分级、黑盒/白盒 | docs/test-report.md；tests 16 套件 153 项 | 覆盖 |
 | 缺陷与回归管理 | test-report 缺陷表 P-01~P-06、T-01~T-06 | 覆盖 |
 
 ### 第3章 面向对象程序设计

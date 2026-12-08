@@ -38,7 +38,7 @@
 
 1. **变动频率**：元素插入删除是否频繁、是否在中间位置发生；
 2. **访问模式**：以遍历为主还是以按键查找为主；
-3. **规模**：默认每方 20 个单元、障碍物少于 20 个、型号固定 30 个。
+3. **规模**：默认每方 20 个单元、障碍物少于 20 个、型号固定 31 个。
 
 ### 2.2 数据结构总表
 
@@ -46,10 +46,11 @@
 |---|---|---|---|---|
 | 在场单元集合 | 顺序表 `QVector<Unit*>` | O(n) 遍历 | 尾部 O(1)，中间 O(n) | 每步需全量遍历，顺序访问缓存友好；单元数量小且增删只在开局与阵亡时发生 |
 | 单元 ID 索引 | 哈希表 `QHash<QString,int>` | 平均 O(1) | 平均 O(1) | 按 ID 定位单元（点选、指令、回放）用哈希表；值为单元在顺序表中的下标 |
-| 型号参数表 | 静态数组 `std::array<ModelSpec,30>` | O(1) 下标 | 不可变 | 30 个型号在编译期确定，随机访问 |
+| 型号参数表 | 静态数组 `std::array<ModelSpec,31>` | O(1) 下标 | 不可变 | 31 个型号在编译期确定，随机访问 |
 | 型号名索引 | 哈希表 `QHash<QString,int>` | 平均 O(1) | 不可变 | 脚本按 `type+model` 字符串查表 |
 | 待执行指令 | 队列 `QQueue<Command>` | — | 尾部 O(1) | 先进先出，按步号顺序执行 |
 | 障碍物 | 顺序表 `QVector<Obstacle>` | O(n) | 不可变 | 数量少于 20，线性扫描即可 |
+| 矿场 | 顺序表 `QVector<MineField>` | O(n) | 不可变 | 只有 3 处，每步按单元逐个求距离，n 极小 |
 | 每局快照序列 | 顺序表 `QVector<Snapshot>` | O(1) 按步号 | 尾部 O(1) | 回放按步号随机访问，索引即步号 |
 | 修正项链 | 顺序表 `QVector<DamageModifier*>` | O(n) 遍历 | 尾部 O(1) | 数量固定（默认 6 项），全量累加 |
 | 寻路网格 | 位图 `std::vector<unsigned char>` | O(1) 下标 | 构建时一次写入 | 50×30 格，只存可通行位，缓存友好 |
@@ -222,7 +223,7 @@
 
 | 内容 | 实现 |
 |---|---|
-| 30 个型号参数 | `static const std::array<ModelSpec,30> kModels` |
+| 31 个型号参数 | `static const std::array<ModelSpec,31> kModels` |
 | 型号名索引 | `static QHash<QString,int> kIndex`，键为 `type + "/" + model` |
 | 查表接口 | `const ModelSpec* find(const QString& type, const QString& model)` |
 | 枚举接口 | `QStringList types()`、`QStringList modelsOf(const QString& type)` |
@@ -350,6 +351,7 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 | 2 | 逐个单元执行推进：更新速度、位移、阻挡截断 |
 | 3 | 逐个单元执行索敌，写入 `targetId` |
 | 4 | 对锁定目标的单元执行裁决：扣弹药、算伤害、扣生命值 |
+| 4.5 | 结算矿场收入：统计停在矿场内的采矿车，按每秒 4 金折成每步 1 金 |
 | 5 | 清理生命值归零的单元，更新统计，产出快照并广播 |
 
 **执行顺序对结果的影响**：第 2 段全部推进完成后再进入第 3 段索敌，避免「先动的单位先看到目标」
@@ -425,6 +427,43 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 | 起步就重叠（部署或脚本叠放） | 不互相阻挡，允许滑出 | 否则两个重叠单元永久僵死 |
 
 复杂度：每次查询 O(在场上限)，单步 O(单元数²)，在每方 6–20 单元规模下可忽略。
+
+### 5.6 经济与矿场
+
+金钱只有两份，红蓝各一个 `double`，放在 `StepRunner` 里，不另设模块：收入是每步加一个
+定值，投送是一次「查表 + 校验 + 造单元」，都不需要独立的状态机。
+
+| 接口 | 签名 | 说明 |
+|---|---|---|
+| 起始金钱 | `void setStartingCash(int red, int blue)` | 开战时由表现层传入部署后的余款 |
+| 查询 | `int cash(Side) const` / `int incomePerSecond(Side) const` | 前者向下取整，后者给界面显示 |
+| 投送 | `ReinforcementResult requestReinforcement(Side, type, model, const Vec2 &pos)` | 成功才扣钱；失败只返回原因，不改变状态 |
+
+**收入换算**：题面以「每秒」为单位，推演以「步」为节拍。界面定时器 250 毫秒一步，
+故 `kStepsPerSecond = 4.0`、`kMineIncomePerSecond = 4`，每步每辆采矿车实际进账 1 金
+（`kIncomePerMinerPerStep = 4 / 4 = 1`）。收入放在第 4.5 段（推进之后）而不是第 6 段之后，
+避免「本步刚开进场就立刻产金」的一步偏差。
+
+| 校验顺序 | 条件 | 拒绝理由 |
+|---|---|---|
+| 1 | 推演未结束、存在装载结果 | 推演已结束，无法投送增援 |
+| 2 | `type/model` 在型号表中 | 未知型号 |
+| 3 | `cash >= spec.cost` | 金钱不足（需要 N，现有 M） |
+| 4 | 落点在战场矩形内 | 落点越界 |
+| 5 | 落点在本方半场 | 只能投放到本方半场 |
+| 6 | 落点无地形障碍 | 投放点有障碍物 |
+
+通过后走与脚本装载同一条路：复用 `m_weapons` 里的型号实例（同型号共用一个 `Troops` 对象），
+经 `spawnUnit()` 造 `Unit` 并入 `m_units`，同时注册 AI 分档（火炮/雷达固定，其余跟随），
+最后扣 `spec.cost`。这样增援单元的推进、索敌、交战与开局单元完全同构，没有第二套逻辑。
+
+**矿场**：`MineField{center, radius}` 存在 `Battlefield` 里，`isInMineField()` 用
+`geometry::withinRange` 判定；三处默认位置（中心 2000×1200 坐标系下的 (1000,600)、(250,1000)、
+(1750,200)，半径 110/100/100）由表现层的 `registerMapMines()` 注册，领域层不感知地图长相。
+
+**采矿车的行为**：在 `runAi()` 里单独一段——场内就 `setHolding(true)` 驻留，场外每 30 步重算
+一次「最近的矿场」并 `issueNavMove()`。它是 `AttackKind::Direct`、攻击 8 的普通地面单位，
+所以被敌人贴近时照常开火，不会因为「是采矿车」而免疫交战。
 
 ## 6 基础层详细设计
 
@@ -598,7 +637,7 @@ CREATE TABLE unit_state (
 
 | 模块 | 用例 | 预期 |
 |---|---|---|
-| `weapon` | 30 个型号全部可查；未知型号返回空 | 全部命中，未知返回 `nullptr` |
+| `weapon` | 31 个型号全部可查；未知型号返回空 | 全部命中，未知返回 `nullptr` |
 | `unit` | 生命值满、半、零三点的当前速度 | 分别为初始速度、0.75 倍、0.5 倍 |
 | `battlefield` | 点在自身半场、对方半场、边界线上 | 前两者真，边界按红方归属 |
 | `geometry` | 两点距离平方：同点、水平、对角 | 依次为 0、边长平方、2 倍边长平方 |

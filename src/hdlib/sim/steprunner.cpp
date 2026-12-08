@@ -44,6 +44,138 @@ void StepRunner::setMaxSteps(int steps) {
     m_maxSteps = steps > 0 ? steps : 1;
 }
 
+void StepRunner::setStartingCash(int red, int blue) {
+    m_startingCash[0] = std::max(0, red);
+    m_startingCash[1] = std::max(0, blue);
+    m_cash[0] = m_startingCash[0];
+    m_cash[1] = m_startingCash[1];
+}
+
+int StepRunner::cash(Side side) const {
+    // 累计的是 double，对外只给整数余额（向下取整，宁少给了也不多给）
+    return static_cast<int>(m_cash[side == Side::Red ? 0 : 1]);
+}
+
+int StepRunner::incomePerSecond(Side side) const {
+    int miners = 0;
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->side() != side || !u->isAlive() || u->state() == UnitState::Waiting) {
+            continue;
+        }
+        // 只有采矿车在矿场内才产钱，别的兵种停在矿场里没有产出
+        if (u->spec().type != QLatin1String("miner")) {
+            continue;
+        }
+        if (m_field.isInMineField(u->position())) {
+            ++miners;
+        }
+    }
+    return miners * kMineIncomePerSecond;
+}
+
+void StepRunner::accrueIncome() {
+    for (int i = 0; i < 2; ++i) {
+        const Side side = i == 0 ? Side::Red : Side::Blue;
+        m_cash[i] += incomePerSecond(side) / kStepsPerSecond;
+    }
+}
+
+Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model,
+                            const Vec2 &pos, double heading, const QString &unitId) {
+    const WeaponRegistry &registry = WeaponRegistry::instance();
+    const Troops *weapon = nullptr;
+    for (const std::unique_ptr<Troops> &w : m_weapons) {
+        if (w->spec().type == type && w->spec().model == model) {
+            weapon = w.get();
+            break;
+        }
+    }
+    if (weapon == nullptr) {
+        std::unique_ptr<Troops> created = registry.create(type, model);
+        if (!created) {
+            return nullptr;
+        }
+        weapon = created.get();
+        m_weapons.push_back(std::move(created));
+    }
+
+    auto unit = std::unique_ptr<Unit>(new Unit(unitId, side, m_stepNo, weapon));
+    unit->setPosition(pos);
+    unit->setHeading(heading);
+    unit->setBaseSpeed(weapon->spec().maxSpeed);
+    unit->activate();
+    Unit *raw = unit.get();
+    m_units.push_back(std::move(unit));
+
+    // 新到场的单元立刻有指令，否则 runAi 会把它当前压兵推向前线
+    const QString &t = weapon->spec().type;
+    AiOrder order;
+    if (t == QLatin1String("artillery") || t == QLatin1String("radar")
+        || t == QLatin1String("miner")) {
+        order.role = 0;
+    } else if (t == QLatin1String("infantry") || t == QLatin1String("engineer")
+               || t == QLatin1String("atgm") || t == QLatin1String("antiair")) {
+        order.role = 2;
+    }
+    order.scout = pos;
+    order.scoutDone = true;
+    m_ai.insert(unitId, order);
+    if (order.role == 0) {
+        raw->setHolding(true);
+    }
+    return raw;
+}
+
+StepRunner::ReinforcementResult StepRunner::requestReinforcement(Side side,
+                                                                const QString &type,
+                                                                const QString &model,
+                                                                const Vec2 &pos) {
+    ReinforcementResult result;
+    if (m_finished) {
+        result.reason = QString::fromUtf8("推演已结束，无法投送增援");
+        return result;
+    }
+    const ModelSpec *spec = WeaponRegistry::instance().find(type, model);
+    if (spec == nullptr) {
+        result.reason = QString::fromUtf8("型号不存在：%1/%2").arg(type, model);
+        return result;
+    }
+    if (cash(side) < spec->cost) {
+        result.reason = QString::fromUtf8("金钱不足（需要 %1，现有 %2）")
+                            .arg(spec->cost)
+                            .arg(cash(side));
+        return result;
+    }
+    if (!m_field.contains(pos)) {
+        result.reason = QString::fromUtf8("投放点在地图外");
+        return result;
+    }
+    if (!m_field.isInOwnHalf(side, pos)) {
+        result.reason = QString::fromUtf8("只能投放到本方半场");
+        return result;
+    }
+    if (m_field.blocked(pos)) {
+        result.reason = QString::fromUtf8("投放点有障碍物");
+        return result;
+    }
+
+    // 朝向：朝敌方一侧，红方 +x、蓝方 -x。
+    const double heading = side == Side::Red ? 0.0 : 180.0;
+    const QString unitId = QStringLiteral("%1-%2")
+                               .arg(side == Side::Red ? QStringLiteral("R")
+                                                      : QStringLiteral("B"))
+                               .arg(m_units.size());
+    if (spawnUnit(side, type, model, pos, heading, unitId) == nullptr) {
+        result.reason = QString::fromUtf8("型号无法建造");
+        return result;
+    }
+
+    m_cash[side == Side::Red ? 0 : 1] -= spec->cost;
+    result.ok = true;
+    result.unitId = unitId;
+    return result;
+}
+
 void StepRunner::buildUnits(const LoadResult &script) {
     m_weapons.clear();
     m_units.clear();
@@ -90,6 +222,8 @@ void StepRunner::reset() {
     m_rng.seed(m_seed);
     m_pending.clear();
     m_receipts.clear();
+    m_cash[0] = m_startingCash[0];
+    m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
 }
 
@@ -239,7 +373,8 @@ void StepRunner::setupAi()
 
         AiOrder order;
         const QString &type = u->spec().type;
-        if (type == QLatin1String("artillery") || type == QLatin1String("radar")) {
+        if (type == QLatin1String("artillery") || type == QLatin1String("radar")
+            || type == QLatin1String("miner")) {
             order.role = 0;
         } else if (type == QLatin1String("infantry") || type == QLatin1String("engineer")
                    || type == QLatin1String("atgm") || type == QLatin1String("antiair")) {
@@ -293,6 +428,32 @@ void StepRunner::runAi()
         }
         AiOrder &order = it.value();
         if (order.playerControlled) continue;
+
+        // 采矿车不认敌人只认矿场：不在场内就开向最近的矿场，进了场就停车开采。
+        if (unit->spec().type == QLatin1String("miner")) {
+            const QVector<MineField> &mines = m_field.mineFields();
+            const MineField *nearest = nullptr;
+            double bestMine = 1e18;
+            for (const MineField &mine : mines) {
+                const double dx = mine.center.x - unit->position().x;
+                const double dy = mine.center.y - unit->position().y;
+                const double dist = dx * dx + dy * dy;
+                if (dist < bestMine) {
+                    bestMine = dist;
+                    nearest = &mine;
+                }
+            }
+            if (nearest == nullptr) {
+                continue;
+            }
+            if (m_field.isInMineField(unit->position())) {
+                unit->setHolding(true);
+            } else if (m_stepNo >= order.nextDecision) {
+                issueNavMove(unit, nearest->center);
+                order.nextDecision = m_stepNo + 30;
+            }
+            continue;
+        }
 
         const Unit *target = nullptr;
         if (!unit->targetId().isEmpty()) {
@@ -379,6 +540,8 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
+    // 收入按推进后的位置结算：开进矿场当步就算，开出当步就断
+    accrueIncome();
     phaseTarget();
     phaseResolve();
     phaseCleanup();
@@ -640,6 +803,11 @@ Snapshot StepRunner::snapshot() const {
 
     std::sort(s.units.begin(), s.units.end(),
               [](const UnitSnapshot &a, const UnitSnapshot &b) { return a.id < b.id; });
+
+    s.redCash = cash(Side::Red);
+    s.blueCash = cash(Side::Blue);
+    s.redIncome = incomePerSecond(Side::Red);
+    s.blueIncome = incomePerSecond(Side::Blue);
     return s;
 }
 
@@ -666,11 +834,16 @@ QString StepRunner::reportText() const {
         }
     }
 
-    return QString::fromUtf8("第 %1 步　红方 %2 单元 / 造价 %3　蓝方 %4 单元 / 造价 %5　%6")
+    return QString::fromUtf8("第 %1 步　红方 %2 单元 / 造价 %3 / 金钱 %4（+%5/s）"
+                             "　蓝方 %6 单元 / 造价 %7 / 金钱 %8（+%9/s）　%10")
         .arg(s.stepNo)
         .arg(s.redAlive)
         .arg(s.redCost)
+        .arg(s.redCash)
+        .arg(s.redIncome)
         .arg(s.blueAlive)
         .arg(s.blueCost)
+        .arg(s.blueCash)
+        .arg(s.blueIncome)
         .arg(status);
 }

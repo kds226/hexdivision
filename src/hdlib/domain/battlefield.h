@@ -23,6 +23,12 @@ struct Facility {
     Side owner = Side::Red;
 };
 
+// 矿场：圆形范围，本阵营的采矿车停在区内即可持续产出资源。
+struct MineField {
+    Vec2 center;
+    double radius = 100.0;
+};
+
 // 战场坐标与像素坐标的换算。缩放与平移由界面维护，以值的方式传入，战场本身不持有视图状态。
 struct ViewTransform {
     double scale = 1.0;  // 像素 / 长度单位
@@ -67,10 +73,17 @@ public:
     // 给定点处该阵营可获得的工事防御加成，无工事返回 0。
     int fortificationBonus(Side side, const Vec2 &p) const;
 
+    void setMineFields(const QVector<MineField> &mines) { m_mineFields = mines; }
+    const QVector<MineField> &mineFields() const { return m_mineFields; }
+
+    // 点是否落在任一矿场内（矿场中立，不区分阵营）。
+    bool isInMineField(const Vec2 &p) const;
+
 private:
     double m_width;
     double m_height;
     QVector<Rect> m_obstacles;
     QVector<JamZone> m_jamZones;
     QVector<Facility> m_facilities;
+    QVector<MineField> m_mineFields;
 };

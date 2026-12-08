@@ -7,6 +7,7 @@
 #include "tst_combat.h"
 #include "tst_command.h"
 #include "tst_crowd.h"
+#include "tst_economy.h"
 #include "tst_geometry.h"
 #include "tst_log.h"
 #include "tst_nav.h"
@@ -36,6 +37,9 @@ int main(int argc, char *argv[]) {
 
     TestCrowd crowd;
     status |= QTest::qExec(&crowd, argc, argv);
+
+    TestEconomy economy;
+    status |= QTest::qExec(&economy, argc, argv);
 
     TestGeometry geometry;
     status |= QTest::qExec(&geometry, argc, argv);

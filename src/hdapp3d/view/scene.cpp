@@ -518,7 +518,7 @@ struct OrderMark {
     float life = 0.0f;
 };
 
-const float kUnitSize[10] = {17.0f, 13.5f, 13.0f, 13.5f, 12.5f, 15.0f, 3.8f, 3.8f, 26.0f, 9.0f};
+const float kUnitSize[10] = {20.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f};
 // 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
 // 已逐模型用 debug 单模型视图核对：坦克/装甲/火箭炮 -X，火炮/无人机 -Z，防空/雷达/步兵/工兵 +Z，飞机 +X。
 constexpr int kUnitForwardAxis[10] = {1, 1, 3, 1, 2, 2, 2, 2, 0, 3};
@@ -807,7 +807,7 @@ void main(){
   }
   vec3 viewDir = normalize(uCamPos - vW);
   float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-  col += uSunColor * rim * 0.06;
+  col += uSunColor * rim * 0.20;
   if (uFogOn > 0.5) {
     vec2 uv = (vW.xz - uMapMin) / uMapSize;
     float vis = texture(uVis, uv).r;
@@ -1129,7 +1129,7 @@ void main(){ FragColor = vC; }
         }
 
         glViewport(0, 0, width(), height());
-        glClearColor(0.08f, 0.11f, 0.09f, 1.0f);
+        glClearColor(0.30f, 0.36f, 0.32f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         const QMatrix4x4 vp = computeViewProjection();
@@ -1150,10 +1150,10 @@ void main(){ FragColor = vC; }
         m_worldProg.bind();
         m_worldProg.setUniformValue("uVP", vp);
         m_worldProg.setUniformValue("uSunDir", m_sunDir);
-        m_worldProg.setUniformValue("uSunColor", QVector3D(0.95f, 0.90f, 0.78f));
-        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.20f, 0.27f, 0.25f));
-        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.10f, 0.12f, 0.09f));
-        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.16f, 0.22f, 0.18f));
+        m_worldProg.setUniformValue("uSunColor", QVector3D(1.15f, 1.08f, 0.92f));
+        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.40f, 0.46f, 0.40f));
+        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.22f, 0.24f, 0.18f));
+        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.30f, 0.36f, 0.30f));
         m_worldProg.setUniformValue("uCamPos", m_eye);
         m_worldProg.setUniformValue("uMapMin", QVector2D(terrain::kMinX, terrain::kMinZ));
         m_worldProg.setUniformValue("uMapSize", QVector2D(terrain::kMaxX - terrain::kMinX,
@@ -1180,7 +1180,7 @@ void main(){ FragColor = vC; }
         m_waterProg.setUniformValue("uSunDir", m_sunDir);
         m_waterProg.setUniformValue("uSunColor", QVector3D(1.0f, 0.92f, 0.78f));
         m_waterProg.setUniformValue("uSkyColor", QVector3D(0.55f, 0.68f, 0.82f));
-        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.16f, 0.22f, 0.18f));
+        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.30f, 0.36f, 0.30f));
         m_waterProg.setUniformValue("uCamPos", m_eye);
         if (m_waterCount > 0 && !qEnvironmentVariableIsSet("HD_NOWATER")) {
             m_waterVao.bind();

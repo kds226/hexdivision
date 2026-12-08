@@ -202,8 +202,8 @@ void ScanlineOverlay::paintEvent(QPaintEvent *)
     g.setColorAt(0.82, QColor(0, 0, 0, 45));
     g.setColorAt(1.00, QColor(0, 0, 0, 160));
     p.fillRect(rect(), g);
-    p.fillRect(rect(), QColor(10, 20, 13, 42));
-    p.setPen(QPen(QColor(0, 0, 0, 18), 1));
+    p.fillRect(rect(), QColor(10, 20, 13, 16));
+    p.setPen(QPen(QColor(0, 0, 0, 10), 1));
     for (int y = 0; y < height(); y += 3) { p.drawLine(0, y, width(), y); }
     p.setPen(QPen(QColor(124, 255, 178, 80), 1));
     const int m = 8, len = 20;

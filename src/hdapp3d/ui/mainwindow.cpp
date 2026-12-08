@@ -219,7 +219,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_gl->setOnBoxSelect([this](const QStringList &ids){ onBoxSelect(ids); });
         m_gl->setOnTogglePlay([this]{ togglePlay(); });
         m_gl->setViewSide(Side::Red);
-        m_gl->setCameraZoom(95.0f);
+        m_gl->setCameraZoom(58.0f);
         m_gl->widget()->setFocusPolicy(Qt::StrongFocus);
         if (m_mini) m_mini->setOnFocus([this](double dx,double dy){ focusCameraAt(dx,dy); });
         m_gl->setFogEnabled(true);

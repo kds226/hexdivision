@@ -765,12 +765,16 @@ layout(location=2) in vec3 aColor;
 layout(location=3) in vec4 iPosYaw;
 layout(location=4) in vec4 iScaleCol;
 uniform mat4 uVP;
+uniform float uScaleMul;
 out vec3 vN; out vec3 vC; out vec3 vW;
 void main(){
   float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
-  vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * iScaleCol.x + iPosYaw.xyz;
+  vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
   vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
-  vN = n; vC = aColor * iScaleCol.yzw; vW = p;
+  vN = n;
+  float instJitter = fract(sin(dot(iPosYaw.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  vC = aColor * iScaleCol.yzw * (0.92 + 0.16 * instJitter);
+  vW = p;
   gl_Position = uVP * vec4(p, 1.0);
 }
 )");
@@ -785,6 +789,8 @@ uniform vec2 uMapMin; uniform vec2 uMapSize;
 uniform float uFogOn;
 uniform float uAlpha;
 uniform float uDetail;
+uniform float uVehicle;
+uniform vec4 uOverride;
 out vec4 FragColor;
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise2(vec2 p){
@@ -795,6 +801,7 @@ float vnoise2(vec2 p){
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 void main(){
+  if (uOverride.a > 0.5) { FragColor = vec4(uOverride.rgb, 1.0); return; }
   vec3 n = normalize(vN);
   float ndl = max(dot(n, uSunDir), 0.0);
   vec3 amb = mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5);
@@ -806,8 +813,19 @@ void main(){
     col += vec3(0.018, 0.032, 0.006) * speck;
   }
   vec3 viewDir = normalize(uCamPos - vW);
+  float metal = uVehicle > 0.5 ? 1.0 : 0.0;
+  float grime = vnoise2(vW.xz * 2.3) * 0.55 + vnoise2(vW.xz * 7.1) * 0.45;
+  col *= mix(1.0, 0.86 + 0.28 * grime, metal);
+  float seam = smoothstep(0.045, 0.0, abs(fract(vW.y * 1.6 + vW.x * 0.02) - 0.5));
+  col *= 1.0 - 0.14 * metal * seam;
+  float camo = smoothstep(0.52, 0.68, vnoise2(vW.xz * 5.0 + vW.y * 1.7));
+  col = mix(col, col * vec3(0.68, 0.72, 0.60), camo * 0.35 * metal);
+  vec3 halfDir = normalize(viewDir + uSunDir);
+  float spec = pow(max(dot(n, halfDir), 0.0), 40.0) * 0.55 * metal;
+  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
   float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-  col += uSunColor * rim * 0.20;
+  col += uSunColor * spec + uSunColor * fres * (0.10 * metal);
+  col += uSunColor * rim * 0.10;
   if (uFogOn > 0.5) {
     vec2 uv = (vW.xz - uMapMin) / uMapSize;
     float vis = texture(uVis, uv).r;
@@ -1164,6 +1182,9 @@ void main(){ FragColor = vC; }
         glBindTexture(GL_TEXTURE_2D, m_visTex);
         m_worldProg.setUniformValue("uVis", 0);
         m_worldProg.setUniformValue("uDetail", 0.0f);
+        m_worldProg.setUniformValue("uVehicle", 0.0f);
+        m_worldProg.setUniformValue("uScaleMul", 1.0f);
+        m_worldProg.setUniformValue("uOverride", QVector4D(0,0,0,0));
         drawMesh(this, m_skirtMesh, m_skirtInst);
         m_worldProg.setUniformValue("uDetail", 1.0f);
 
@@ -1227,6 +1248,7 @@ void main(){ FragColor = vC; }
 
         // 单位
         {
+            m_worldProg.setUniformValue("uVehicle", 1.0f);
             std::array<std::vector<float>, 10> inst;
             buildUnitInstances(inst, false);
             for (int i = 0; i < 10; ++i) {
@@ -1264,6 +1286,8 @@ void main(){ FragColor = vC; }
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
             }
         }
+
+        m_worldProg.setUniformValue("uVehicle", 0.0f);
 
         // 粒子
         drawParticles(vp);
@@ -2203,11 +2227,11 @@ private:
         // 道具 OBJ 的顶点色是导素材时烘进去的近似色（树是黄绿、草与房子接近白色），
         // 逐型号再乘一层基色，才能得到正确的植被与建材色调。
         static const QVector3D kPropTint[10] = {
-            QVector3D(0.26f, 0.34f, 0.15f),  // 树
+            QVector3D(0.30f, 0.44f, 0.16f),  // 树
             QVector3D(0.58f, 0.57f, 0.53f),  // 石
             QVector3D(0.78f, 0.68f, 0.53f),  // 房
-            QVector3D(0.28f, 0.38f, 0.16f),  // 草
-            QVector3D(0.25f, 0.33f, 0.15f),  // 灌木
+            QVector3D(0.31f, 0.46f, 0.17f),  // 草
+            QVector3D(0.29f, 0.42f, 0.16f),  // 灌木
             QVector3D(0.74f, 0.64f, 0.50f),  // 房 2
             QVector3D(0.72f, 0.62f, 0.48f),  // 房 3
             QVector3D(0.82f, 0.68f, 0.48f),  // 木桶
@@ -2360,8 +2384,8 @@ private:
                 if (kUnitAir[m]) {
                     pos.setY(pos.y() + 24.0f + 1.6f * std::sin(m_time * 1.8f + float(u.id.size())));
                 }
-                const QVector3D tint = u.side == Side::Red ? QVector3D(0.92f, 0.34f, 0.26f)
-                                                           : QVector3D(0.30f, 0.46f, 0.95f);
+                const QVector3D tint = u.side == Side::Red ? QVector3D(0.95f, 0.52f, 0.44f)
+                                                           : QVector3D(0.48f, 0.62f, 0.95f);
                 inst[m].push_back(pos.x());
                 inst[m].push_back(pos.y());
                 inst[m].push_back(pos.z());

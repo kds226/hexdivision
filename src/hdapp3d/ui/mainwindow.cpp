@@ -228,7 +228,7 @@ void MainWindow::demoDeploy() {
         rebuildDeployView();
         onGroundClick(QVector3D(-120,0,-40));
         onGroundClick(QVector3D(-90,0,-10));
-        onGroundClick(QVector3D(-60,0,30));
+        onGroundClick(QVector3D(-60,0,10));
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署中"));
     }
 
@@ -383,7 +383,7 @@ void MainWindow::refreshDeployCells() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>900.0) break;
+        if (bx>980.0) break;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
             if (by>700.0) continue;
@@ -404,7 +404,7 @@ void MainWindow::autoDeploy() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>900.0) break;
+        if (bx>980.0) break;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
             if (by>700.0) continue;
@@ -484,8 +484,8 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
         bx=std::floor(bx/40.0)*40.0+20.0;
         by=std::floor(by/40.0)*40.0+20.0;
-        if (bx<20.0||bx>980.0||by<20.0||by>1180.0) {
-            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左半场</span>"));
+        if (bx<20.0||bx>980.0||by<20.0||by>700.0) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左上部署区</span>"));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {

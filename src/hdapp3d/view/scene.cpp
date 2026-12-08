@@ -1129,7 +1129,7 @@ void main(){ FragColor = vC; }
         }
 
         glViewport(0, 0, width(), height());
-        glClearColor(0.70f, 0.76f, 0.81f, 1.0f);
+        glClearColor(0.08f, 0.11f, 0.09f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         const QMatrix4x4 vp = computeViewProjection();
@@ -1150,10 +1150,10 @@ void main(){ FragColor = vC; }
         m_worldProg.bind();
         m_worldProg.setUniformValue("uVP", vp);
         m_worldProg.setUniformValue("uSunDir", m_sunDir);
-        m_worldProg.setUniformValue("uSunColor", QVector3D(1.02f, 0.95f, 0.84f));
-        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.44f, 0.53f, 0.66f));
-        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.30f, 0.28f, 0.22f));
-        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.72f, 0.78f, 0.83f));
+        m_worldProg.setUniformValue("uSunColor", QVector3D(0.95f, 0.90f, 0.78f));
+        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.20f, 0.27f, 0.25f));
+        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.10f, 0.12f, 0.09f));
+        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.16f, 0.22f, 0.18f));
         m_worldProg.setUniformValue("uCamPos", m_eye);
         m_worldProg.setUniformValue("uMapMin", QVector2D(terrain::kMinX, terrain::kMinZ));
         m_worldProg.setUniformValue("uMapSize", QVector2D(terrain::kMaxX - terrain::kMinX,
@@ -1180,7 +1180,7 @@ void main(){ FragColor = vC; }
         m_waterProg.setUniformValue("uSunDir", m_sunDir);
         m_waterProg.setUniformValue("uSunColor", QVector3D(1.0f, 0.92f, 0.78f));
         m_waterProg.setUniformValue("uSkyColor", QVector3D(0.55f, 0.68f, 0.82f));
-        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.72f, 0.78f, 0.83f));
+        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.16f, 0.22f, 0.18f));
         m_waterProg.setUniformValue("uCamPos", m_eye);
         if (m_waterCount > 0 && !qEnvironmentVariableIsSet("HD_NOWATER")) {
             m_waterVao.bind();
@@ -2203,11 +2203,11 @@ private:
         // 道具 OBJ 的顶点色是导素材时烘进去的近似色（树是黄绿、草与房子接近白色），
         // 逐型号再乘一层基色，才能得到正确的植被与建材色调。
         static const QVector3D kPropTint[10] = {
-            QVector3D(0.34f, 0.50f, 0.17f),  // 树
+            QVector3D(0.26f, 0.34f, 0.15f),  // 树
             QVector3D(0.58f, 0.57f, 0.53f),  // 石
             QVector3D(0.78f, 0.68f, 0.53f),  // 房
-            QVector3D(0.36f, 0.55f, 0.19f),  // 草
-            QVector3D(0.32f, 0.48f, 0.17f),  // 灌木
+            QVector3D(0.28f, 0.38f, 0.16f),  // 草
+            QVector3D(0.25f, 0.33f, 0.15f),  // 灌木
             QVector3D(0.74f, 0.64f, 0.50f),  // 房 2
             QVector3D(0.72f, 0.62f, 0.48f),  // 房 3
             QVector3D(0.82f, 0.68f, 0.48f),  // 木桶

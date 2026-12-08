@@ -13,19 +13,31 @@
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
         setStyleSheet(
-            "QWidget{background:#0b1016;color:#c9d4e0;font-family:'ZCOOL QingKe HuangYou','Microsoft YaHei';font-size:14px;}"
-            "QToolButton{background:transparent;border:1px solid transparent;border-radius:4px;padding:6px 12px;color:#cfdae6;}"
-            "QToolButton:hover{background:#17222d;border-color:#2b3d4f;}"
-            "QToolButton:pressed{background:#0f1720;}"
+            "QWidget{background:#0b0f0c;color:#d8e6d2;font-family:'Microsoft YaHei','Rajdhani';font-size:13px;}"
+            "QToolButton{background:#0f1712;border:1px solid #2a4032;border-radius:3px;padding:5px 9px;color:#cfe3d4;}"
+            "QToolButton:hover{background:#162218;border-color:#4a6a4e;color:#7cffb2;}"
+            "QToolButton:pressed{background:#0b120d;border-color:#7cffb2;}"
             "QLabel{background:transparent;}"
-            "QPlainTextEdit{background:#080d12;border:1px solid #1d2b38;color:#8fa3b8;font-family:'Consolas';font-size:13px;}"
-            "#logPanel{background:#0c1218;border:1px solid #1e2f3f;border-radius:8px;}"
-            "QTextEdit{background:transparent;border:none;color:#93a6ba;font-family:'Consolas','ZCOOL QingKe HuangYou';font-size:13px;}"
-            "#infoPanel{background:#0f1720;border:1px solid #1e2f3f;border-radius:6px;}"
-            "#infoTitle{color:#e0a030;font-weight:bold;font-size:15px;letter-spacing:1px;}"
-            "#status{color:#8fa3b8;font-size:14px;}"
-            "QFrame{background:#1e2f3f;}");
-        auto *top = new QHBoxLayout;
+            "#brand{color:#7cffb2;font-family:'Rajdhani';font-size:20px;font-weight:bold;letter-spacing:2px;}"
+            "#subbrand{color:#7e8f7c;font-size:11px;}"
+            "#leftPanel{background:#0d1510;border:1px solid #2a4032;border-radius:3px;}"
+            "#infoPanel{background:#0d1510;border:1px solid #2a4032;border-radius:3px;}"
+            "#logPanel{background:#0a100c;border:1px solid #24382a;border-radius:3px;}"
+            "#infoTitle{color:#7cffb2;font-weight:bold;font-size:14px;letter-spacing:1px;}"
+            "#status{color:#7e8f7c;font-size:12px;}"
+            "QTextEdit{background:transparent;border:none;color:#9fb59f;font-family:'Consolas','Microsoft YaHei';font-size:12px;}"
+            "QFrame{background:#24382a;}"
+            "QScrollBar:vertical{background:#0a100c;width:8px;margin:0;} QScrollBar::handle:vertical{background:#2a4032;min-height:20px;border-radius:4px;}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");        auto *top = new QHBoxLayout;
+        auto *titleBox = new QWidget;
+        auto *titleLay = new QVBoxLayout(titleBox);
+        titleLay->setContentsMargins(0,0,0,0); titleLay->setSpacing(0);
+        auto *brand = new QLabel(QString::fromUtf8("TACTICAL COMMAND"));
+        brand->setObjectName("brand");
+        auto *subBrand = new QLabel(QString::fromUtf8("战术推演指挥系统  ·  PHASE 02 部署"));
+        subBrand->setObjectName("subbrand");
+        titleLay->addWidget(brand); titleLay->addWidget(subBrand);
+        top->addWidget(titleBox); top->addSpacing(18);
         m_btnPlay = makeButton(this,"▶","开始");
         m_btnStep = makeButton(this,"▷","单步");
         m_btnReset = makeButton(this,"↺","重置");
@@ -38,7 +50,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_chipBlue = new StatChip(QString::fromUtf8("蓝方"), QColor(0x3f,0x78,0xd0));
         top->addWidget(m_chipStep); top->addWidget(m_chipRed); top->addWidget(m_chipBlue);
 
-        auto *deployRow = new QHBoxLayout;
+        auto *deployRow = new QVBoxLayout;
         m_btnDeploy = makeButton(this, QString::fromUtf8("⚑"), QString::fromUtf8("部署"));
         deployRow->addWidget(m_btnDeploy);
         deployRow->addSpacing(12);
@@ -93,11 +105,40 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
 
+        m_btnPlay->setIconFile(asset("ui/icons/play.png"));
+        m_btnStep->setIconFile(asset("ui/icons/forward.png"));
+        m_btnReset->setIconFile(asset("ui/icons/reset.png"));
+        m_btnFog->setIconFile(asset("ui/icons/vision.png"));
+        m_btnDeploy->setIconFile(asset("ui/icons/formation.png"));
+        for (std::size_t i = 0; i < m_typeBtns.size(); ++i) {
+            m_typeBtns[i]->setIconFile(asset(QString("ui/units/unit_%1.png").arg(int(i) + 1, 2, 10, QChar('0'))));
+        }
+
+        auto *leftPanel = new QWidget;
+        leftPanel->setObjectName("leftPanel");
+        leftPanel->setFixedWidth(198);
+        auto *leftLay = new QVBoxLayout(leftPanel);
+        leftLay->setContentsMargins(10,10,10,10);
+        leftLay->setSpacing(7);
+        auto *dTitle = new QLabel(QString::fromUtf8("DEPLOYMENT"));
+        dTitle->setObjectName("infoTitle");
+        auto *dSub = new QLabel(QString::fromUtf8("部署 / 编成"));
+        dSub->setObjectName("status");
+        leftLay->addWidget(dTitle); leftLay->addWidget(dSub);
+        leftLay->addSpacing(4);
+        leftLay->addLayout(deployRow);
+        leftLay->addStretch();
+
         m_gl = createBattleScene();
         m_deployHint = new QLabel(m_gl->widget());
         m_deployHint->setStyleSheet("color:#ffd27a;background:rgba(10,16,22,215);padding:8px 12px;border:1px solid #3c5a74;font:13px 'ZCOOL QingKe HuangYou';");
         m_deployHint->move(16,16);
         m_deployHint->hide();
+        m_scan = new ScanlineOverlay(m_gl->widget());
+        m_scan->setGeometry(m_gl->widget()->rect());
+        m_scan->show();
+        m_deployHint->raise();
+        m_gl->widget()->installEventFilter(this);
         auto *panel = new QWidget;
         panel->setObjectName("infoPanel");
         panel->setFixedWidth(320);
@@ -113,13 +154,22 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnTarget = new IconButton(QString::fromUtf8("◎"), QString::fromUtf8("指定目标"));
         m_btnClear = new IconButton(QString::fromUtf8("✕"), QString::fromUtf8("取消覆盖"));
         for (auto *b : {m_btnHold,m_btnTurn,m_btnTarget,m_btnClear}) b->setFixedWidth(150);
+        m_btnHold->setIconFile(asset("ui/icons/stop.png"));
+        m_btnTurn->setIconFile(asset("ui/icons/forward.png"));
+        m_btnTarget->setIconFile(asset("ui/icons/attack.png"));
+        m_btnClear->setIconFile(asset("ui/icons/stop.png"));
         cmdGrid->addWidget(m_btnHold,0,0); cmdGrid->addWidget(m_btnTurn,0,1);
         cmdGrid->addWidget(m_btnTarget,1,0); cmdGrid->addWidget(m_btnClear,1,1);
         right->addLayout(cmdGrid);
         m_mini = new MiniMap;
         right->addWidget(m_mini);
+        auto *mission = new QLabel(QString::fromUtf8("任务：夺取 E4 渡口\n阶段：PHASE 02 部署\n无线电：正常"));
+        mission->setObjectName("status");
+        mission->setWordWrap(true);
+        right->addWidget(mission);
         right->addStretch();
         auto *center = new QHBoxLayout;
+        center->addWidget(leftPanel);
         center->addWidget(m_gl->widget(),1);
         center->setSpacing(12);
         center->addWidget(panel);
@@ -135,12 +185,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_log = new QTextEdit;
         m_log->setReadOnly(true);
         m_log->setFrameShape(QFrame::NoFrame);
-        m_log->setMinimumHeight(120);
+        m_log->setMinimumHeight(84);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(12,10,12,10);
         lay->setSpacing(10);
         lay->addLayout(top);
-        lay->addLayout(deployRow);
         lay->addLayout(center,1);
         logLay->addWidget(m_log);
         lay->addWidget(logPanel);
@@ -185,6 +234,17 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
 void MainWindow::tick() { m_gl->requestUpdate(); }
 
 QImage MainWindow::grabScene() { return m_gl->grab(); }
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (m_gl && m_scan && watched == m_gl->widget()
+        && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+        m_scan->setGeometry(m_gl->widget()->rect());
+        m_scan->raise();
+        if (m_deployHint) { m_deployHint->raise(); }
+    }
+    return QWidget::eventFilter(watched, event);
+}
 
 void MainWindow::advance(int n) { for (int i=0;i<n;++i) stepOnce(); }
 

@@ -20,7 +20,7 @@ int main(int argc,char**argv){
         if (args[i]=="--hud") hudPath=args[i+1];
     }
 
-    MainWindow w; w.resize(1160,760); w.show();
+    MainWindow w; w.resize(1280,900); w.show();
     QTimer t; QObject::connect(&t,&QTimer::timeout,[&]{ w.tick(); }); t.start(16);
     for (int i=1;i<args.size();++i) {
         if (args[i]=="--deploydemo") w.demoDeploy();

@@ -597,7 +597,11 @@ QVector3D color(float x, float z) {
     const float ao = clampf(0.78f + 0.22f * smoothstep(-2.5f, 7.0f, h), 0.0f, 1.0f);
     const float castShade = shadeAt(x, z);
     const float k = ao * (1.0f - 0.30f * castShade);
-    return QVector3D(col.x() * k, col.y() * k, col.z() * k);
+    // 指挥所配色：压低草地的饱和度与亮度，整体偏橄榄/灰绿。
+    // 降低绿色通道，整体转橄榄灰，压低玩具感。
+    return QVector3D(col.x() * k * 0.92f + 0.012f,
+                     col.y() * k * 0.62f + 0.010f,
+                     col.z() * k * 0.86f + 0.010f);
 }
 
 bool bridgeTop(float x, float z, float &top) {

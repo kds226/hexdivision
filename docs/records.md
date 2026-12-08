@@ -54,6 +54,13 @@
 
 ## 四、变更记录
 
+### 2026-12-08 · 界面重构第一版
+
+- 布局：顶部标题与状态条、左侧部署/编成栏、中央战场、右侧单位卡与小地图；日志收窄为底部条带。
+- 视觉：暗色指挥所配色（近黑底、荧光绿、琥珀），地形降低饱和度并压暗植被，地图叠加暗角与扫描线。
+- 素材：Kenney UI Pack / UI Pack Space / Game Icons（CC0）入库到 `src/hdapp3d/assets/ui/`，按钮与命令图标改用 PNG，溯源见该目录 `CREDITS.md`。
+- 验证：构建 0 警告，14 套件 133 项通过；hero/ui-preview/2p5d_battle 三张截图换为新界面。
+
 ### 2026-12-08 · 视觉调研与协作约定
 
 - 新增 `docs/inspiration-research.md`：拆解 Command: Modern Operations、Wargame: Red Dragon、Command Ops 2、OpenRA 等作品的界面与 AI，给出“战术指挥所”视觉方向、UI 布局、战斗表现、AAR 与素材授权建议。

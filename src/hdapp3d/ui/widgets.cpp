@@ -5,33 +5,49 @@
 #include <QPainter>
 #include <QPen>
 #include <QMouseEvent>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QRadialGradient>
 
 IconButton::IconButton(const QString &glyph, const QString &label, QWidget *parent)
     : QAbstractButton(parent), m_glyph(glyph), m_label(label)
 {
     setCursor(Qt::PointingHandCursor);
-    setFixedSize(96,50);
+    setFixedSize(96,34);
     setAttribute(Qt::WA_Hover, true);
 }
 
 void IconButton::setLabel(const QString &label) { m_label=label; update(); }
+
+void IconButton::setIconFile(const QString &path) { m_iconPath=path; update(); }
 
 void IconButton::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(1,1,-1,-1);
-    QColor bg(0x11,0x1a,0x24), border(0x25,0x38,0x4a);
-    if (isDown()) bg = QColor(0x0d,0x14,0x1b);
-    else if (underMouse()) { bg = QColor(0x17,0x25,0x32); border = QColor(0x3c,0x5a,0x74); }
+    QColor bg(0x0f,0x17,0x12), border(0x2a,0x40,0x32);
+    if (isDown()) bg = QColor(0x0b,0x12,0x0d);
+    else if (underMouse()) { bg = QColor(0x16,0x22,0x18); border = QColor(0x4a,0x6a,0x4e); }
     p.setBrush(bg); p.setPen(QPen(border,1));
     p.drawRoundedRect(r,6,6);
-    p.setPen(QColor(0xd9,0xb0,0x5c));
+    p.setPen(QColor(0x7c,0xff,0xb2));
     QFont gf("ZCOOL QingKe HuangYou",14); gf.setBold(true); p.setFont(gf);
     p.drawText(QRectF(8,4,24,r.height()-8), Qt::AlignCenter, m_glyph);
-    p.setPen(QColor(0xcc,0xd7,0xe3));
+    QPixmap icon;
+    if (!m_iconPath.isEmpty()) { icon.load(m_iconPath); }
+    if (!icon.isNull()) {
+        const int side = qMin(20, int(r.height()) - 8);
+        p.drawPixmap(QRectF(10, r.center().y() - side * 0.5, side, side).toRect(),
+                     icon.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+        p.setPen(QColor(0x7c,0xff,0xb2));
+        QFont gf("Rajdhani",14); gf.setBold(true); p.setFont(gf);
+        p.drawText(QRectF(8,4,24,r.height()-8), Qt::AlignCenter, m_glyph);
+    }
+    p.setPen(QColor(0xd8,0xe6,0xd2));
     QFont tf("ZCOOL QingKe HuangYou",11); tf.setBold(true); p.setFont(tf);
-    p.drawText(QRectF(34,4,r.width()-38,r.height()-8), Qt::AlignVCenter|Qt::AlignLeft, m_label);
+    p.drawText(QRectF(36,4,r.width()-38,r.height()-8), Qt::AlignVCenter|Qt::AlignLeft, m_label);
 }
 
 StatChip::StatChip(const QString &label, const QColor &color, QWidget *parent)
@@ -47,14 +63,14 @@ void StatChip::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(1,1,-1,-1);
-    p.setBrush(QColor(0x0f,0x17,0x20)); p.setPen(QPen(QColor(0x1e,0x2f,0x3f),1));
+    p.setBrush(QColor(0x0d,0x15,0x10)); p.setPen(QPen(QColor(0x2a,0x40,0x32),1));
     p.drawRoundedRect(r,6,6);
     p.fillRect(QRectF(r.left()+1, r.top()+6, 3, r.height()-12), m_color);
     QFont lf("ZCOOL QingKe HuangYou",9); p.setFont(lf);
-    p.setPen(QColor(0x7f,0x92,0xa5));
+    p.setPen(QColor(0x7e,0x8f,0x7c));
     p.drawText(QRectF(12,3,r.width()-16,18), Qt::AlignLeft|Qt::AlignVCenter, m_label);
     QFont vf("Rajdhani",17); vf.setBold(true); p.setFont(vf);
-    p.setPen(QColor(0xe2,0xea,0xf2));
+    p.setPen(QColor(0xd8,0xe6,0xd2));
     p.drawText(QRectF(12,21,r.width()-16,20), Qt::AlignLeft|Qt::AlignVCenter, m_value);
 }
 
@@ -69,10 +85,10 @@ void UnitCard::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(1,1,-1,-1);
-    p.setBrush(QColor(0x0f,0x17,0x20)); p.setPen(QPen(QColor(0x1e,0x2f,0x3f),1));
+    p.setBrush(QColor(0x0d,0x15,0x10)); p.setPen(QPen(QColor(0x2a,0x40,0x32),1));
     p.drawRoundedRect(r,8,8);
     QFont tf("ZCOOL QingKe HuangYou",12); tf.setBold(true); p.setFont(tf);
-    p.setPen(QColor(0xd9,0xb0,0x5c));
+    p.setPen(QColor(0x7c,0xff,0xb2));
     p.drawText(QRectF(14,10,200,20), Qt::AlignLeft|Qt::AlignVCenter, QString::fromUtf8("单位信息"));
     if (!m_has) {
         p.setPen(QColor(0x6f,0x82,0x95));
@@ -83,7 +99,7 @@ void UnitCard::paintEvent(QPaintEvent *)
     const QColor sideColor = (m_u.side==Side::Red) ? QColor(0xd0,0x4a,0x3a) : QColor(0x3f,0x78,0xd0);
     p.fillRect(QRectF(r.left()+8, 38, 3, r.height()-52), sideColor);
     QFont nf("ZCOOL QingKe HuangYou",13); nf.setBold(true); p.setFont(nf);
-    p.setPen(QColor(0xe2,0xea,0xf2));
+    p.setPen(QColor(0xd8,0xe6,0xd2));
     p.drawText(QRectF(20,36,r.width()-30,18), Qt::AlignLeft|Qt::AlignVCenter, m_u.id);
     QFont sf("ZCOOL QingKe HuangYou",10); p.setFont(sf);
     p.setPen(QColor(0x9a,0xac,0xbf));
@@ -92,10 +108,10 @@ void UnitCard::paintEvent(QPaintEvent *)
     p.drawText(QRectF(20,96,r.width()-30,16), Qt::AlignLeft, QString::fromUtf8("目标 %1").arg(m_u.targetId.isEmpty()?QString::fromUtf8("无"):m_u.targetId));
     const int barX = 20, barW = int(r.width())-40;
     auto drawBar=[&](int y,const QString &label,double ratio,const QColor &c){
-        p.setPen(QColor(0x7f,0x92,0xa5)); QFont f("ZCOOL QingKe HuangYou",9); p.setFont(f);
+        p.setPen(QColor(0x7e,0x8f,0x7c)); QFont f("ZCOOL QingKe HuangYou",9); p.setFont(f);
         p.drawText(QRectF(barX,y,barW,12), Qt::AlignLeft|Qt::AlignVCenter, label);
         const QRectF bg(barX,y+14,barW,7);
-        p.setPen(Qt::NoPen); p.setBrush(QColor(0x1a,0x26,0x31)); p.drawRoundedRect(bg,3,3);
+        p.setPen(Qt::NoPen); p.setBrush(QColor(0x1a,0x2a,0x1e)); p.drawRoundedRect(bg,3,3);
         QRectF fg=bg; fg.setWidth(bg.width()*qBound(0.0,ratio,1.0));
         p.setBrush(c); p.drawRoundedRect(fg,3,3);
     };
@@ -130,12 +146,12 @@ void MiniMap::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = QRectF(rect()).adjusted(1,1,-1,-1);
-    p.setBrush(QColor(0x0b,0x12,0x18)); p.setPen(QPen(QColor(0x1e,0x2f,0x3f),1));
+    p.setBrush(QColor(0x0a,0x10,0x0c)); p.setPen(QPen(QColor(0x2a,0x40,0x32),1));
     p.drawRoundedRect(r,8,8);
-    QFont f("ZCOOL QingKe HuangYou",10); f.setBold(true); p.setFont(f); p.setPen(QColor(0x8fa3b8));
+    QFont f("ZCOOL QingKe HuangYou",10); f.setBold(true); p.setFont(f); p.setPen(QColor(0x7e,0x8f,0x7c));
     p.drawText(QRectF(12,8,140,16), Qt::AlignLeft|Qt::AlignVCenter, QString::fromUtf8("战场态势"));
     const QRectF field(r.left()+10, r.top()+28, r.width()-20, r.height()-38);
-    p.setBrush(QColor(0x1c,0x28,0x1d)); p.setPen(QPen(QColor(0x2c,0x42,0x30),1));
+    p.setBrush(QColor(0x12,0x1d,0x14)); p.setPen(QPen(QColor(0x2c,0x42,0x30),1));
     p.drawRect(field);
     p.setPen(QPen(QColor(0x3a,0x50,0x3a),1,Qt::DashLine));
     p.drawLine(QPointF(field.center().x(),field.top()), QPointF(field.center().x(),field.bottom()));
@@ -166,4 +182,34 @@ void MiniMap::paintEvent(QPaintEvent *)
 IconButton *makeButton(QWidget *parent, const QString &symbol, const QString &text)
 {
     return new IconButton(symbol, text, parent);
+}
+
+
+ScanlineOverlay::ScanlineOverlay(QWidget *parent) : QWidget(parent)
+{
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+    setAttribute(Qt::WA_TranslucentBackground, true);
+}
+
+void ScanlineOverlay::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPointF c(width() * 0.5, height() * 0.5);
+    QRadialGradient g(c, qMax(width(), height()) * 0.66);
+    g.setColorAt(0.50, QColor(0, 0, 0, 0));
+    g.setColorAt(0.82, QColor(0, 0, 0, 45));
+    g.setColorAt(1.00, QColor(0, 0, 0, 160));
+    p.fillRect(rect(), g);
+    p.fillRect(rect(), QColor(10, 20, 13, 42));
+    p.setPen(QPen(QColor(0, 0, 0, 18), 1));
+    for (int y = 0; y < height(); y += 3) { p.drawLine(0, y, width(), y); }
+    p.setPen(QPen(QColor(124, 255, 178, 80), 1));
+    const int m = 8, len = 20;
+    p.drawLine(m, m, m + len, m); p.drawLine(m, m, m, m + len);
+    p.drawLine(width() - m, m, width() - m - len, m); p.drawLine(width() - m, m, width() - m, m + len);
+    p.drawLine(m, height() - m, m + len, height() - m); p.drawLine(m, height() - m, m, height() - m - len);
+    p.drawLine(width() - m, height() - m, width() - m - len, height() - m);
+    p.drawLine(width() - m, height() - m, width() - m, height() - m - len);
 }

@@ -53,6 +53,7 @@ public:
     void netNote(const QString &message);
     void demoDeploy();
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void loadScript(const QString &path);
     void toggleDeploy();
     void rebuildDeployView();
@@ -69,7 +70,7 @@ private:
     void togglePlay();
     void resetRun();
     void sendCommand(CmdType type, double heading=0.0);
-    BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
+    BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr; QWidget *m_scan=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
     StatChip *m_chipStep=nullptr,*m_chipRed=nullptr,*m_chipBlue=nullptr;
     IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr;

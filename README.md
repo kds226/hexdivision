@@ -147,7 +147,7 @@ mingw32-make -j4
 
 ## 素材与致谢
 
-- 3D 模型：Quaternius（CC0）；字体：Rajdhani、ZCOOL（OFL）；想定脚本自写；
+- 3D 模型：Quaternius（CC0）；UI 图标与面板：Kenney（CC0）；字体：Rajdhani、ZCOOL（OFL）；想定脚本自写；
 - 不使用商业游戏素材，课程课件与教师材料不入库；
 - 全部素材位于 `src/hdapp3d/assets/`（约 21 MB），随仓库提交。
 

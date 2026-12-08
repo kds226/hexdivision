@@ -62,7 +62,7 @@
 
 | 层面 | 承担者 | 说明 |
 |---|---|---|
-| 分类 | 类继承 `WeaponType` → `Model` → 具体型号 | 表达"是什么"，决定属性表与行为差异 |
+| 分类 | 类继承 `Troops` → `Army`/`Airforce` → 10 个武器类型 → 具体型号 | 表达"是什么"，决定属性表与行为差异 |
 | 聚合 | 容器 `QVector`、`QHash` | 表达"有哪些"，负责存储与检索 |
 
 **不用继承表达聚合**（如不做 `class UnitList : public Unit`），**不用容器表达分类**（如不做
@@ -227,18 +227,32 @@
 | 查表接口 | `const ModelSpec* find(const QString& type, const QString& model)` |
 | 枚举接口 | `QStringList types()`、`QStringList modelsOf(const QString& type)` |
 
-`Model::newUnit()` 是**工厂方法**：按型号标识创建对应的具体单元类，返回基类指针。
+`WeaponRegistry::create()` 是**工厂方法**：按「类型 + 型号」创建对应的具体型号对象，返回 `Troops` 基类指针。
 上层不出现型号 `switch`。新增型号只加类与一条表项，不改既有代码（NFR-MAINT-01）。
+
+攻击入口为 `Troops::fight(const AttackRequest&)`，返回 `AttackOutcome`（是否开火、基础伤害、未开火原因）：
+
+| 类 | `fight()` 规则 |
+|---|---|
+| `Army`（陆军） | 前置判定通过后，直射型号要求视线通畅；曲射型号不判视线 |
+| `Airforce`（空军） | 前置判定通过即开火；越障飞行，不做地形视线判定 |
+
+前置判定（`basicFight()`）依次检查：是否参战、目标是否有效、剩余弹药、目标领域、射程。这些是军种层共用的规则；
+差异只在军种层的覆盖里。攻击最终仍由 `CombatResolver::resolve()` 结算修正链与随机系数，`fight()` 只决定"能不能打、打多少基础伤害"。
 
 ### 4.2 `domain/unit`
 
-作战能力按三层继承组织（`WeaponType` → 类型 → 型号），`Unit` 只持有一个 `WeaponType` 指针，行为差异靠虚函数而非分支。
+武器按四层继承组织（对应课程第 3 章 p26 的武器指控系统示例），行为差异靠虚函数而非分支。
 
 | 层次 | 类 | 职责 |
 |---|---|---|
-| 基类 | `WeaponType`（抽象） | 定义该类的射程特性与攻击方式 |
-| 类型 | `Tank`、`Artillery`、`Missile` 等 10 个（抽象） | 定义该类共有的行为模板 |
+| 顶层基类 | `Troops`（抽象） | 声明 `spec()`、`fight()` 与四类行为判定，`fight()` 为纯虚函数 |
+| 军种 | `Army`、`Airforce`（均可实例化派生） | 覆盖 `fight()`：陆军判视线，空军越障不判 |
+| 类型 | `Tank`、`Artillery`、`Aircraft` 等 10 个 | 定义该类共有的行为模板（直射/曲射、对空、越障） |
 | 型号 | `TankLight`、`TankMedium` 等 30 个 | 只提供型号标识，参数取自型号表 |
+
+`Unit` 持有 `const Troops*`，调用 `weapon()->fight(req)` 时按实际型号动态派发到
+`Army` 或 `Airforce` 的实现，型号层不重复写攻击逻辑。
 
 **速度随生命值折减**（FR-MOVE-04）：
 
@@ -259,24 +273,12 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 | `Stopped` | 方向被改变 | `Moving` |
 | 任意活动态 | 生命值小于等于 0 | `Dead` |
 
-`update(double dt)` 固定「算当前速度 → 按方向位移 → 判定阻挡并截断」三步骨架；交战差异不放在 `Unit` 内，而由 `WeaponType` 的虚接口提供。
+`update(double dt)` 固定「算当前速度 → 按方向位移 → 判定阻挡并截断」三步骨架；攻击行为不放在 `Unit` 内，而由 `Troops::fight()` 与基类的行为判定虚函数提供。
 
 **路径跟随**：Unit 增加 `std::vector<Vec2> m_path`、路径下标与 `m_hasPath`。设置路径时同时记录最终目标；
 每步优先朝当前路径点转向与前进，到达阈值后推进下标，全部到达后清空路径并转入待命。
 没有路径时退回原有的「朝 MoveTo 目标直接行驶」分支，再被阻挡时使用局部避障。
 
-**武器类型虚接口承载行为差异**。`WeaponType` 以纯虚 `spec()` 提供型号参数，并以虚函数分发交战行为；
-`TargetSelector` 与 `CombatResolver` 只依赖这些接口，新增型号不需要修改裁决逻辑：
-
-| 虚接口 | 基类默认 | 类型层覆盖 |
-|---|---|---|
-| `requiresLineOfSight()` | 直射（`AttackKind::Direct`）需要视线 | `AntiAir` 对空射击不判地面视线 |
-| `canEngage(domain)` | 只对地面目标 | `AntiAir` 只对空中目标 |
-| `ignoresObstacles()` | 否 | `Aircraft` 越障飞行 |
-| `isCombatant()` | 攻击方式不是 `None` 即为战斗单位 | 雷达、工兵为 `None`，不参与索敌 |
-
-型号类只提供参数与类型差异标识，不复制型号表；把上述差异写成型号字段加 `switch` 会让 30 个型号形成 30 个分支，
-用虚接口则新增型号只增加类与表项。
 
 
 ### 4.3 `domain/battlefield`

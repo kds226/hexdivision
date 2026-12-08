@@ -1,18 +1,10 @@
-// domain/geometry 的单元测试。用例对应《详细设计说明书》§9 的几何部分。
+// domain/geometry 的单元测试。
+
+#include "tst_geometry.h"
 
 #include <QtTest>
 
 #include "domain/geometry.h"
-
-class TestGeometry : public QObject {
-    Q_OBJECT
-
-private slots:
-    void distanceSquared();
-    void withinRange();
-    void rectContains();
-    void segmentHitsRect();
-};
 
 void TestGeometry::distanceSquared() {
     const Vec2 origin{0.0, 0.0};
@@ -62,10 +54,10 @@ void TestGeometry::segmentHitsRect() {
     QVERIFY(!geometry::segmentHitsRect(Vec2{0.0, 5.0}, Vec2{200.0, 5.0}, r));
     // 完全在外：斜线绕过
     QVERIFY(!geometry::segmentHitsRect(Vec2{0.0, 0.0}, Vec2{5.0, 5.0}, r));
-    // 擦过左上角顶点
-    QVERIFY(geometry::segmentHitsRect(Vec2{0.0, 20.0}, Vec2{10.0, 10.0}, r));
+    // 端点落在左上角顶点上
+    QVERIFY(geometry::segmentHitsRect(Vec2{0.0, 30.0}, Vec2{10.0, 20.0}, r));
+    // 只擦过左上角顶点：两侧端点均在矩形外，线段仅在 (10,20) 处相切
+    QVERIFY(geometry::segmentHitsRect(Vec2{0.0, 30.0}, Vec2{20.0, 10.0}, r));
+    // 与切线平行、向外平移，擦不到角点
+    QVERIFY(!geometry::segmentHitsRect(Vec2{-5.0, 25.0}, Vec2{15.0, 5.0}, r));
 }
-
-QTEST_APPLESS_MAIN(TestGeometry)
-
-#include "tst_geometry.moc"

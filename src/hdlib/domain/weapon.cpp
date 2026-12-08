@@ -145,41 +145,41 @@ const ModelSpec *specTable() {
     return kSpecs;
 }
 
-using Factory = std::unique_ptr<WeaponType> (*)();
+using Factory = std::unique_ptr<Troops> (*)();
 
 // 造型号的工厂。下标与型号表一致。
 const Factory *factoryTable() {
     static const Factory kFactories[kSpecCount] = {
-        [] { return std::unique_ptr<WeaponType>(new TankLight); },
-        [] { return std::unique_ptr<WeaponType>(new TankMedium); },
-        [] { return std::unique_ptr<WeaponType>(new TankHeavy); },
-        [] { return std::unique_ptr<WeaponType>(new ArmorScout); },
-        [] { return std::unique_ptr<WeaponType>(new ArmorIfv); },
-        [] { return std::unique_ptr<WeaponType>(new ArmorHeavy); },
-        [] { return std::unique_ptr<WeaponType>(new ArtilleryLight); },
-        [] { return std::unique_ptr<WeaponType>(new ArtilleryMedium); },
-        [] { return std::unique_ptr<WeaponType>(new ArtilleryHeavy); },
-        [] { return std::unique_ptr<WeaponType>(new MissileShort); },
-        [] { return std::unique_ptr<WeaponType>(new MissileMedium); },
-        [] { return std::unique_ptr<WeaponType>(new MissileLong); },
-        [] { return std::unique_ptr<WeaponType>(new AtgmPortable); },
-        [] { return std::unique_ptr<WeaponType>(new AtgmVehicle); },
-        [] { return std::unique_ptr<WeaponType>(new AtgmHeavy); },
-        [] { return std::unique_ptr<WeaponType>(new InfantryRifle); },
-        [] { return std::unique_ptr<WeaponType>(new InfantryMg); },
-        [] { return std::unique_ptr<WeaponType>(new InfantryRocket); },
-        [] { return std::unique_ptr<WeaponType>(new RadarShort); },
-        [] { return std::unique_ptr<WeaponType>(new RadarMedium); },
-        [] { return std::unique_ptr<WeaponType>(new RadarLong); },
-        [] { return std::unique_ptr<WeaponType>(new AircraftAttacker); },
-        [] { return std::unique_ptr<WeaponType>(new AircraftBomber); },
-        [] { return std::unique_ptr<WeaponType>(new AircraftUav); },
-        [] { return std::unique_ptr<WeaponType>(new AntiAirPortable); },
-        [] { return std::unique_ptr<WeaponType>(new AntiAirSpaag); },
-        [] { return std::unique_ptr<WeaponType>(new AntiAirArea); },
-        [] { return std::unique_ptr<WeaponType>(new EngineerCombat); },
-        [] { return std::unique_ptr<WeaponType>(new EngineerBridge); },
-        [] { return std::unique_ptr<WeaponType>(new EngineerFortify); },
+        [] { return std::unique_ptr<Troops>(new TankLight); },
+        [] { return std::unique_ptr<Troops>(new TankMedium); },
+        [] { return std::unique_ptr<Troops>(new TankHeavy); },
+        [] { return std::unique_ptr<Troops>(new ArmorScout); },
+        [] { return std::unique_ptr<Troops>(new ArmorIfv); },
+        [] { return std::unique_ptr<Troops>(new ArmorHeavy); },
+        [] { return std::unique_ptr<Troops>(new ArtilleryLight); },
+        [] { return std::unique_ptr<Troops>(new ArtilleryMedium); },
+        [] { return std::unique_ptr<Troops>(new ArtilleryHeavy); },
+        [] { return std::unique_ptr<Troops>(new MissileShort); },
+        [] { return std::unique_ptr<Troops>(new MissileMedium); },
+        [] { return std::unique_ptr<Troops>(new MissileLong); },
+        [] { return std::unique_ptr<Troops>(new AtgmPortable); },
+        [] { return std::unique_ptr<Troops>(new AtgmVehicle); },
+        [] { return std::unique_ptr<Troops>(new AtgmHeavy); },
+        [] { return std::unique_ptr<Troops>(new InfantryRifle); },
+        [] { return std::unique_ptr<Troops>(new InfantryMg); },
+        [] { return std::unique_ptr<Troops>(new InfantryRocket); },
+        [] { return std::unique_ptr<Troops>(new RadarShort); },
+        [] { return std::unique_ptr<Troops>(new RadarMedium); },
+        [] { return std::unique_ptr<Troops>(new RadarLong); },
+        [] { return std::unique_ptr<Troops>(new AircraftAttacker); },
+        [] { return std::unique_ptr<Troops>(new AircraftBomber); },
+        [] { return std::unique_ptr<Troops>(new AircraftUav); },
+        [] { return std::unique_ptr<Troops>(new AntiAirPortable); },
+        [] { return std::unique_ptr<Troops>(new AntiAirSpaag); },
+        [] { return std::unique_ptr<Troops>(new AntiAirArea); },
+        [] { return std::unique_ptr<Troops>(new EngineerCombat); },
+        [] { return std::unique_ptr<Troops>(new EngineerBridge); },
+        [] { return std::unique_ptr<Troops>(new EngineerFortify); },
     };
     return kFactories;
 }
@@ -192,20 +192,65 @@ QString keyOf(const QString &type, const QString &model) {
 
 // ===== 基类的默认行为 =====
 
-bool WeaponType::requiresLineOfSight() const {
+bool Troops::requiresLineOfSight() const {
     return spec().kind == AttackKind::Direct;
 }
 
-bool WeaponType::canEngage(UnitDomain target) const {
+bool Troops::canEngage(UnitDomain target) const {
     return target == UnitDomain::Ground;
 }
 
-bool WeaponType::ignoresObstacles() const {
+bool Troops::ignoresObstacles() const {
     return false;
 }
 
-bool WeaponType::isCombatant() const {
+bool Troops::isCombatant() const {
     return spec().kind != AttackKind::None;
+}
+
+// ===== 攻击入口：军种层实现 fight() =====
+
+AttackOutcome Troops::basicFight(const AttackRequest &req) const {
+    AttackOutcome out;
+    if (!isCombatant()) {
+        out.reason = QStringLiteral("该型号不参与攻击");
+        return out;
+    }
+    if (!req.targetAlive) {
+        out.reason = QStringLiteral("目标已失效");
+        return out;
+    }
+    if (req.ammo <= 0) {
+        out.reason = QStringLiteral("无弹药");
+        return out;
+    }
+    if (!canEngage(req.targetAir ? UnitDomain::Air : UnitDomain::Ground)) {
+        out.reason = QStringLiteral("目标领域不可打");
+        return out;
+    }
+    if (req.distance > spec().range) {
+        out.reason = QStringLiteral("超出射程");
+        return out;
+    }
+    out.fired = true;
+    out.baseDamage = spec().attack;
+    return out;
+}
+
+AttackOutcome Army::fight(const AttackRequest &req) const {
+    AttackOutcome out = basicFight(req);
+    // 陆上直射武器要求视线通畅；曲射武器 requiresLineOfSight() 为假，不受遮挡影响。
+    if (out.fired && requiresLineOfSight() && !req.lineOfSight) {
+        out.fired = false;
+        out.baseDamage = 0;
+        out.reason = QStringLiteral("视线被遮挡");
+    }
+    return out;
+}
+
+AttackOutcome Airforce::fight(const AttackRequest &req) const {
+    // 空中装备越障飞行，攻击不做地形视线判定。
+    return basicFight(req);
 }
 
 // ===== 类型层的行为差异 =====
@@ -289,7 +334,7 @@ const ModelSpec *WeaponRegistry::find(const QString &type, const QString &model)
     return &specTable()[it.value()];
 }
 
-std::unique_ptr<WeaponType> WeaponRegistry::create(const QString &type, const QString &model) const {
+std::unique_ptr<Troops> WeaponRegistry::create(const QString &type, const QString &model) const {
     const auto it = m_impl->indexByKey.constFind(keyOf(type, model));
     if (it == m_impl->indexByKey.constEnd()) {
         return nullptr;

@@ -12,10 +12,10 @@
 
 namespace {
 
-const WeaponType *weaponOf(const char *type, const char *model) {
+const Troops *weaponOf(const char *type, const char *model) {
     struct Cache {
-        std::vector<std::unique_ptr<WeaponType>> owned;
-        QHash<QString, const WeaponType *> byKey;
+        std::vector<std::unique_ptr<Troops>> owned;
+        QHash<QString, const Troops *> byKey;
     };
     static Cache cache;
 
@@ -25,9 +25,9 @@ const WeaponType *weaponOf(const char *type, const char *model) {
         return it.value();
     }
 
-    std::unique_ptr<WeaponType> obj =
+    std::unique_ptr<Troops> obj =
         WeaponRegistry::instance().create(QString::fromLatin1(type), QString::fromLatin1(model));
-    const WeaponType *raw = obj.get();
+    const Troops *raw = obj.get();
     cache.owned.push_back(std::move(obj));
     cache.byKey.insert(key, raw);
     return raw;

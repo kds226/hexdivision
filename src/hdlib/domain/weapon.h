@@ -1,7 +1,11 @@
 #pragma once
 
-// 武器类型与型号。三层继承：WeaponType（抽象）→ 10 个类型（抽象）→ 30 个型号（具体）。
-// 类型层的差异由虚函数表达（直射/曲射、对空、越障）；型号层的差异只是参数，取自型号表。
+// 武器装备类层次。四层继承（对应课程第 3 章 p26 的武器指控系统示例）：
+//   Troops（抽象，fight() 为纯虚函数）
+//     ├── Army（陆军，陆上装备）      └── Airforce（空军，空中装备）
+//           └── 10 个武器类型 → 30 个具体型号
+// 型号层只提供参数；差异由虚函数表达：直射/曲射、对空、越障、以及 fight() 的判定规则。
+// 攻击一次走 Troops::fight()，由 Army / Airforce 覆盖：陆军直射要视线，空军越障不判视线。
 
 #include <QString>
 #include <QStringList>
@@ -38,10 +42,26 @@ struct ModelSpec {
     UnitDomain domain = UnitDomain::Ground;
 };
 
-// 所有武器类型的基类。
-class WeaponType {
+// 一次攻击请求。只含裁决需要的事实，避免领域层反向依赖推演层与单元。
+struct AttackRequest {
+    int ammo = 0;             // 攻方剩余弹药
+    double distance = 0.0;    // 攻方到目标的距离
+    bool targetAir = false;   // 目标是否在空中
+    bool lineOfSight = true;  // 攻方到目标的视线是否通畅
+    bool targetAlive = true;  // 目标是否仍有效
+};
+
+// fight() 的结果：是否开火、本次攻击的基础伤害，以及未开火的原因。
+struct AttackOutcome {
+    bool fired = false;
+    int baseDamage = 0;
+    QString reason;
+};
+
+// ===== 第一层：Troops（抽象基类）=====
+class Troops {
 public:
-    virtual ~WeaponType() = default;
+    virtual ~Troops() = default;
 
     // 型号参数，由具体型号返回。
     virtual const ModelSpec &spec() const = 0;
@@ -57,46 +77,67 @@ public:
 
     // 是否参与攻击。雷达与工兵为 false，不进入索敌流程。
     bool isCombatant() const;
+
+    // 攻击入口（纯虚函数）。判断能否开火并给出基础伤害，规则由军种层覆盖。
+    virtual AttackOutcome fight(const AttackRequest &req) const = 0;
+
+protected:
+    // 军种层共用的前置判定：参战、目标有效、弹药、领域、射程。
+    AttackOutcome basicFight(const AttackRequest &req) const;
 };
 
-// ===== 第二层：10 个类型 =====
+// ===== 第二层：军种 =====
 
-// 坦克：直射。
-class Tank : public WeaponType {};
+// 陆军。陆上装备：直射武器要求视线通畅，曲射武器不判视线。
+class Army : public Troops {
+public:
+    AttackOutcome fight(const AttackRequest &req) const override;
+};
 
-// 装甲车：直射。
-class Armor : public WeaponType {};
+// 空军。空中装备越障飞行，攻击不做地形视线判定。
+class Airforce : public Troops {
+public:
+    AttackOutcome fight(const AttackRequest &req) const override;
+};
+
+// ===== 第三层：10 个武器类型 =====
+
+// 坦克：直射，陆上。
+class Tank : public Army {};
+
+// 装甲车：直射，陆上。
+class Armor : public Army {};
 
 // 自行火炮：曲射，不做视线判定。
-class Artillery : public WeaponType {};
+class Artillery : public Army {};
 
 // 导弹发射车：曲射，不做视线判定。
-class MissileLauncher : public WeaponType {};
+class MissileLauncher : public Army {};
 
 // 反坦克导弹：直射。
-class Atgm : public WeaponType {};
+class Atgm : public Army {};
 
 // 单兵：直射。
-class Infantry : public WeaponType {};
+class Infantry : public Army {};
 
 // 雷达：不参与攻击。
-class Radar : public WeaponType {};
+class Radar : public Army {};
 
-// 飞机：直射，越障飞行。
-class Aircraft : public WeaponType {
+// 飞机：直射，越障飞行，空军。
+class Aircraft : public Airforce {
 public:
     bool ignoresObstacles() const override;
 };
 
 // 防空武器：只对空中目标，不做视线判定。
-class AntiAir : public WeaponType {
+class AntiAir : public Army {
 public:
     bool canEngage(UnitDomain target) const override;
     bool requiresLineOfSight() const override;
 };
 
 // 工兵：不参与攻击。
-class Engineer : public WeaponType {};
+class Engineer : public Army {};
 
 // ===== 第三层：30 个型号 =====
 
@@ -239,7 +280,7 @@ public:
     const ModelSpec *find(const QString &type, const QString &model) const;
 
     // 造型号对象；不存在返回空指针。调用方负责释放。
-    std::unique_ptr<WeaponType> create(const QString &type, const QString &model) const;
+    std::unique_ptr<Troops> create(const QString &type, const QString &model) const;
 
     // 全部类型标识，按型号表中的顺序。
     QStringList types() const;

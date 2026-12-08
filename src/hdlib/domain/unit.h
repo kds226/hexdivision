@@ -1,7 +1,7 @@
 #pragma once
 
 // 作战单元。承载战场上的动态状态：位置、方向、速度、生命值、弹药、索敌目标与状态机。
-// 型号参数由 WeaponType 提供，本类只持有其指针，不复制参数。
+// 型号参数由 Troops 提供，本类只持有其指针，不复制参数。
 
 #include <QString>
 
@@ -25,7 +25,7 @@ public:
 // 作战单元。构造后由推演层驱动：到上场步号调用 activate()，每步调用 update()。
 class Unit {
 public:
-    Unit(const QString &id, Side side, int spawnStep, const WeaponType *weapon);
+    Unit(const QString &id, Side side, int spawnStep, const Troops *weapon);
     virtual ~Unit() = default;
 
     Unit(const Unit &) = delete;
@@ -37,7 +37,7 @@ public:
     int spawnStep() const { return m_spawnStep; }
 
     // ---- 型号 ----
-    const WeaponType *weapon() const { return m_weapon; }
+    const Troops *weapon() const { return m_weapon; }
     const ModelSpec &spec() const { return m_weapon->spec(); }
 
     // ---- 位置与运动 ----
@@ -124,7 +124,7 @@ private:
     QString m_id;
     Side m_side;
     int m_spawnStep;
-    const WeaponType *m_weapon;
+    const Troops *m_weapon;
     Vec2 m_pos;
     double m_heading = 0.0;
     double m_baseSpeed = 0.0;

@@ -17,7 +17,7 @@ double normalizeHeading(double degrees) {
 
 }  // namespace
 
-Unit::Unit(const QString &id, Side side, int spawnStep, const WeaponType *weapon)
+Unit::Unit(const QString &id, Side side, int spawnStep, const Troops *weapon)
     : m_id(id),
       m_side(side),
       m_spawnStep(spawnStep),

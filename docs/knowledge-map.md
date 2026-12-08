@@ -5,14 +5,14 @@
 
 - 课程九大知识点中 6 项完整落地、3 项部分落地（并发程序设计、数据结构、资源管理）。
 - 第2章软件工程、第3章 OOP 核心、第6章 Qt 控件/信号槽/事件覆盖较好；第4章数据结构与第5章搜索排序只用到标准库与算法应用，没有手写结构；Qt 图形框架未使用；附章并发只覆盖线程门面与互斥锁。
-- 评分风险最高的是并发程序设计、Qt 图形框架、数据结构手写实现；文档口径问题已在 2026-12-08 修正（虚函数表述、并发现状、失效链接）。
+- 评分风险最高的是并发程序设计、Qt 图形框架、数据结构手写实现；文档口径问题已在 2026-12-08 按四层继承与 fight() 实现统一，并修正并发现状与失效链接。
 
 ## 1 九大知识点
 
 | # | 知识点 | 项目落点 | 状态 | 说明 |
 |---|---|---|---|---|
 | 1 | GUI 程序设计 | src/hdapp3d/ui/mainwindow.cpp、ui/widgets.cpp | 覆盖 | QWidget 窗口、QVBoxLayout/QHBoxLayout/QGridLayout、自绘控件、小地图 |
-| 2 | OOP 程序设计实践 | src/hdlib/domain/weapon.h、unit.h | 覆盖 | WeaponType 抽象基类、10 个类型、30 个型号、虚析构、虚接口分发 |
+| 2 | OOP 程序设计实践 | src/hdlib/domain/weapon.h、unit.h | 覆盖 | Troops 抽象基类 → Army/Airforce 军种 → 10 个类型 → 30 个型号，fight() 纯虚、虚析构、行为判定虚函数 |
 | 3 | 人机交互 | ui/mainwindow.cpp、view/scene.cpp | 覆盖 | 选中/框选、右键 MoveTo、暂停/单步/重置、部署、鼠标与键盘事件 |
 | 4 | 并发程序设计 | hdlib/sim/stepworker、core/log | 部分 | StepWorker 独立线程门面与测试已有，但主窗口仍用主线程 QTimer 驱动推演 |
 | 5 | 数据结构 | hdlib/domain、sim、nav | 部分 | 使用 QVector/std::vector、QHash、std::priority_queue（A*）；未手写线性表/链表/树 |
@@ -30,17 +30,17 @@
 | 软件生命周期阶段 | docs/records.md 阶段进度、四份交付文档 | 覆盖 |
 | 需求分析与建模 | docs/requirements.md 全文与追踪矩阵 | 覆盖 |
 | 模块化、耦合与内聚 | docs/design.md §4.1 按七级耦合/内聚定级 | 覆盖 |
-| 软件测试分级、黑盒/白盒 | docs/test-report.md；tests 14 套件 128 项 | 覆盖 |
+| 软件测试分级、黑盒/白盒 | docs/test-report.md；tests 14 套件 133 项 | 覆盖 |
 | 缺陷与回归管理 | test-report 缺陷表 P-01~P-06、T-01~T-06 | 覆盖 |
 
 ### 第3章 面向对象程序设计
 
 | 知识点 | 项目证据 | 状态 |
 |---|---|---|
-| 抽象基类与多态 | weapon.h：WeaponType 纯虚 spec()；virtual ~WeaponType | 覆盖 |
-| 继承三层结构 | WeaponType → Tank/Armor/... → TankLight/TankMedium | 覆盖 |
-| 虚函数与动态绑定 | requiresLineOfSight()/canEngage()/ignoresObstacles() 由类型覆盖 | 覆盖 |
-| 构造/析构顺序、虚析构 | Unit、WeaponType 均 virtual ~；unique_ptr 管理型号对象 | 覆盖 |
+| 抽象基类与多态 | weapon.h：Troops 纯虚 fight()；virtual ~Troops | 覆盖 |
+| 继承四层结构 | Troops → Army/Airforce → Tank/Artillery/... → TankLight/TankMedium | 覆盖 |
+| 虚函数与动态绑定 | fight() 由 Army/Airforce 覆盖；requiresLineOfSight()/canEngage()/ignoresObstacles() 由类型覆盖 | 覆盖 |
+| 构造/析构顺序、虚析构 | Unit、Troops 均 virtual ~；unique_ptr 管理型号对象 | 覆盖 |
 | 封装、静态成员 | WeaponRegistry::instance()、私有型号表 | 覆盖 |
 | 动态内存与智能指针 | 全库 51 处 unique_ptr，容器持值/指针 | 覆盖 |
 | const 引用、运算符重载 | 接口普遍 const &；Unit 删除拷贝构造与赋值 | 覆盖 |
@@ -51,7 +51,7 @@
 
 | 知识点 | 项目证据 | 状态 |
 |---|---|---|
-| 抽象数据类型 | WeaponType/Unit/Snapshot 等类封装数据与操作 | 覆盖 |
+| 抽象数据类型 | Troops/Unit/Snapshot 等类封装数据与操作 | 覆盖 |
 | 顺序表 | QVector/std::vector 存单元、快照、路径 | 覆盖 |
 | 链表 | 无手写链表 | 未覆盖 |
 | 栈与队列 | A* 用 std::priority_queue（堆）；待执行命令用 QVector 追加 | 部分 |
@@ -96,7 +96,7 @@
 
 | 优先级 | 差距 | 建议 | 代价 |
 |---|---|---|---|
-| P0 | 文档曾把虚接口写成不存在的 fight()；并发章节把 StepWorker 写成已接入；概设引用未入库的 course/ 文件 | 已修正为实际虚接口与当前实现，引用改为本文件 | 已完成 |
+| P0 | 文档结构表述落后于 Troops 四层继承与 fight() 实现；并发章节曾把 StepWorker 写成已接入；概设引用未入库的 course/ 文件 | 已按四层+fight 统一文档、修正并发当前状态、引用改为本文件 | 已完成 |
 | P1 | 并发知识点只停留在库与测试，主窗口仍主线程驱动 | 把 StepWorker moveToThread 接入 MainWindow，替换 QTimer 驱动推演 | 约半天 |
 | P2 | Qt 图形框架知识点未覆盖 | 用小地图改为 QGraphicsView/QGraphicsScene/QGraphicsItem 实现，兼顾框选与相机框 | 约半天 |
 | P3 | 数据结构手写实现缺失 | 增加一个小型自写结构并在产品中使用（如环形缓冲用于命令/网络收包），补单测与复杂度说明 | 约半天 |

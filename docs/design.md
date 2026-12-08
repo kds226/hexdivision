@@ -31,7 +31,7 @@
 |---|---|---|
 | 语言标准 | C++17 | CON-TECH-03 |
 | 界面框架 | Qt 5.14 Widgets | CON-TECH-02 |
-| 对象组织 | 基类 → 武器类型 → 型号 三层继承 | CON-TECH-04 |
+| 对象组织 | `Troops` → `Army`/`Airforce` → 武器类型 → 型号 四层继承，`fight()` 为虚函数 | CON-TECH-04 |
 | 模块形态 | 一个模块 = 一个 `.h` + 一个同名 `.cpp` | 工程规范 §4.2 |
 | 耦合与内聚 | 数据耦合为主，功能内聚或顺序内聚 | 工程规范 §4.3 |
 | 编译告警 | 零新增告警 | NFR-MAINT-04 |
@@ -129,7 +129,7 @@
 | 模块 | 输入 | 输出 | 实现约定 |
 |---|---|---|---|
 | `domain/weapon` | 无（编译期常量） | 按类型与型号返回 `ModelSpec` | 型号表只存一份，单元持指针，不复制不修改 |
-| `domain/unit` | 型号参数、每步位移量、伤害值 | 当前状态、当前速度 | 模板方法定推进骨架；武器类型经 `spec()` 纯虚与 `requiresLineOfSight()/canEngage()/ignoresObstacles()` 虚接口决定交战行为 |
+| `domain/unit` | 型号参数、每步位移量、伤害值 | 当前状态、当前速度 | 模板方法定推进骨架；`Unit` 持有 `const Troops*`，攻击经 `Troops::fight()` 动态派发 |
 | `domain/geometry` | 坐标、尺寸 | 距离平方、布尔判定 | 无状态纯函数，不引用任何业务头文件，全程不开方 |
 | `domain/battlefield` | 战场尺寸、障碍物、查询点或线段 | 半场判定、阻挡判定、像素换算 | 只做战场语义，几何计算委托 `geometry` |
 | `domain/targeting` | 己方单元、全体单元、视野回调 | 目标指针或空 | 平方距离比较；距离相等取 ID 字典序小者 |
@@ -217,16 +217,17 @@
 | 变化 | 说明 |
 |---|---|
 | 新增 `StepRunner` | 承载步进循环与状态机，需求模型中的「推演步进」落为具体类 |
-| 明确武器类型虚接口 | 按课程第 3 章第 23 页的示例，作战行为通过 `WeaponType` 的虚接口分发：基类按 `AttackKind` 判定直射/曲射视线，`Aircraft` 覆盖越障、`AntiAir` 覆盖对空与视线，新增型号不需修改裁决逻辑 |
+| 明确 `fight()` 为虚函数 | 按课程第 3 章 p26 的示例，作战单元以 `fight()` 统一对外：`Army` 直射判视线、曲射不判，`Airforce` 越障不判视线，差异由派生类覆盖。`StepRunner` 只调用 `weapon()->fight(req)`，不出现型号分支 |
 | 新增 `ScriptLoader`、`RecordStore`、`NetTransfer` | 三个外部耦合模块的封装类 |
-| `Model` 增加工厂方法 | `Model::newUnit()` 负责实例化，避免上层 `switch` 型号 |
+| `WeaponRegistry` 提供工厂方法 | `WeaponRegistry::create()` 负责实例化，避免上层 `switch` 型号 |
 | `DamageModifier` 改为纯接口 | 修正项通过 `ModifierChain::add()` 注入 |
 
 ### 5.2 关键设计决策
 
 | 决策 | 理由 | 对应要求 |
 |---|---|---|
-| **三层继承**：`WeaponType`（抽象）→ `Model`（抽象）→ 具体型号 | 满足「类型 × 型号」两层分类；新增型号只加类，不改既有代码 | CON-TECH-04、FR-UNIT-03 |
+| **四层继承**：`Troops`（抽象）→ `Army`/`Airforce`（军种）→ 10 个武器类型 → 具体型号 | 顶层统一 `fight()` 入口，军种层承担攻击规则差异，类型层承担攻击方式差异，型号层只给参数；满足「类型 × 型号」两级分类，新增型号只加类，不改既有代码 | CON-TECH-04、FR-UNIT-03 |
+| **`fight()` 为纯虚函数** | 按课程第 3 章 p26 的示例，作战单元以 `fight()` 统一对外：`Army` 覆盖为直射判视线、曲射不判；`Airforce` 覆盖为越障不判视线。调用点只有 `weapon()->fight(req)` 一处，无型号分支 | 面向对象评分项 |
 | **析构函数为虚** | 单元通过基类指针统一管理，非虚析构会导致派生类资源泄漏 | 面向对象评分项 |
 | **型号表集中为常量表** | 型号参数是数据不是逻辑，集中一处便于对账与调参 | FR-UNIT-02 |
 | **修正项做成接口 + 链** | 新增修正项不改既有代码 | NFR-MAINT-01、FR-COMBAT-05 |
@@ -250,7 +251,7 @@
 
 | 模块 | 头文件 | 对外符号 |
 |---|---|---|
-| weapon | `domain/weapon.h` | `ModelSpec`、`WeaponRegistry` |
+| weapon | `domain/weapon.h` | `ModelSpec`、`AttackRequest`、`AttackOutcome`、`Troops`、`Army`、`Airforce`、`WeaponRegistry` |
 | unit | `domain/unit.h` | `Unit`、`UnitState` |
 | geometry | `domain/geometry.h` | `Vec2`、`Rect`、纯几何函数 |
 | battlefield | `domain/battlefield.h` | `Battlefield`、`Obstacle` |

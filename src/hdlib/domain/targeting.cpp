@@ -14,7 +14,7 @@ bool OccludedVisibility::canSee(const Unit &observer, const Unit &target) const 
 
 Unit *TargetSelector::nearest(Unit &self, const QVector<Unit *> &all, const Battlefield &field,
                               const Visibility &visibility) {
-    const WeaponType *weapon = self.weapon();
+    const Troops *weapon = self.weapon();
     // 不参战、已失效、无弹药的单元不索敌
     if (weapon == nullptr || !weapon->isCombatant() || !self.isAlive() || self.ammo() <= 0) {
         return nullptr;

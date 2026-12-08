@@ -24,14 +24,14 @@ public:
 };
 
 // 取一个已知型号，避免测试依赖型号表的全部内容。
-const WeaponType *mediumTank() {
-    static const std::unique_ptr<WeaponType> obj =
+const Troops *mediumTank() {
+    static const std::unique_ptr<Troops> obj =
         WeaponRegistry::instance().create(QStringLiteral("tank"), QStringLiteral("medium"));
     return obj.get();
 }
 
-const WeaponType *shortRadar() {
-    static const std::unique_ptr<WeaponType> obj =
+const Troops *shortRadar() {
+    static const std::unique_ptr<Troops> obj =
         WeaponRegistry::instance().create(QStringLiteral("radar"), QStringLiteral("short"));
     return obj.get();
 }

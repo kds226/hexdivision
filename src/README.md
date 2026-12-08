@@ -50,7 +50,7 @@ Windows 命令行下等价写法：先运行 `E:\Qt\qt-env.cmd` 把工具链加�
 |---|---|
 | `build/hdlib/release/libhdlib.a` | 静态库 |
 | `build/hdapp3d/release/hddivision3d.exe` | 3D 战场视图 |
-| `build/tests/release/tests.exe` | 单元测试（13 套件 121 项） |
+| `build/tests/release/tests.exe` | 单元测试（14 套件 133 项） |
 
 ```bash
 cd build

@@ -95,7 +95,7 @@ private:
     LoadResult m_script;
 
     // 型号对象长期持有，单元只保存其指针。
-    std::vector<std::unique_ptr<WeaponType>> m_weapons;
+    std::vector<std::unique_ptr<Troops>> m_weapons;
     std::vector<std::unique_ptr<Unit>> m_units;
 
     QVector<Command> m_pending;

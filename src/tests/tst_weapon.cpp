@@ -30,7 +30,7 @@ void TestWeapon::specMatchesKeys() {
             QCOMPARE(found->model, model);
             QVERIFY(!found->name.isEmpty());
 
-            const std::unique_ptr<WeaponType> obj = reg.create(type, model);
+            const std::unique_ptr<Troops> obj = reg.create(type, model);
             QVERIFY2(obj != nullptr, qPrintable(type + QLatin1Char('/') + model));
             QCOMPARE(&obj->spec(), found);
         }
@@ -61,20 +61,20 @@ void TestWeapon::lineOfSightRules() {
 void TestWeapon::domainRules() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
 
-    const std::unique_ptr<WeaponType> aa = reg.create(QStringLiteral("antiair"), QStringLiteral("area"));
+    const std::unique_ptr<Troops> aa = reg.create(QStringLiteral("antiair"), QStringLiteral("area"));
     QVERIFY(aa->canEngage(UnitDomain::Air));
     QVERIFY(!aa->canEngage(UnitDomain::Ground));
     QVERIFY(aa->isCombatant());
 
-    const std::unique_ptr<WeaponType> tank = reg.create(QStringLiteral("tank"), QStringLiteral("heavy"));
+    const std::unique_ptr<Troops> tank = reg.create(QStringLiteral("tank"), QStringLiteral("heavy"));
     QVERIFY(tank->canEngage(UnitDomain::Ground));
     QVERIFY(!tank->canEngage(UnitDomain::Air));
 
-    const std::unique_ptr<WeaponType> radar = reg.create(QStringLiteral("radar"), QStringLiteral("long"));
+    const std::unique_ptr<Troops> radar = reg.create(QStringLiteral("radar"), QStringLiteral("long"));
     QVERIFY(!radar->isCombatant());
     QVERIFY(radar->spec().kind == AttackKind::None);
 
-    const std::unique_ptr<WeaponType> engineer = reg.create(QStringLiteral("engineer"), QStringLiteral("combat"));
+    const std::unique_ptr<Troops> engineer = reg.create(QStringLiteral("engineer"), QStringLiteral("combat"));
     QVERIFY(!engineer->isCombatant());
 }
 
@@ -106,4 +106,88 @@ void TestWeapon::typicalDeploymentCost() {
     total += cost("engineer", "combat", 2);
 
     QCOMPARE(total, 1940);
+}
+
+namespace {
+
+// 造一个射程内、弹药充足的攻击请求；按需改单个字段。
+AttackRequest makeRequest(double distance, bool lineOfSight, bool targetAir = false) {
+    AttackRequest req;
+    req.ammo = 8;
+    req.distance = distance;
+    req.lineOfSight = lineOfSight;
+    req.targetAir = targetAir;
+    req.targetAlive = true;
+    return req;
+}
+
+}  // namespace
+
+// 陆军直射型号：视线被挡时不开火，视线通畅时按型号攻击力开火。
+void TestWeapon::fightDirectNeedsLineOfSight() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    // 用基类指针调用，验证 fight() 确实走虚函数派发。
+    const std::unique_ptr<Troops> tank = reg.create(QStringLiteral("tank"), QStringLiteral("heavy"));
+
+    const AttackOutcome blocked = tank->fight(makeRequest(50.0, false));
+    QVERIFY(!blocked.fired);
+    QVERIFY(blocked.reason.contains(QString::fromUtf8("视线")));
+
+    const AttackOutcome clear = tank->fight(makeRequest(50.0, true));
+    QVERIFY(clear.fired);
+    QCOMPARE(clear.baseDamage, tank->spec().attack);
+}
+
+// 陆军曲射型号：视线被挡也能开火。
+void TestWeapon::fightIndirectIgnoresLineOfSight() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    const std::unique_ptr<Troops> howitzer =
+        reg.create(QStringLiteral("artillery"), QStringLiteral("medium"));
+
+    const AttackOutcome out = howitzer->fight(makeRequest(200.0, false));
+    QVERIFY(out.fired);
+    QCOMPARE(out.baseDamage, howitzer->spec().attack);
+}
+
+// 空军：越障飞行，视线被挡也能开火。
+void TestWeapon::fightAirforceIgnoresLineOfSight() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    const std::unique_ptr<Troops> jet =
+        reg.create(QStringLiteral("aircraft"), QStringLiteral("attacker"));
+
+    const AttackOutcome out = jet->fight(makeRequest(60.0, false));
+    QVERIFY(out.fired);
+    QCOMPARE(out.baseDamage, jet->spec().attack);
+}
+
+// 超出射程、无弹药时不开火，且给出原因。
+void TestWeapon::fightRejectsRangeAndAmmo() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    const std::unique_ptr<Troops> tank = reg.create(QStringLiteral("tank"), QStringLiteral("light"));
+
+    const AttackOutcome far = tank->fight(makeRequest(tank->spec().range + 10.0, true));
+    QVERIFY(!far.fired);
+    QVERIFY(far.reason.contains(QString::fromUtf8("射程")));
+
+    AttackRequest empty = makeRequest(10.0, true);
+    empty.ammo = 0;
+    const AttackOutcome dry = tank->fight(empty);
+    QVERIFY(!dry.fired);
+    QVERIFY(dry.reason.contains(QString::fromUtf8("弹药")));
+}
+
+// 防空只打空中目标；雷达不参战，一律不开火。
+void TestWeapon::fightRespectsDomainAndCombatant() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    const std::unique_ptr<Troops> aa = reg.create(QStringLiteral("antiair"), QStringLiteral("area"));
+
+    const AttackOutcome vsGround = aa->fight(makeRequest(100.0, true, false));
+    QVERIFY(!vsGround.fired);
+
+    const AttackOutcome vsAir = aa->fight(makeRequest(100.0, true, true));
+    QVERIFY(vsAir.fired);
+
+    const std::unique_ptr<Troops> radar = reg.create(QStringLiteral("radar"), QStringLiteral("long"));
+    const AttackOutcome out = radar->fight(makeRequest(10.0, true));
+    QVERIFY(!out.fired);
 }

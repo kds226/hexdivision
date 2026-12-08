@@ -51,15 +51,15 @@ void StepRunner::buildUnits(const LoadResult &script) {
 
     for (const ScriptUnit &s : script.units) {
         // 同一型号只造一个对象，多个单元共用
-        const WeaponType *weapon = nullptr;
-        for (const std::unique_ptr<WeaponType> &w : m_weapons) {
+        const Troops *weapon = nullptr;
+        for (const std::unique_ptr<Troops> &w : m_weapons) {
             if (w->spec().type == s.type && w->spec().model == s.model) {
                 weapon = w.get();
                 break;
             }
         }
         if (weapon == nullptr) {
-            std::unique_ptr<WeaponType> created = registry.create(s.type, s.model);
+            std::unique_ptr<Troops> created = registry.create(s.type, s.model);
             weapon = created.get();
             m_weapons.push_back(std::move(created));
         }
@@ -531,6 +531,27 @@ void StepRunner::phaseResolve() {
             }
         }
         ctx.flankCount = flank;
+
+        // 攻击入口走多态：由型号所属军种（Army / Airforce）判定能否开火。
+        // 陆军直射武器判视线，曲射不判；空军越障飞行，不做地形视线判定。
+        const double dx = target->position().x - u->position().x;
+        const double dy = target->position().y - u->position().y;
+        AttackRequest req;
+        req.ammo = u->ammo();
+        req.distance = std::sqrt(dx * dx + dy * dy);
+        req.targetAir = target->spec().domain == UnitDomain::Air;
+        req.lineOfSight = !m_field.blockedSegment(u->position(), target->position());
+        req.targetAlive = target->isAlive();
+
+        const AttackOutcome outcome = u->weapon()->fight(req);
+        if (!outcome.fired) {
+            if (m_log != nullptr) {
+                m_log->debug(QStringLiteral("combat"),
+                             QString::fromUtf8("%1 未能对 %2 开火：%3")
+                                 .arg(u->id(), target->id(), outcome.reason));
+            }
+            continue;
+        }
 
         const Damage damage = CombatResolver::resolve(*u, *target, m_chain, ctx);
 

@@ -35,6 +35,8 @@ public:
     QImage grabScene();
     void advance(int n);
     void setGodView();
+    void printReport() const;
+    void printUnits() const;
     void combatDemo();
     void hostGame();
     void hostAt(int port);
@@ -104,6 +106,7 @@ private:
     int &budgetLeft() { return m_depSide==Side::Red ? m_budgetRedLeft : m_budgetBlueLeft; }
     int spentOn(Side s) const;
     void setDeploySide(Side s);
+    void focusDeployZone();
     void refreshSideButtons();
     IconButton *m_btnDeploy=nullptr;
     IconButton *m_btnDepRed=nullptr, *m_btnDepBlue=nullptr;

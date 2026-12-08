@@ -59,6 +59,11 @@ const Hill kHills[] = {
     {268.f, 118.f, 64.f, 26.f},   {6.f, 152.f, 52.f, 12.f},     {-252.f, 6.f, 46.f, 10.f},
     {252.f, 34.f, 44.f, 9.f},     {16.f, -74.f, 48.f, 4.5f},    {-86.f, 34.f, 44.f, 3.4f},
     {104.f, 32.f, 46.f, 3.8f},    {-160.f, -26.f, 40.f, 3.0f},
+    // 南北两条新增山带（正方形地图多出来的 ±180~±300 区）
+    {-238.f, -246.f, 62.f, 20.f}, {-96.f, -256.f, 76.f, 25.f},  {92.f, -250.f, 66.f, 22.f},
+    {244.f, -240.f, 58.f, 17.f},  {-232.f, 250.f, 64.f, 19.f},  {86.f, 254.f, 70.f, 21.f},
+    {238.f, 244.f, 56.f, 16.f},   {-80.f, 244.f, 46.f, 8.f},    {30.f, -196.f, 52.f, 9.f},
+    {0.f, 196.f, 50.f, 8.f},
 };
 const int kHillCount = int(sizeof(kHills) / sizeof(kHills[0]));
 
@@ -70,6 +75,9 @@ const Village kVillages[] = {
     {-192.f, -116.f, 74.f, 48.f},
     {172.f, -108.f, 66.f, 44.f},
     {52.f, 136.f, 78.f, 48.f},
+    // 新增两座村子，让南北两条新区域也有建筑与障碍
+    {-158.f, -238.f, 70.f, 44.f},
+    {176.f, 236.f, 64.f, 42.f},
 };
 const int kVillageCount = int(sizeof(kVillages) / sizeof(kVillages[0]));
 
@@ -84,6 +92,10 @@ const Field kFields[] = {
     {216.f, -36.f, 32.f, 26.f},
     {-74.f, 120.f, 36.f, 22.f},
     {222.f, 132.f, 30.f, 20.f},
+    {-236.f, -196.f, 36.f, 24.f},
+    {64.f, -206.f, 32.f, 22.f},
+    {-52.f, 208.f, 34.f, 24.f},
+    {228.f, 196.f, 30.f, 20.f},
 };
 const int kFieldCount = int(sizeof(kFields) / sizeof(kFields[0]));
 
@@ -150,7 +162,7 @@ float rawHeight(float x, float z) {
     return h;
 }
 
-float villageBase[3] = {0.f, 0.f, 0.f};
+float villageBase[kVillageCount] = {};
 bool gBaseReady = false;
 
 void ensureVillageBase() {
@@ -236,7 +248,7 @@ std::vector<Occupied> gOccupied;
 // 林下阴影：把植被与建筑的遮蔽烘到一张粗网格上，地表采样即可，
 // 不需要每帧计算，也不会在移动镜头时闪烁。
 constexpr int kShadeW = 160;
-constexpr int kShadeH = 96;
+constexpr int kShadeH = 160;
 std::vector<float> gShade;
 
 inline float shadeAt(float x, float z) {
@@ -633,9 +645,10 @@ const std::vector<Bridge> &bridges() { return gBridges; }
 QVector<Rect> obstacleRects() {
     QVector<Rect> out;
     auto addWorldRect = [&out](float cx, float cz, float w, float d) {
-        const float sx = 600.0f / 2000.0f;
-        out.append(Rect{(cx - w * 0.5f + 300.0f) / sx, (cz - d * 0.5f + 180.0f) / (360.0f / 1200.0f),
-                        w / sx, d / (360.0f / 1200.0f)});
+        const float sx = 600.0f / float(kDomainW);
+        const float sz = 600.0f / float(kDomainH);
+        out.append(Rect{(cx - w * 0.5f + 300.0f) / sx, (cz - d * 0.5f + 300.0f) / sz,
+                        w / sx, d / sz});
     };
 
     for (const House &h : gHouses) {
@@ -830,6 +843,9 @@ void build() {
         {238.f, 106.f, 54.f, 0.85f},  {-124.f, 104.f, 44.f, 0.7f},  {204.f, 12.f, 38.f, 0.5f},
         {-238.f, 74.f, 38.f, 0.6f},   {22.f, -66.f, 30.f, 0.34f},   {92.f, 74.f, 32.f, 0.3f},
         {-52.f, 46.f, 26.f, 0.26f},
+        // 南北两条新区域：让角上的出生地不全是空草地
+        {-232.f, -210.f, 52.f, 0.9f}, {-60.f, -246.f, 62.f, 0.8f},  {150.f, -214.f, 46.f, 0.7f},
+        {-196.f, 214.f, 56.f, 0.85f}, {40.f, 250.f, 58.f, 0.75f},    {232.f, 206.f, 44.f, 0.65f},
     };
     const int forestCount = int(sizeof(forests) / sizeof(forests[0]));
 
@@ -843,7 +859,7 @@ void build() {
         return m;
     };
 
-    for (int i = 0; i < 26000 && int(gPlants.size()) < 4200; ++i) {
+    for (int i = 0; i < 42000 && int(gPlants.size()) < 6800; ++i) {
         const float x = rng.range(kMinX + 6.0f, kMaxX - 6.0f);
         const float z = rng.range(kMinZ + 6.0f, kMaxZ - 6.0f);
         const float m = forestMask(x, z);
@@ -863,7 +879,7 @@ void build() {
     }
 
     // 零散乔木：让开阔地不至于空成一张绿纸
-    for (int i = 0; i < 3200 && int(gPlants.size()) < 5200; ++i) {
+    for (int i = 0; i < 5200 && int(gPlants.size()) < 8400; ++i) {
         const float x = rng.range(kMinX + 8.0f, kMaxX - 8.0f);
         const float z = rng.range(kMinZ + 8.0f, kMaxZ - 8.0f);
         if (forestMask(x, z) > 0.30f || rng.next() > 0.30f) {
@@ -900,7 +916,7 @@ void build() {
     }
 
     // 河岸行道树
-    for (int i = 0; i < 400; ++i) {
+    for (int i = 0; i < 640; ++i) {
         const float x = rng.range(kMinX + 8.0f, kMaxX - 8.0f);
         const float side = rng.next() < 0.5f ? -1.0f : 1.0f;
         const float z = riverCenterZ(x) + side * rng.range(kRiverHalf + 7.0f, kRiverHalf + 17.0f);
@@ -917,7 +933,7 @@ void build() {
     }
 
     // 岩石
-    for (int i = 0; i < 340; ++i) {
+    for (int i = 0; i < 560; ++i) {
         const float x = rng.range(kMinX + 8.0f, kMaxX - 8.0f);
         const float z = rng.range(kMinZ + 8.0f, kMaxZ - 8.0f);
         const QVector3D n = normal(x, z);
@@ -938,7 +954,7 @@ void build() {
     }
 
     // 灌木与草丛
-    for (int i = 0; i < 15000 && int(gPlants.size()) < 7600; ++i) {
+    for (int i = 0; i < 25000 && int(gPlants.size()) < 12400; ++i) {
         const float x = rng.range(kMinX + 5.0f, kMaxX - 5.0f);
         const float z = rng.range(kMinZ + 5.0f, kMaxZ - 5.0f);
         if (!terrainUsable(x, z, 0.5f) || inVillageRect(x, z, 2.0f)) {
@@ -955,15 +971,15 @@ void build() {
     }
 
     // 远山：边界环
-    for (float x = -330.0f; x <= 330.0f; x += 26.0f) {
+    for (float x = -300.0f; x <= 300.0f; x += 26.0f) {
         for (int side = -1; side <= 1; side += 2) {
-            const float z = side * (196.0f + rng.range(0.0f, 42.0f));
+            const float z = side * (318.0f + rng.range(0.0f, 44.0f));
             gMountains.push_back(Mountain{QVector3D(x + rng.range(-9.0f, 9.0f), -4.0f, z),
                                           rng.range(0.0f, 6.28f), rng.range(44.0f, 78.0f),
                                           int(rng.range(0.0f, 1.99f))});
         }
     }
-    for (float z = -200.0f; z <= 200.0f; z += 28.0f) {
+    for (float z = -300.0f; z <= 300.0f; z += 28.0f) {
         for (int side = -1; side <= 1; side += 2) {
             const float x = side * (318.0f + rng.range(0.0f, 44.0f));
             gMountains.push_back(Mountain{QVector3D(x, -4.0f, z + rng.range(-9.0f, 9.0f)),

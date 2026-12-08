@@ -13,7 +13,7 @@ namespace {
 
 // 只在指定位置放一处矿场的战场。
 Battlefield fieldWithMine(const Vec2 &center, double radius) {
-    Battlefield f(2000.0, 1200.0);
+    Battlefield f(2000.0, 2000.0);
     MineField mine;
     mine.center = center;
     mine.radius = radius;
@@ -141,6 +141,57 @@ void TestEconomy::minerWalksToMine() {
     QVERIFY(runner.cash(Side::Red) > 0);
 }
 
+// 一个矿场里不能同时有双方采矿：两边都在场就是争夺中，谁都产不出钱。
+void TestEconomy::contestedMineGivesNoIncome() {
+    const Battlefield f = fieldWithMine(Vec2{1000.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "miner", "model": "standard", "x": 980, "y": 980, "heading": 45},
+        {"side": "blue", "type": "miner", "model": "standard", "x": 1020, "y": 1020, "heading": 225}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    QCOMPARE(runner.incomePerSecond(Side::Red), 0);
+    QCOMPARE(runner.incomePerSecond(Side::Blue), 0);
+
+    for (int i = 0; i < 20; ++i) {
+        runner.step();
+    }
+    QCOMPARE(runner.cash(Side::Red), 0);
+    QCOMPARE(runner.cash(Side::Blue), 0);
+    const Snapshot snap = runner.snapshot();
+    QCOMPARE(snap.redMines, 0);
+    QCOMPARE(snap.blueMines, 0);
+}
+
+// 只有一方在矿场里时，那个矿场就归他，另一方没有收入。
+void TestEconomy::oneSidedMineIsOwned() {
+    const Battlefield f = fieldWithMine(Vec2{1000.0, 1000.0}, 100.0);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "miner", "model": "standard", "x": 990, "y": 990, "heading": 45},
+        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1900, "heading": 225}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setStartingCash(0, 0);
+    for (int i = 0; i < 4; ++i) {
+        runner.step();
+    }
+    const Snapshot snap = runner.snapshot();
+    QCOMPARE(snap.redMines, 1);
+    QCOMPARE(snap.blueMines, 0);
+    QCOMPARE(snap.redIncome, StepRunner::kMineIncomePerSecond);
+    QCOMPARE(runner.cash(Side::Red), 4);
+}
+
 // 增援要花钱：钱不够就拒绝，钱够就扣款并给出单元编号。
 void TestEconomy::reinforcementCostsCash() {
     const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
@@ -229,7 +280,7 @@ void TestEconomy::reinforcementAddsUnitToBattlefield() {
 
 // 推演结束后不再接受增援。
 void TestEconomy::reinforcementRejectedWhenFinished() {
-    Battlefield f(2000.0, 1200.0);
+    Battlefield f(2000.0, 2000.0);
     LoadResult bad;
     bad.ok = false;
     StepRunner runner(f, bad);

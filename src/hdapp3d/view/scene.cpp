@@ -1542,7 +1542,7 @@ void main(){ FragColor = vC; }
             QVector3D g;
             if (screenToGround(e->pos(), g)) {
                 const float cw = (terrain::kMaxX - terrain::kMinX) / 50.0f;
-                const float ch = (terrain::kMaxZ - terrain::kMinZ) / 30.0f;
+                const float ch = (terrain::kMaxZ - terrain::kMinZ) / 50.0f;
                 const int gx = int((g.x() - terrain::kMinX) / cw);
                 const int gz = int((g.z() - terrain::kMinZ) / ch);
                 if (gx >= 0 && gx < 50 && gz >= 0 && gz < 30) {
@@ -2322,7 +2322,7 @@ private:
                 const QVector3D g = terrain::ground(c.x(), c.z());
                 pushQuad(out, g + QVector3D(0, 0.16f, 0),
                          (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.4f,
-                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.4f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 50.0f - 0.4f,
                          QColor(70, 210, 120, 90), 0.0f, 5);
             }
             // 悬停格
@@ -2331,7 +2331,7 @@ private:
                 const float pulse = 0.55f + 0.25f * std::sin(m_time * 6.0f);
                 pushQuad(out, g + QVector3D(0, 0.22f, 0),
                          (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.2f,
-                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.2f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 50.0f - 0.2f,
                          QColor(120, 255, 150, int(120 * pulse)), 0.0f, 4);
                 pushQuad(out, g + QVector3D(0, 0.30f, 0), 18.0f, 18.0f,
                          QColor(255, 220, 110, int(150 * pulse)), 0.0f, 3);
@@ -2587,7 +2587,7 @@ private:
 
     int cellKey(float x, float z) const {
         const int gx = int((x - terrain::kMinX) / ((terrain::kMaxX - terrain::kMinX) / 50.0f));
-        const int gz = int((z - terrain::kMinZ) / ((terrain::kMaxZ - terrain::kMinZ) / 30.0f));
+        const int gz = int((z - terrain::kMinZ) / ((terrain::kMaxZ - terrain::kMinZ) / 50.0f));
         return gx * 1000 + gz;
     }
 };
@@ -2599,11 +2599,13 @@ BattleScene *createBattleScene() { return new BattleView; }
 void registerMapObstacles(Battlefield &field) { field.setObstacles(terrain::obstacleRects()); }
 
 void registerMapMines(Battlefield &field, BattleScene *scene) {
-    // 三处矿场：地图正中、左下角、右上角。坐标是领域坐标（2000×1200）。
+    // 三处矿场：地图正中与另两个对角连线的中点，三处都落在「红方左上角—蓝方右下角」
+    // 这条对角线的中垂线上，因此红蓝双方到任一矿场的路程完全相等。
+    // 坐标是领域坐标（2000×2000），半径同为 100（= 25 个世界单位）。
     static const struct { double x, y, r; } kMines[] = {
-        {1000.0, 600.0, 110.0},
-        {250.0, 1000.0, 100.0},
-        {1750.0, 200.0, 100.0},
+        {1800.0, 200.0, 100.0},
+        {200.0, 1800.0, 100.0},
+        {1000.0, 1000.0, 100.0},
     };
     QVector<MineField> mines;
     std::vector<QVector3D> markers;
@@ -2612,12 +2614,11 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
         mine.center = Vec2{m.x, m.y};
         mine.radius = m.r;
         mines.push_back(mine);
-        // 领域坐标 → 场景坐标：/4 再减去半张图
-        markers.push_back(QVector3D(float(m.x / 4.0 - 250.0), 0.0f, float(m.y / 4.0 - 150.0)));
+        markers.push_back(QVector3D(terrain::worldX(m.x), 0.0f, terrain::worldZ(m.y)));
     }
     field.setMineFields(mines);
     if (scene != nullptr) {
-        scene->setMineFields(markers, float(kMines[0].r / 4.0));
+        scene->setMineFields(markers, float(kMines[0].r / terrain::kDomainW * 600.0));
     }
 }
 

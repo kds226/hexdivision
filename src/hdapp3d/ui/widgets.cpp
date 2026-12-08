@@ -122,7 +122,7 @@ void MiniMap::mousePressEvent(QMouseEvent *e)
     const QRectF field(r.left()+10, r.top()+28, r.width()-20, r.height()-38);
     if (!field.contains(e->pos())) { return; }
     m_onFocus((e->pos().x()-field.left()) / field.width() * 2000.0,
-              (e->pos().y()-field.top()) / field.height() * 1200.0);
+              (e->pos().y()-field.top()) / field.height() * 2000.0);
 }
 
 void MiniMap::paintEvent(QPaintEvent *)
@@ -141,7 +141,7 @@ void MiniMap::paintEvent(QPaintEvent *)
     p.drawLine(QPointF(field.center().x(),field.top()), QPointF(field.center().x(),field.bottom()));
     for (const auto &u : m_snap.units) {
         const double x=field.left()+u.pos.x/2000.0*field.width();
-        const double y=field.top()+u.pos.y/1200.0*field.height();
+        const double y=field.top()+u.pos.y/2000.0*field.height();
         const QColor c=(u.side==Side::Red)?QColor(0xe0,0x5a,0x4a):QColor(0x4a,0x8a,0xe8);
         p.setBrush(c); p.setPen(Qt::NoPen);
         const double rad=(u.id==m_selected)?4.5:2.6;
@@ -149,11 +149,11 @@ void MiniMap::paintEvent(QPaintEvent *)
     }
     if (m_camHalf > 0.0f) {
         const double dx=(m_camCenter.x()+300.0)/600.0*2000.0;
-        const double dy=(m_camCenter.z()+180.0)/360.0*1200.0;
+        const double dy=(m_camCenter.z()+300.0)/600.0*2000.0;
         const double half=m_camHalf*3.3333;
-        const QPointF center(field.left()+dx/2000.0*field.width(), field.top()+dy/1200.0*field.height());
+        const QPointF center(field.left()+dx/2000.0*field.width(), field.top()+dy/2000.0*field.height());
         const double rx=half/2000.0*field.width();
-        const double ry=half/1200.0*field.height();
+        const double ry=half/2000.0*field.height();
         QPolygonF poly;
         poly << QPointF(center.x()-rx,center.y()) << QPointF(center.x(),center.y()-ry)
              << QPointF(center.x()+rx,center.y()) << QPointF(center.x(),center.y()+ry);

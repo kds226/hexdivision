@@ -6,11 +6,38 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QCoreApplication>
+#include <QTextStream>
 #include <algorithm>
 #include "net/client.h"
 #include "net/server.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
+
+namespace {
+// 方形战场：2000 × 2000 个领域坐标，红方在左上角、蓝方在右下角，
+// 三处矿场落在两角连线的中垂线上，双方到任一矿场的路程相等。
+constexpr int kGridCount = 50;          // 每边 50 个网格，与 terrain::kCells 一致
+constexpr double kGridStep = 40.0;      // 每格 40 个领域单位
+constexpr double kMapMin = 20.0;        // 网格中心的最小坐标
+constexpr double kMapMax = 1980.0;      // 网格中心的最大坐标
+constexpr double kHalfLine = 1000.0;    // 中线，增援投放仍按半场判定
+constexpr double kCornerZone = 600.0;   // 角落部署区边长
+
+QVector3D domainToWorld(double x, double y) {
+    return QVector3D(float(x / 4.0 - 250.0), 0.0f, float(y / 4.0 - 300.0));
+}
+
+// 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
+bool inDeployCorner(Side side, double x, double y) {
+    if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
+        return false;
+    }
+    if (side == Side::Red) {
+        return x <= kCornerZone && y <= kCornerZone;
+    }
+    return x >= kHalfLine * 2.0 - kCornerZone && y >= kHalfLine * 2.0 - kCornerZone;
+}
+}  // namespace
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
@@ -231,6 +258,27 @@ void MainWindow::combatDemo() {
 
 void MainWindow::setGodView() { m_gl->setFogEnabled(false); if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角")); }
 
+// 把当前这步的战报打到标准输出，供命令行冒烟测试和日志核对用
+void MainWindow::printReport() const {
+    if (m_runner == nullptr) {
+        return;
+    }
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+    out << m_runner->reportText() << "\n";
+    for (const UnitSnapshot &u : m_runner->snapshot().units) {
+        out << QString::fromUtf8("  %1 %2/%3 (%4,%5) hp=%6/%7 ammo=%8 state=%9\n")
+                   .arg(u.id, u.type, u.model)
+                   .arg(u.pos.x, 0, 'f', 0)
+                   .arg(u.pos.y, 0, 'f', 0)
+                   .arg(u.hp)
+                   .arg(u.maxHp)
+                   .arg(u.ammo)
+                   .arg(int(u.state));
+    }
+    out.flush();
+}
+
 void MainWindow::demoDeploy() {
         m_deploy=true;
         m_gl->setDeployMode(true);
@@ -247,21 +295,18 @@ void MainWindow::demoDeploy() {
         refreshSideButtons();
         refreshDeployCells();
         rebuildDeployView();
+        focusDeployZone();
         // 双方各摆三个：从本方部署区的空闲格子里挑，避开障碍，保证都能放下
         const auto placeSome=[this](Side s, int want){
             setDeploySide(s);
             std::vector<QVector3D> cells;
-            for (int gx=0; gx<50; ++gx) {
-                const double bx=gx*40.0+20.0;
-                if (bx>1980.0) break;
-                const bool inHalf=(s==Side::Red)?(bx<1000.0):(bx>=1000.0);
-                if (!inHalf) continue;
-                for (int gz=0; gz<30; ++gz) {
-                    const double by=gz*40.0+20.0;
-                    const bool inBand=(s==Side::Red)?(by<700.0):(by>=700.0);
-                    if (!inBand) continue;
+            for (int gx=0; gx<kGridCount; ++gx) {
+                const double bx=gx*kGridStep+20.0;
+                for (int gz=0; gz<kGridCount; ++gz) {
+                    const double by=gz*kGridStep+20.0;
+                    if (!inDeployCorner(s, bx, by)) continue;
                     if (m_field.blocked(Vec2{bx,by})) continue;
-                    cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+                    cells.push_back(domainToWorld(bx,by));
                 }
             }
             if (cells.empty()) return;
@@ -305,7 +350,7 @@ static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
 }
 
 void MainWindow::loadScript(const QString &path) {
-        m_field=Battlefield(2000.0,1200.0);
+        m_field=Battlefield(2000.0,2000.0);
         registerMapObstacles(m_field);
         // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
         registerMapMines(m_field,m_gl);
@@ -445,17 +490,13 @@ void MainWindow::refreshTypeButtons() {
 // 部署格子只生成当前部署方半场内的格点：红方 x<1000，蓝方 x>=1000。
 void MainWindow::refreshDeployCells() {
     std::vector<QVector3D> cells;
-    for (int gx=0; gx<50; ++gx) {
-        const double bx=gx*40.0+20.0;
-        if (bx>1980.0) break;
-        const bool inHalf = (m_depSide==Side::Red) ? (bx<1000.0) : (bx>=1000.0);
-        if (!inHalf) continue;
-        for (int gz=0; gz<30; ++gz) {
-            const double by=gz*40.0+20.0;
-            const bool inBand = (m_depSide==Side::Red) ? (by<700.0) : (by>=700.0);
-            if (!inBand) continue;
+    for (int gx=0; gx<kGridCount; ++gx) {
+        const double bx=gx*kGridStep+20.0;
+        for (int gz=0; gz<kGridCount; ++gz) {
+            const double by=gz*kGridStep+20.0;
+            if (!inDeployCorner(m_depSide, bx, by)) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
-            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+            cells.push_back(domainToWorld(bx,by));
         }
     }
     m_gl->setDeployCells(cells);
@@ -476,7 +517,15 @@ void MainWindow::refreshSideButtons() {
 void MainWindow::setDeploySide(Side s) {
     m_depSide=s;
     refreshSideButtons();
-    if (m_deploy) { refreshDeployCells(); rebuildDeployView(); }
+    if (m_deploy) { refreshDeployCells(); rebuildDeployView(); focusDeployZone(); }
+}
+
+// 把镜头挪到当前部署方的角落，省得进去以后找不到自己的部署区
+void MainWindow::focusDeployZone() {
+    if (!m_gl) return;
+    const double cx = (m_depSide==Side::Red) ? 300.0 : 1700.0;
+    m_gl->focusAt(domainToWorld(cx, cx));
+    m_gl->setCameraZoom(95.0f);
 }
 
 void MainWindow::autoDeploy() {
@@ -487,17 +536,13 @@ void MainWindow::autoDeploy() {
         {"infantry","rifle"}, {"atgm","portable"}
     };
     std::vector<QVector3D> cells;
-    for (int gx=0; gx<50; ++gx) {
-        const double bx=gx*40.0+20.0;
-        if (bx>1980.0) break;
-        const bool inHalf = (m_depSide==Side::Red) ? (bx<1000.0) : (bx>=1000.0);
-        if (!inHalf) continue;
-        for (int gz=0; gz<30; ++gz) {
-            const double by=gz*40.0+20.0;
-            const bool inBand = (m_depSide==Side::Red) ? (by<700.0) : (by>=700.0);
-            if (!inBand) continue;
+    for (int gx=0; gx<kGridCount; ++gx) {
+        const double bx=gx*kGridStep+20.0;
+        for (int gz=0; gz<kGridCount; ++gz) {
+            const double by=gz*kGridStep+20.0;
+            if (!inDeployCorner(m_depSide, bx, by)) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
-            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+            cells.push_back(domainToWorld(bx,by));
         }
     }
     // 只重置当前部署方，另一方的部署与预算保持不动
@@ -515,7 +560,7 @@ void MainWindow::autoDeploy() {
         const int price=spec?spec->cost:0;
         if (price>budgetLeft()) continue;
         const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
-        const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+150.0)*4.0;
+        const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+300.0)*4.0;
         m_deps.push_back({ty,mo,bx,by,spec?spec->maxSpeed:2.0,price,s});
         budgetLeft()-=price;
         ++placed;
@@ -542,6 +587,7 @@ void MainWindow::toggleDeploy() {
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
             rebuildDeployView();
+            focusDeployZone();
         } else {
             m_gl->setDeployPreview(-1);
             refresh();
@@ -615,15 +661,19 @@ void MainWindow::rebuildDeployView() {        std::vector<SimUnit> units;
 
 void MainWindow::onGroundClick(const QVector3D &g) {
         if (!m_deploy && !m_reinforce) return;
-        double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
-        bx=std::floor(bx/40.0)*40.0+20.0;
-        by=std::floor(by/40.0)*40.0+20.0;
+        double bx=(g.x()+250.0)*4.0, by=(g.z()+300.0)*4.0;
+        bx=std::floor(bx/kGridStep)*kGridStep+kMapMin;
+        by=std::floor(by/kGridStep)*kGridStep+kMapMin;
         const bool rightHalf=(m_depSide==Side::Blue);
-        const double halfMin=(rightHalf?1020.0:20.0), halfMax=(rightHalf?1980.0:980.0);
-        const double bandMin=(rightHalf?700.0:20.0), bandMax=(rightHalf?1180.0:700.0);
-        if (bx<halfMin||bx>halfMax||by<bandMin||by>bandMax) {
-            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在本方部署区（%1）</span>")
-                .arg(rightHalf?QString::fromUtf8("蓝方右下"):QString::fromUtf8("红方左上")));
+        // 增援按半场放（打起来以后哪半边都能补），初始部署只认角落的部署区
+        const bool inZone = m_reinforce
+            ? (rightHalf ? (bx >= kHalfLine) : (bx < kHalfLine))
+            : inDeployCorner(m_depSide, bx, by);
+        if (!inZone) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在%1</span>")
+                .arg(m_reinforce
+                         ? (rightHalf?QString::fromUtf8("蓝方半场"):QString::fromUtf8("红方半场"))
+                         : (rightHalf?QString::fromUtf8("蓝方右下角部署区"):QString::fromUtf8("红方左上角部署区"))));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {
@@ -673,7 +723,7 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     double ux=0, uy=0; bool found=false;
     for (const auto &u : m_snap.units) if (u.id==m_selected) { ux=u.pos.x; uy=u.pos.y; found=true; }
     if (!found) return;
-    const double bx=(world.x()+250.0)*4.0, by=(world.z()+150.0)*4.0;
+    const double bx=(world.x()+250.0)*4.0, by=(world.z()+300.0)*4.0;
     const double dx=bx-ux, dy=by-uy;
     if (dx*dx+dy*dy < 1.0) return;
     Command c;
@@ -718,7 +768,7 @@ void MainWindow::focusCameraAt(double domainX, double domainY) {
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {
         if (!m_deploy) return;
-        const double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
+        const double bx=(g.x()+250.0)*4.0, by=(g.z()+300.0)*4.0;
         int best=-1; double bestD=1e18;
         for (size_t i=0;i<m_deps.size();++i) {
             const double dx=m_deps[i].x-bx, dy=m_deps[i].y-by;
@@ -880,9 +930,9 @@ void MainWindow::refresh() {
         QString html = QString("<div style='line-height:150%'>"
             "<span style='color:#e0a030;font-weight:bold'>第 %1 步</span>"
             "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %2</span><span style='color:#7f92a5'> · 造价 %3</span>"
-            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %8（+%10/s）</span>"
+            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %8（+%10/s）</span><span style='color:#8fa3b8'> · 矿 %12</span>"
             "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %4</span><span style='color:#7f92a5'> · 造价 %5</span>"
-            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %9（+%11/s）</span>"
+            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %9（+%11/s）</span><span style='color:#8fa3b8'> · 矿 %13</span>"
             "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span>"
             "&nbsp;&nbsp;<span style='color:#8fa3b8'>单位 %7</span>")
             .arg(m_snap.stepNo).arg(m_snap.redAlive).arg(m_snap.redCost)
@@ -892,7 +942,9 @@ void MainWindow::refresh() {
             .arg(m_snap.redCash)
             .arg(m_snap.blueCash)
             .arg(m_snap.redIncome)
-            .arg(m_snap.blueIncome);
+            .arg(m_snap.blueIncome)
+            .arg(m_snap.redMines)
+            .arg(m_snap.blueMines);
         for (const auto &e : m_eventLog)
             html += QString("<br><span style='color:#e06a5a'>交战</span> <span style='color:#c8d2dd'>%1</span>").arg(e.toHtmlEscaped());
         html += "</div>";

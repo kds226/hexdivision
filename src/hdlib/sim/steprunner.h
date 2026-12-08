@@ -92,6 +92,8 @@ private:
     void buildUnits(const LoadResult &script);
     // 按当前战场与单元取舍现金：每步调用，累加矿场产出的零头。
     void accrueIncome();
+    // AI 攒够钱就补兵，让矿场收入变成战力。
+    void aiSpendCash();
     // 在一局进行中把一个新单元投放到战场上。
     Unit *spawnUnit(Side side, const QString &type, const QString &model,
                     const Vec2 &pos, double heading, const QString &unitId);

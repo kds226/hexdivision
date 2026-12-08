@@ -63,7 +63,7 @@
 | 4 | `domain/battlefield` | 领域 | 矩形战场、坐标换算、障碍物、半场判定、矿场范围判定 | MAP、ECON |
 | 5 | `domain/targeting` | 领域 | 为单元选择射程内最近的可见敌方目标 | COMBAT |
 | 6 | `domain/combat` | 领域 | 伤害裁决与修正项链 | COMBAT |
-| 7 | `sim/steprunner` | 推演 | 按固定步长推进、暂停/单步/重置、产出行状态报告、矿场结算与增援投送 | STEP、CONC、ECON |
+| 7 | `sim/steprunner` | 推演 | 按固定步长推进、暂停/单步/重置、产出行状态报告、矿场结算与增援投送、AI 矿场争夺与采买 | STEP、CONC、ECON |
 | 8 | `sim/scriptloader` | 推演 | 解析脚本、校验半场与造价 | SCRIPT |
 | 9 | `core/log` | 基础 | 分级日志输出，供裁决与推进留可追溯记录 | MAINT |
 | 10 | `infra/recordstore` | 基础 | 推演记录写入 SQLite 与按局查询 | DATA |

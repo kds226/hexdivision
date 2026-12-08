@@ -2,8 +2,10 @@
 
 // 战场地形与静态布景。
 //
-// 世界坐标：x ∈ [-300, 300]，z ∈ [-180, 180]，y 向上，1 单位约合 0.5 m。
-// 推演坐标（domain）：x ∈ [0, 2000]，y ∈ [0, 1200]，两套坐标由 worldX/domainX 互转。
+// 世界坐标：x ∈ [-300, 300]，z ∈ [-300, 300]，y 向上，1 单位约合 0.5 m。
+// 推演坐标（domain）：x ∈ [0, 2000]，y ∈ [0, 2000]，两套坐标由 worldX/domainX 互转。
+// 地图为正方形：红方在左上角、蓝方在右下角，三个矿场落在两条对角线的中垂线上，
+// 因此双方到任一矿场的路程完全相等。
 //
 // 本模块只做纯数据：高度场、颜色、水面、桥面、植被与建筑落点、障碍矩形。
 // 所有函数首次调用 build() 之后都是只读的，渲染层可以随意采样。
@@ -19,16 +21,20 @@ namespace terrain {
 
 constexpr float kMinX = -300.0f;
 constexpr float kMaxX = 300.0f;
-constexpr float kMinZ = -180.0f;
-constexpr float kMaxZ = 180.0f;
+constexpr float kMinZ = -300.0f;
+constexpr float kMaxZ = 300.0f;
 
 constexpr double kDomainW = 2000.0;
-constexpr double kDomainH = 1200.0;
+constexpr double kDomainH = 2000.0;
+
+// 部署网格：50 × 50 格，格边长同为 12 个世界单位（= 40 个推演单位）。
+constexpr int kCells = 50;
+constexpr float kCellSize = (kMaxX - kMinX) / float(kCells);
 
 inline float worldX(double domainX) { return float(domainX * (600.0 / kDomainW) - 300.0); }
-inline float worldZ(double domainY) { return float(domainY * (360.0 / kDomainH) - 180.0); }
+inline float worldZ(double domainY) { return float(domainY * (600.0 / kDomainH) - 300.0); }
 inline double domainX(double worldXValue) { return (double(worldXValue) + 300.0) * (kDomainW / 600.0); }
-inline double domainZ(double worldZValue) { return (double(worldZValue) + 180.0) * (kDomainH / 360.0); }
+inline double domainZ(double worldZValue) { return (double(worldZValue) + 300.0) * (kDomainH / 600.0); }
 
 // 布景实例。model 是渲染层的模型下标。
 struct Plant {

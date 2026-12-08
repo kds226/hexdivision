@@ -41,6 +41,8 @@ struct Snapshot {
     int blueCash = 0;         // 蓝方现金余额
     int redIncome = 0;        // 红方每秒收入（采矿车产出）
     int blueIncome = 0;       // 蓝方每秒收入
+    int redMines = 0;         // 红方占住的矿场数
+    int blueMines = 0;        // 蓝方占住的矿场数
     bool finished = false;
     Result result = Result::None;
 };

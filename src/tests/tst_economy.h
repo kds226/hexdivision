@@ -11,6 +11,8 @@ private slots:
     void incomeAccruesInMine();
     void noIncomeOutsideMine();
     void nonMinerGivesNoIncome();
+    void contestedMineGivesNoIncome();
+    void oneSidedMineIsOwned();
     void minerWalksToMine();
     void reinforcementCostsCash();
     void reinforcementRejectsForeignHalf();

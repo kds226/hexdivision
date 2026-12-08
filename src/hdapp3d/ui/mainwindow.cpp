@@ -6,6 +6,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QCoreApplication>
+#include <algorithm>
 #include "net/client.h"
 #include "net/server.h"
 #include "infra/recordstore.h"
@@ -22,7 +23,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             "#logPanel{background:#0c1218;border:1px solid #1e2f3f;border-radius:8px;}"
             "QTextEdit{background:transparent;border:none;color:#93a6ba;font-family:'Consolas','ZCOOL QingKe HuangYou';font-size:13px;}"
             "#infoPanel{background:#0f1720;border:1px solid #1e2f3f;border-radius:6px;}"
-            "#infoTitle{color:#e0a030;font-weight:bold;font-size:15px;letter-spacing:1px;}"
+            "#infoTitle{color:#e0a030;font-weight:bold;font-size:15px;}"
             "#status{color:#8fa3b8;font-size:14px;}"
             "QFrame{background:#1e2f3f;}");
         auto *top = new QHBoxLayout;
@@ -41,6 +42,15 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         auto *deployRow = new QHBoxLayout;
         m_btnDeploy = makeButton(this, QString::fromUtf8("⚑"), QString::fromUtf8("部署"));
         deployRow->addWidget(m_btnDeploy);
+        // 部署方切换：红方 / 蓝方各自布阵，互不影响
+        m_btnDepRed = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("红方"));
+        m_btnDepBlue = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("蓝方"));
+        m_btnDepRed->setFixedWidth(84);
+        m_btnDepBlue->setFixedWidth(84);
+        connect(m_btnDepRed, &QAbstractButton::clicked, this, [this]{ setDeploySide(Side::Red); });
+        connect(m_btnDepBlue, &QAbstractButton::clicked, this, [this]{ setDeploySide(Side::Blue); });
+        deployRow->addWidget(m_btnDepRed);
+        deployRow->addWidget(m_btnDepBlue);
         deployRow->addSpacing(12);
         struct TypeDef { const char *label; const char *type; const char *model; int cost; };
         static const TypeDef types[] = {
@@ -89,7 +99,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         bOff->setFixedWidth(84);
         connect(bOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
         deployRow->addWidget(bOff);
-        m_budgetLabel = new QLabel(QString::fromUtf8("预算 1200"));
+        m_budgetLabel = new QLabel(QString::fromUtf8("预算 2000"));
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
 
@@ -223,12 +233,39 @@ void MainWindow::demoDeploy() {
         if (m_deployHint) m_deployHint->show();
         m_gl->widget()->setCursor(Qt::CrossCursor);
         m_selType="tank"; m_selModel="medium"; m_selCost=160;
+        m_depSide=Side::Red;
+        m_budgetRedLeft=m_budgetCap;
+        m_budgetBlueLeft=m_budgetCap;
         refreshTypeButtons();
+        refreshSideButtons();
         refreshDeployCells();
         rebuildDeployView();
-        onGroundClick(QVector3D(-120,0,-40));
-        onGroundClick(QVector3D(-90,0,-10));
-        onGroundClick(QVector3D(-60,0,10));
+        // 双方各摆三个：从本方部署区的空闲格子里挑，避开障碍，保证都能放下
+        const auto placeSome=[this](Side s, int want){
+            setDeploySide(s);
+            std::vector<QVector3D> cells;
+            for (int gx=0; gx<50; ++gx) {
+                const double bx=gx*40.0+20.0;
+                if (bx>1980.0) break;
+                const bool inHalf=(s==Side::Red)?(bx<1000.0):(bx>=1000.0);
+                if (!inHalf) continue;
+                for (int gz=0; gz<30; ++gz) {
+                    const double by=gz*40.0+20.0;
+                    const bool inBand=(s==Side::Red)?(by<700.0):(by>=700.0);
+                    if (!inBand) continue;
+                    if (m_field.blocked(Vec2{bx,by})) continue;
+                    cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+                }
+            }
+            if (cells.empty()) return;
+            for (int i=0; i<want; ++i) {
+                const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
+                onGroundClick(c);
+            }
+        };
+        placeSome(Side::Red,3);
+        placeSome(Side::Blue,3);
+        setDeploySide(Side::Red);
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署中"));
     }
 
@@ -263,6 +300,10 @@ void MainWindow::loadScript(const QString &path) {
             return;
         }
         sanitizeSpawns(m_script.units, m_field);
+        // 单方造价上限以想定为准，部署界面与开战校验共用同一个值
+        m_budgetCap = (m_script.budget > 0 ? m_script.budget : 2000);
+        m_budgetRedLeft = m_budgetCap;
+        m_budgetBlueLeft = m_budgetCap;
         m_runner.reset(new StepRunner(m_field,m_script));
         m_runner->setSeed(7);
         m_selected.clear();
@@ -379,19 +420,41 @@ void MainWindow::refreshTypeButtons() {
     }
 }
 
+// 部署格子只生成当前部署方半场内的格点：红方 x<1000，蓝方 x>=1000。
 void MainWindow::refreshDeployCells() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>980.0) break;
+        if (bx>1980.0) break;
+        const bool inHalf = (m_depSide==Side::Red) ? (bx<1000.0) : (bx>=1000.0);
+        if (!inHalf) continue;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
-            if (by>700.0) continue;
+            const bool inBand = (m_depSide==Side::Red) ? (by<700.0) : (by>=700.0);
+            if (!inBand) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
         }
     }
     m_gl->setDeployCells(cells);
+}
+
+int MainWindow::spentOn(Side s) const {
+    int sum=0;
+    for (const auto &d : m_deps) if (d.side==s) sum+=d.cost;
+    return sum;
+}
+
+void MainWindow::refreshSideButtons() {
+    const QString on=QString::fromUtf8("◉");
+    if (m_btnDepRed) m_btnDepRed->setLabel((m_depSide==Side::Red?on:QString())+QString::fromUtf8("红方"));
+    if (m_btnDepBlue) m_btnDepBlue->setLabel((m_depSide==Side::Blue?on:QString())+QString::fromUtf8("蓝方"));
+}
+
+void MainWindow::setDeploySide(Side s) {
+    m_depSide=s;
+    refreshSideButtons();
+    if (m_deploy) { refreshDeployCells(); rebuildDeployView(); }
 }
 
 void MainWindow::autoDeploy() {
@@ -404,27 +467,38 @@ void MainWindow::autoDeploy() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<50; ++gx) {
         const double bx=gx*40.0+20.0;
-        if (bx>980.0) break;
+        if (bx>1980.0) break;
+        const bool inHalf = (m_depSide==Side::Red) ? (bx<1000.0) : (bx>=1000.0);
+        if (!inHalf) continue;
         for (int gz=0; gz<30; ++gz) {
             const double by=gz*40.0+20.0;
-            if (by>700.0) continue;
+            const bool inBand = (m_depSide==Side::Red) ? (by<700.0) : (by>=700.0);
+            if (!inBand) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
         }
     }
-    m_deps.clear();
-    m_budgetLeft=1200;
+    // 只重置当前部署方，另一方的部署与预算保持不动
+    const Side s=m_depSide;
+    m_deps.erase(std::remove_if(m_deps.begin(), m_deps.end(),
+                                [s](const Dep &d){ return d.side==s; }),
+                 m_deps.end());
+    budgetLeft()=m_budgetCap;
     const int want=qMin(int(sizeof(ps)/sizeof(ps[0])), int(cells.size()));
+    int placed=0;
     for (int i=0; i<want; ++i) {
         const auto &p=ps[i];
-        if (p.cost>m_budgetLeft) continue;
+        if (p.cost>budgetLeft()) continue;
         const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
         const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+150.0)*4.0;
-        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),bx,by,p.speed,p.cost});
-        m_budgetLeft-=p.cost;
+        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),bx,by,p.speed,p.cost,s});
+        budgetLeft()-=p.cost;
+        ++placed;
     }
     rebuildDeployView();
-    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已示例部署 %1 个单位，点「开始」开战</span>").arg(m_deps.size()));
+    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>%1已示例部署 %2 个单位，点「开战」开始推演</span>")
+                      .arg(s==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"))
+                      .arg(placed));
 }
 
 void MainWindow::toggleDeploy() {
@@ -439,6 +513,7 @@ void MainWindow::toggleDeploy() {
             if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("⚔  开战"));
             if (m_deployHint) m_deployHint->show();
             refreshTypeButtons();
+            refreshSideButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
             rebuildDeployView();
@@ -455,10 +530,10 @@ void MainWindow::rebuildDeployView() {
             SimUnit su;
             su.id=QString("D%1").arg(++i);
             su.pos=QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0));
-            su.heading=45.0f;
+            su.heading=(d.side==Side::Red?45.0f:225.0f);
             su.model=unitModelIndex(d.type,d.model);
-            su.color=QVector3D(0.62f,0.20f,0.16f);
-            su.side=Side::Red;
+            su.color=(d.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.20f,0.36f,0.72f);
+            su.side=d.side;
             su.hp=100; su.maxHp=100; su.ammo=8; su.maxAmmo=8;
             su.type=d.type; su.modelName=d.model;
             units.push_back(su);
@@ -466,15 +541,23 @@ void MainWindow::rebuildDeployView() {
         m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
-        if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetLeft));
+        const int redN=int(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }));
+        const int blueN=int(m_deps.size())-redN;
+        if (m_budgetLabel) {
+            m_budgetLabel->setText(QString::fromUtf8("预算 %1（%2）")
+                .arg(budgetLeft())
+                .arg(m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+        }
         if (m_chipStep) m_chipStep->setValue("0");
-        if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(int(m_deps.size())).arg(1200-m_budgetLeft));
+        if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(redN).arg(spentOn(Side::Red)));
+        if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(blueN).arg(spentOn(Side::Blue)));
         if (m_deployHint) {
             const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
             const QStringList types={"tank","armor","artillery","infantry","atgm"};
             const int idx=qMax(0,types.indexOf(m_selType));
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前兵种：%1（%2）　剩余预算 %3\n点击红方左上部署区放置，右键删除，放好后点「开始」开战")
-                .arg(names.value(idx)).arg(m_selCost).arg(m_budgetLeft));
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
+                .arg(m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"))
+                .arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
             m_deployHint->adjustSize();
         }
     }
@@ -484,15 +567,19 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
         bx=std::floor(bx/40.0)*40.0+20.0;
         by=std::floor(by/40.0)*40.0+20.0;
-        if (bx<20.0||bx>980.0||by<20.0||by>700.0) {
-            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左上部署区</span>"));
+        const bool rightHalf=(m_depSide==Side::Blue);
+        const double halfMin=(rightHalf?1020.0:20.0), halfMax=(rightHalf?1980.0:980.0);
+        const double bandMin=(rightHalf?700.0:20.0), bandMax=(rightHalf?1180.0:700.0);
+        if (bx<halfMin||bx>halfMax||by<bandMin||by>bandMax) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在本方部署区（%1）</span>")
+                .arg(rightHalf?QString::fromUtf8("蓝方右下"):QString::fromUtf8("红方左上")));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>该位置有障碍，放不下</span>"));
             return;
         }
-        if (m_selCost>m_budgetLeft) {
+        if (m_selCost>budgetLeft()) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>预算不足</span>"));
             return;
         }
@@ -501,8 +588,8 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         else if (m_selType=="artillery") speed=1.6;
         else if (m_selType=="infantry") speed=1.4;
         else if (m_selType=="atgm") speed=2.2;
-        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost});
-        m_budgetLeft-=m_selCost;
+        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost,m_depSide});
+        budgetLeft()-=m_selCost;
         rebuildDeployView();
     }
 
@@ -575,14 +662,16 @@ void MainWindow::onGroundRightClick(const QVector3D &g) {
             if (d<bestD) { bestD=d; best=int(i); }
         }
         if (best<0 || bestD>60.0*60.0) return;
-        m_budgetLeft+=m_deps[best].cost;
+        if (m_deps[best].side==Side::Red) m_budgetRedLeft+=m_deps[best].cost;
+        else m_budgetBlueLeft+=m_deps[best].cost;
         m_deps.erase(m_deps.begin()+best);
         rebuildDeployView();
     }
 
 void MainWindow::clearDeploy() {
         m_deps.clear();
-        m_budgetLeft=1200;
+        m_budgetRedLeft=m_budgetCap;
+        m_budgetBlueLeft=m_budgetCap;
         rebuildDeployView();
     }
 
@@ -590,29 +679,46 @@ void MainWindow::exportDeploy() {
         QJsonArray arr;
         for (const auto &d : m_deps) {
             QJsonObject o;
-            o["side"]="red"; o["type"]=d.type; o["model"]=d.model;
-            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed; o["heading"]=45.0; o["spawnStep"]=0;
+            o["side"]=(d.side==Side::Red?"red":"blue");
+            o["type"]=d.type; o["model"]=d.model;
+            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed;
+            o["heading"]=(d.side==Side::Red?45.0:225.0); o["spawnStep"]=0;
             arr.append(o);
         }
-        QJsonObject root; root["budget"]=1200; root["units"]=arr;
+        QJsonObject root; root["budget"]=m_budgetCap; root["units"]=arr;
         QFile f(asset("scripts/deployed.json"));
         if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(root).toJson()); f.close(); }
-        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位</span>").arg(m_deps.size()));
+        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位（红 %2 / 蓝 %3）</span>")
+                          .arg(m_deps.size())
+                          .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }))
+                          .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Blue; })));
     }
 
 void MainWindow::startDeployRun() {
         if (m_deps.empty()) return;
         LoadResult base=ScriptLoader::load(asset("scripts/bigmap.json"),m_field);
         LoadResult script;
-        script.ok=true; script.budget=1200;
-        script.redCost=0; script.blueCost=base.blueCost;
-        for (const auto &u : base.units) if (u.side==Side::Blue) script.units.push_back(u);
-        for (const auto &d : m_deps) {
-            ScriptUnit su;
-            su.side=Side::Red; su.type=d.type; su.model=d.model;
-            su.x=d.x; su.y=d.y; su.speed=d.speed; su.heading=45.0; su.spawnStep=0;
-            script.units.push_back(su);
-            script.redCost+=d.cost;
+        script.ok=true;
+        script.budget=(base.budget>0?base.budget:m_budgetCap);
+        // 逐方处理：该方有手动部署就用部署结果，否则回退到想定脚本里的该方兵力
+        for (Side s : {Side::Red, Side::Blue}) {
+            bool deployed=false;
+            for (const auto &d : m_deps) if (d.side==s) { deployed=true; break; }
+            if (deployed) {
+                for (const auto &d : m_deps) {
+                    if (d.side!=s) continue;
+                    ScriptUnit su;
+                    su.side=s; su.type=d.type; su.model=d.model;
+                    su.x=d.x; su.y=d.y; su.speed=d.speed;
+                    su.heading=(s==Side::Red?45.0:225.0); su.spawnStep=0;
+                    script.units.push_back(su);
+                    (s==Side::Red?script.redCost:script.blueCost)+=d.cost;
+                }
+            } else {
+                for (const auto &u : base.units) if (u.side==s) script.units.push_back(u);
+                (s==Side::Red?script.redCost:script.blueCost)+=
+                    (s==Side::Red?base.redCost:base.blueCost);
+            }
         }
         m_deploy=false;
         m_gl->setDeployMode(false);
@@ -626,7 +732,11 @@ void MainWindow::startDeployRun() {
         m_gl->widget()->unsetCursor();
         if (m_timer) m_timer->start(250);
         if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
-        netNote(QString::fromUtf8("战斗开始：红方 %1 个单位").arg(m_deps.size()));
+        int redN=0, blueN=0;
+        for (const auto &u : script.units) (u.side==Side::Red?redN:blueN)++;
+        if (qEnvironmentVariableIsSet("HD_DEPLOY_DEBUG")) qInfo("deploy: red=%d blue=%d budget=%d", redN, blueN, script.budget);
+        netNote(QString::fromUtf8("战斗开始：红方 %1 个单位（造价 %2），蓝方 %3 个单位（造价 %4）")
+                    .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
     }
 
 void MainWindow::refresh() {

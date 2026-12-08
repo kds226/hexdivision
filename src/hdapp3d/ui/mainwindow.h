@@ -88,12 +88,21 @@ private:
     RecordStore *m_store=nullptr; int m_runId=-1;
     Snapshot m_viewSnap; bool m_externalSnapshot=false;
     QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;
-    struct Dep { QString type, model; double x, y, speed; int cost; };
+    struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;
     QString m_selType="tank", m_selModel="medium";
-    int m_selCost=160, m_budgetLeft=1200;
+    int m_selCost=160;
+    // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。
+    Side m_depSide=Side::Red;
+    int m_budgetCap=2000;
+    int m_budgetRedLeft=2000, m_budgetBlueLeft=2000;
+    int &budgetLeft() { return m_depSide==Side::Red ? m_budgetRedLeft : m_budgetBlueLeft; }
+    int spentOn(Side s) const;
+    void setDeploySide(Side s);
+    void refreshSideButtons();
     IconButton *m_btnDeploy=nullptr;
+    IconButton *m_btnDepRed=nullptr, *m_btnDepBlue=nullptr;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
     std::vector<IconButton*> m_typeBtns;

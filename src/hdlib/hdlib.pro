@@ -30,6 +30,7 @@ HEADERS += \
     nav/navgrid.h \
     net/protocol.h \
     net/server.h \
+    sim/crowdprobe.h \
     sim/scriptloader.h \
     sim/steprunner.h \
     sim/stepworker.h
@@ -43,6 +44,7 @@ SOURCES += \
     domain/targeting.cpp \
     domain/unit.cpp \
     domain/weapon.cpp \
+    sim/crowdprobe.cpp \
     sim/scriptloader.cpp \
     sim/steprunner.cpp \
     sim/stepworker.cpp \

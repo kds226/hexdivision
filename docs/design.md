@@ -80,13 +80,13 @@
 表现层工程为 `src/hdapp3d`，另有 `app/main.cpp`（入口）与 `core/assets`（资源路径解析）两个辅助文件，不单列为模块。视图为等距正交 2.5D，默认方位 90°、俯角 38°（地图东向右、南向下，Q/E 可旋转），支持平移与缩放；单位与地形同为低多边形模型。地形数据在 `view/terrain`，渲染、相机、迷雾与特效在 `view/scene`。
 
 **与课程第 2 章第 13 页的五模块划分对应**：课件把作战推演系统分为战场环境、兵力管理、作战决策、
-武器系统、战场记录五块。本项目的 19 个模块是这五块在实现层的细分，对应关系如下，便于评审时对账。
+武器系统、战场记录五块。本项目的 20 个模块是这五块在实现层的细分，对应关系如下，便于评审时对账。
 
 | 课程的五大模块 | 本项目对应的模块 |
 |---|---|
 | 战场环境模块 | `domain/geometry`、`domain/battlefield`、`view/terrain`、`view/scene` |
 | 兵力管理模块 | `domain/weapon`、`domain/unit`、`sim/scriptloader` |
-| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner`、`nav/navgrid` |
+| 作战决策模块 | `domain/targeting`、`domain/combat`、`sim/steprunner`、`sim/crowdprobe`、`nav/navgrid` |
 | 武器系统模块 | `domain/weapon` 的型号层、`domain/combat` 的修正项链 |
 | 战场记录模块 | `infra/recordstore`、`core/log`、`ui/widgets` 的报告区 |
 
@@ -99,6 +99,7 @@
 | `ui/widgets` | `sim/steprunner`、`domain/unit` | 只读快照 |
 | `sim/steprunner` | `domain/*`、`domain/combat`、`domain/targeting`、`nav/navgrid`、`net/protocol` | 调用；快照交协议层序列化 |
 | `sim/scriptloader` | `domain/weapon`、`domain/battlefield` | 构造对象 |
+| `sim/crowdprobe` | `domain/battlefield`、`domain/unit` | 只读；实现 `TerrainProbe` |
 | `domain/combat` | `domain/unit`、`domain/weapon` | 只读 |
 | `domain/unit` | `domain/weapon` | 只读型号数据 |
 | `domain/targeting` | `domain/unit`、`domain/battlefield` | 只读 |
@@ -136,6 +137,7 @@
 | `domain/combat` | 攻守双方、修正项链、交战上下文 | 伤害值、修正明细 | 修正项经接口注入；累加顺序固定 |
 | `sim/steprunner` | 初始单元、战场、想定参数、控制命令 | 状态快照、胜负结果 | 五段固定序列；全局单一节拍 |
 | `sim/scriptloader` | 脚本文件路径 | 单元集合，或错误列表 | 先逐条校验单元，再汇总校验造价 |
+| `sim/crowdprobe` | 战场、本步在场单元、当前单元 | 该点的阻挡判定 | 叠加地形与圆形占位，作为 `TerrainProbe` 注入 `Unit::update()`；不持状态，不写单元 |
 | `core/log` | 级别、模块名、消息 | 格式化的日志行 | 只被调用，不反向依赖业务模块 |
 | `infra/recordstore` | 局标识、每步快照 | 历史列表、快照序列 | 表结构变更只影响本模块 |
 | `net/protocol` | 快照、指令等业务对象 | 可传输字节流，或反解析出的对象 | 报文带协议版本 |
@@ -197,7 +199,7 @@
 | 弱内聚 | 课件的例子 | 本项目的规避做法 |
 |---|---|---|
 | 时间内聚 | 把初始化作战地图、加载部队数据库、初始化通信模块放进同一模块，只因为它们都在启动时执行 | **不设「系统初始化模块」**。各模块自管初始化：战场尺寸由 `Battlefield` 构造时给定，型号表是编译期常量，联机端口由 `net/server` 在启动时打开。没有一个模块是因为"同时执行"而聚合的 |
-| 偶然内聚 | 把打印系统时间、初始化地图、统计作战单元数量塞进同一个模块 | **不设 `utils` / `common` / `misc` 这类大杂烩模块**。当前 19 个模块之外没有工具模块；将来若出现确实被多处复用的纯函数，放入 `domain/geometry` 或 `core/log`，两者都有明确的功能边界 |
+| 偶然内聚 | 把打印系统时间、初始化地图、统计作战单元数量塞进同一个模块 | **不设 `utils` / `common` / `misc` 这类大杂烩模块**。当前 20 个模块之外没有工具模块；将来若出现确实被多处复用的纯函数，放入 `domain/geometry` 或 `core/log`，两者都有明确的功能边界 |
 
 这两条是本项目在模块划分上刻意保持克制的证据：宁可不建模块，也不建一个说不清职责的模块。
 

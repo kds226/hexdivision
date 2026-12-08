@@ -5,7 +5,7 @@
 [![Qt](https://img.shields.io/badge/Qt-5.14.2-41CD52?logo=qt&logoColor=white)](https://www.qt.io/)
 [![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white)]()
 [![OpenGL](https://img.shields.io/badge/OpenGL-3.3-5586A4?logo=opengl&logoColor=white)]()
-[![Tests](https://img.shields.io/badge/tests-133%20passed-brightgreen)]()
+[![Tests](https://img.shields.io/badge/tests-141%20passed-brightgreen)]()
 [![Build](https://img.shields.io/badge/build-0%20warnings-blue)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-lightgrey)]()
 
@@ -57,7 +57,7 @@ src/
 │   ├── core/               资源路径解析
 │   └── assets/             模型、字体、想定脚本
 ├── tools/                  文档构建脚本（Markdown → LaTeX → PDF）
-└── tests/                  Qt Test 单元测试（14 套件 133 项）
+└── tests/                  Qt Test 单元测试（15 套件 141 项）
 ```
 
 分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，包含任何界面头文件即编译失败；
@@ -89,7 +89,7 @@ mingw32-make -j4
 
 ```bash
 ./build/hdapp3d/release/hddivision3d.exe      # 启动游戏
-./build/tests/release/tests.exe               # 运行 133 项单元测试
+./build/tests/release/tests.exe               # 运行 141 项单元测试
 ```
 
 无界面冒烟（用于截图/CI）：
@@ -127,7 +127,7 @@ mingw32-make -j4
 
 ## 测试与质量
 
-- `tests.exe`：14 套件 133 项，覆盖几何、单元、武器、战斗、索敌、脚本、推演、寻路、AI、联机协议、SQLite 记录、Worker 线程等；
+- `tests.exe`：15 套件 141 项，覆盖几何、单元、武器、战斗、索敌、脚本、推演、寻路、AI、联机协议、SQLite 记录、Worker 线程等；
 - 构建脚本无警告（`-Wall -Wextra`）；
 - 推演确定性：同脚本 + 同指令 + 同种子结果一致；
 - 快照/指令/脚本三类共享结构改动需同步界面、记录、联机并补测试，规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -151,7 +151,7 @@ mingw32-make -j4
 
 ## 已知限制
 
-- 单位之间没有碰撞，拥堵时会重叠；寻路网格只含静态障碍；
+- 单位之间有占位碰撞（圆形半径 18，失效即刻让位），但寻路网格仍只含静态障碍，拥堵时只能靠局部避障绕行，极窄隘口仍可能排队；
 - 火炮为固定单位，暂不支持转移阵地与架设表现；
 - 目标选择按距离最近，尚无兵种优先级；
 - 无音效与 BGM；仅一张想定地图；

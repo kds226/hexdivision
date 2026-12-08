@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "domain/geometry.h"
+#include "sim/crowdprobe.h"
 
 StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
     : m_field(std::move(field)),
@@ -398,6 +399,13 @@ void StepRunner::phaseSpawn() {
 
 // 第二段：逐个单元推进。全部推进完成后再索敌，避免先动的单元先看到目标。
 void StepRunner::phaseMove() {
+    // 本步的占位名单：活着且已到场的单元互相占位，失效的立刻让位。
+    std::vector<const Unit *> occupied;
+    occupied.reserve(m_units.size());
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        occupied.push_back(u.get());
+    }
+
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive()) {
             continue;
@@ -432,7 +440,7 @@ void StepRunner::phaseMove() {
                 u->clearPath();
             }
         }
-        u->update(1.0, m_field);
+        u->update(1.0, CrowdProbe(m_field, occupied, *u));
     }
 }
 

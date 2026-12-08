@@ -129,7 +129,7 @@
 | 模块 | 输入 | 输出 | 实现约定 |
 |---|---|---|---|
 | `domain/weapon` | 无（编译期常量） | 按类型与型号返回 `ModelSpec` | 型号表只存一份，单元持指针，不复制不修改 |
-| `domain/unit` | 型号参数、每步位移量、伤害值 | 当前状态、当前速度 | 模板方法定推进骨架；`fight()` 为虚函数 |
+| `domain/unit` | 型号参数、每步位移量、伤害值 | 当前状态、当前速度 | 模板方法定推进骨架；武器类型经 `spec()` 纯虚与 `requiresLineOfSight()/canEngage()/ignoresObstacles()` 虚接口决定交战行为 |
 | `domain/geometry` | 坐标、尺寸 | 距离平方、布尔判定 | 无状态纯函数，不引用任何业务头文件，全程不开方 |
 | `domain/battlefield` | 战场尺寸、障碍物、查询点或线段 | 半场判定、阻挡判定、像素换算 | 只做战场语义，几何计算委托 `geometry` |
 | `domain/targeting` | 己方单元、全体单元、视野回调 | 目标指针或空 | 平方距离比较；距离相等取 ID 字典序小者 |
@@ -217,7 +217,7 @@
 | 变化 | 说明 |
 |---|---|
 | 新增 `StepRunner` | 承载步进循环与状态机，需求模型中的「推演步进」落为具体类 |
-| 明确 `fight()` 为虚函数 | 按课程第 3 章第 23 页的示例，作战单元以 `fight()` 统一对外，直射判视线、曲射不判、防空只对空、飞机越障，差异由派生类覆盖 |
+| 明确武器类型虚接口 | 按课程第 3 章第 23 页的示例，作战行为通过 `WeaponType` 的虚接口分发：基类按 `AttackKind` 判定直射/曲射视线，`Aircraft` 覆盖越障、`AntiAir` 覆盖对空与视线，新增型号不需修改裁决逻辑 |
 | 新增 `ScriptLoader`、`RecordStore`、`NetTransfer` | 三个外部耦合模块的封装类 |
 | `Model` 增加工厂方法 | `Model::newUnit()` 负责实例化，避免上层 `switch` 型号 |
 | `DamageModifier` 改为纯接口 | 修正项通过 `ModifierChain::add()` 注入 |
@@ -316,10 +316,10 @@ public:
 | 线程 | 职责 |
 |---|---|
 | 主线程（Qt 事件循环） | 界面渲染、用户输入、接收快照 |
-| 推演线程 | 跑 `StepRunner`，按步长推进 |
+| 推演线程（`StepWorker`，已实现、待接入主窗口） | 在独立线程内定时推进 `StepRunner`，快照与回执经信号槽投递 |
 
-- 推演线程每完成一步，产出一份 `Snapshot`（值语义、不可变），通过信号槽投递给主线程。
-- 主线程只读快照，**不持有任何推演对象的指针**。
+- 当前实现：`hdlib/sim/stepworker` 已提供独立线程门面并由 `tst_stepworker` 覆盖；主窗口仍用主线程 `QTimer` 驱动 `StepRunner`，迁移到独立线程列在 `docs/knowledge-map.md` 的差距表中。
+- 接入后主线程只读快照，**不持有任何推演对象的指针**；快照为值语义。
 - 停止推演：主线程置停止标志，推演线程在步边界检查后退出，保证不会停在半路。
 - 步进严格串行：`StepRunner` 内部不并发，单步与连续推进走同一条代码路径（FR-CONC-03）。
 - 联机不额外开线程：Qt 的 `QTcpServer` / `QTcpSocket` 是异步非阻塞的，跑在主线程事件循环里。
@@ -352,7 +352,7 @@ public:
 | CONC 并发 | `sim/steprunner` 与界面线程的分工 |
 | NET 网络与联机 | `net/protocol`、`net/server`、`net/client` |
 | DATA 推演记录与回放 | `infra/recordstore` |
-| 九大知识点覆盖 | 逐项落点与需求编号见 `course/大作业要求梳理.md` §九 |
+| 九大知识点覆盖 | 逐项落点、证据与差距见 `docs/knowledge-map.md` |
 | 日志与可追溯 | `core/log`（对应 NFR-MAINT-03） |
 | VIS / EW / FAC / AIR | 二期，接口预留：视野以回调注入 `TargetSelector`，设施以 `Battlefield` 扩展 |
 

@@ -6,5 +6,5 @@ CONFIG += ordered
 
 SUBDIRS = \
     hdlib \
-    hdapp3d \
+    hdapp \
     tests

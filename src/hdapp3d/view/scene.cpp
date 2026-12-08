@@ -430,17 +430,17 @@ GLuint makeFxAtlas(QOpenGLFunctions_3_3_Core *gl) {
             // 3：圆环
             const float ring = std::fabs(r - 0.72f);
             float ringA = std::max(0.0f, 1.0f - ring * 11.0f);
-            put(3, 0, x, y, 1.0f, 1.0f, 1.0f, ringA);
+            put(0, 1, x, y, 1.0f, 1.0f, 1.0f, ringA);
 
             // 4：实心方块
             const bool inside = (x > 1 && x < tile - 2 && y > 1 && y < tile - 2);
-            put(4, 0, x, y, 1.0f, 1.0f, 1.0f, inside ? 1.0f : 0.0f);
+            put(1, 1, x, y, 1.0f, 1.0f, 1.0f, inside ? 1.0f : 0.0f);
 
             // 5：方框
             const bool edge = (x >= 1 && x <= 3) || (x >= tile - 4 && x <= tile - 2) ||
                               (y >= 1 && y <= 3) || (y >= tile - 4 && y <= tile - 2);
             const bool inBox = (x >= 1 && x <= tile - 2 && y >= 1 && y <= tile - 2);
-            put(5, 0, x, y, 1.0f, 1.0f, 1.0f, (edge && inBox) ? 1.0f : 0.0f);
+            put(2, 1, x, y, 1.0f, 1.0f, 1.0f, (edge && inBox) ? 1.0f : 0.0f);
         }
     }
 

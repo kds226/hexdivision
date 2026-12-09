@@ -59,7 +59,14 @@ bool inDeployCorner(Side side, double x, double y) {
 }  // namespace
 
 // 部署链路追踪：写到 %TEMP%/hdd3d_trace.log，出问题时直接看这个文件
+// 诊断日志：默认不写盘，带 --clicktest/--pausetest/--flowtest 或显式设 HDD3D_TRACE=1 才开。
+static bool hdTraceOn() {
+    static const bool on = qEnvironmentVariableIsSet("HDD3D_TRACE");
+    return on;
+}
+
 static void hdTrace(const QString &msg) {
+    if (!hdTraceOn()) return;
     QFile f(QDir::tempPath() + "/hdd3d_trace.log");
     if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
     QTextStream ts(&f);
@@ -814,8 +821,13 @@ void MainWindow::toggleDeploy() {
             refreshDeployButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
-            rebuildDeployView();
-            focusDeployZone();
+            if (m_battleStarted) {
+                refresh();          // 增援：只画正在打的那批单位
+                focusDeployZone();
+            } else {
+                rebuildDeployView();
+                focusDeployZone();
+            }
         } else {
             m_gl->setDeployPreview(-1);
             refresh();
@@ -851,6 +863,18 @@ void MainWindow::debugPlayState(const char *tag) {
 void MainWindow::debugPlaceAt(double x, double y) {
     onGroundClick(domainToWorld(x, y));
     hdTrace(QString("after place at (%1,%2): deps=%3").arg(x).arg(y).arg(m_deps.size()));
+}
+
+void MainWindow::debugDumpUnits(const char *tag) {
+    QStringList ids;
+    if (m_runner) for (const auto &u : m_runner->snapshot().units) ids << u.id;
+    hdTrace(QString("units %1: n=%2 [%3] deps=%4 events=%5 battle=%6 runner=%7 step=%8")
+                .arg(QString::fromLatin1(tag)).arg(ids.size())
+                .arg(ids.join(",")).arg(m_deps.size()).arg(m_eventLog.size())
+                .arg(m_battleStarted ? 1 : 0)
+                .arg(quintptr(m_runner.get()), 0, 16)
+                .arg(m_runner ? m_runner->stepNo() : -1));
+    hdTrace(QString("events: %1").arg(m_eventLog.join(QString(" | "))));
 }
 
 void MainWindow::debugEnterReinforce() {
@@ -918,7 +942,10 @@ void MainWindow::rebuildDeployView() {
             }
         }
         int i=0;
+        // 开战之后 m_deps 已经被灌进 StepRunner，不再当幽灵单位重画；
+        // 否则一进「增援」就在原部署点刷出一排坦克，下一次 refresh 又把它们抹掉。
         for (const auto &d : m_deps) {
+            if (m_battleStarted) break;
             SimUnit su;
             su.id=QString("D%1").arg(++i);
             su.pos=domainToWorld(d.x,d.y);
@@ -1153,6 +1180,14 @@ void MainWindow::startDeployRun() {
         m_gl->setDeployMode(false);
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署"));
         m_runner.reset(new StepRunner(m_field,script));
+        hdTrace(QString("new runner %1 units=%2").arg(quintptr(m_runner.get()), 0, 16)
+                    .arg(m_runner->snapshot().units.size()));
+        // 这里就换了一套单位（id 会重排），旧 id 快照必须现在清；
+        // 放到下面 refresh() 之后清的话，第一帧就会把「旧 id 不见了」当成被击毁，原地炸一片。
+        m_lastIds.clear();
+        m_lastHp.clear();
+        m_lastPos.clear();
+        m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
         m_runner->setSeed(7);
         // 没花完的部署预算转成开局现金，战斗中用来买增援
         m_runner->setStartingCash(qMax(0,m_budgetRedLeft),qMax(0,m_budgetBlueLeft));
@@ -1169,6 +1204,8 @@ void MainWindow::startDeployRun() {
         if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
         int redN=0, blueN=0;
         for (const auto &u : script.units) (u.side==Side::Red?redN:blueN)++;
+        hdTrace(QString("startRun: script units red=%1 blue=%2 cost=%3/%4 cap=%5")
+                    .arg(redN).arg(blueN).arg(script.redCost).arg(script.blueCost).arg(cap));
         if (qEnvironmentVariableIsSet("HD_DEPLOY_DEBUG")) qInfo("deploy: red=%d blue=%d budget=%d", redN, blueN, script.budget);
         netNote(QString::fromUtf8("战斗开始：红方 %1 个单位（造价 %2），蓝方 %3 个单位（造价 %4）")
                     .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
@@ -1178,6 +1215,14 @@ void MainWindow::refresh() {
         if (m_deploy) return;
         if (!m_externalSnapshot && !m_runner) return;
         m_snap = m_externalSnapshot ? m_viewSnap : m_runner->snapshot();
+        if (int(m_snap.units.size()) != m_lastLoggedUnits) {
+            m_lastLoggedUnits = int(m_snap.units.size());
+            hdTrace(QString("refresh: units=%1 runner=%2 step=%3 battle=%4")
+                        .arg(m_lastLoggedUnits)
+                        .arg(quintptr(m_runner.get()), 0, 16)
+                        .arg(m_runner ? m_runner->stepNo() : -1)
+                        .arg(m_battleStarted ? 1 : 0));
+        }
         std::vector<SimUnit> units;
         for (const auto &u : m_snap.units) {
             SimUnit su;

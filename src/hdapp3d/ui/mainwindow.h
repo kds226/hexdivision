@@ -66,6 +66,7 @@ public:
     void debugClickPlay();
     void debugPlayState(const char *tag);
     void debugPlaceAt(double x, double y);
+    void debugDumpUnits(const char *tag);
 
     void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
 private:
@@ -135,6 +136,7 @@ private:
     bool m_sideChosen=false;
     // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
     bool m_battleStarted=false;
+    int m_lastLoggedUnits=-1;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
     void selectType(const QString &type);

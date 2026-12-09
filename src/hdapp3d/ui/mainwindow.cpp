@@ -90,6 +90,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnEcon = makeButton(this,QString(),QString::fromUtf8("经济 开"));
         m_btnEcon->setToolTip(QString::fromUtf8("开关矿场收入与增援采买，推演中途切换也会立刻生效"));
         top->addWidget(m_btnPlay); top->addWidget(m_btnStep); top->addWidget(m_btnReset);
+        m_btnFog->setFixedWidth(132);
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
         m_chipStep = new StatChip(QString::fromUtf8("步数"), QColor(0x6f,0x8f,0xb0));
@@ -736,7 +737,8 @@ int MainWindow::spentOn(Side s) const {
 }
 
 void MainWindow::setDeploySide(Side s) {
-    m_depSide=s;   // 脚本/命令行直接指定阵营时也算已选，按钮跟着解锁
+    m_depSide=s;
+    if (m_deploy && m_gl) m_gl->setViewSide(s);   // 脚本/命令行直接指定阵营时也算已选，按钮跟着解锁
     refreshDeployButtons();
     if (m_deploy) { refreshDeployCells(); rebuildDeployView(); focusDeployZone(); }
 }
@@ -798,11 +800,15 @@ void MainWindow::toggleDeploy() {
                     .arg(m_deploy).arg(int(m_depSide)).arg(m_selType).arg(m_selModel));
         m_gl->setDeployMode(m_deploy);
         if (m_deploy) {
-            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  开始")); }
-            m_gl->setFogEnabled(false);
-            if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("开始")); }
+            // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
+            m_gl->setViewSide(m_depSide);
+            if (m_btnFog) {
+                m_btnFog->setLabel(m_gl->fogEnabled() ? QString::fromUtf8("上帝视角")
+                                                      : QString::fromUtf8("关闭上帝视角"));
+            }
             m_gl->widget()->setCursor(Qt::CrossCursor);
-            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("⚔  开战"));
+            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("开战"));
             if (m_deployHint) m_deployHint->show();
             refreshDeployButtons();
             refreshDeployButtons();
@@ -852,9 +858,13 @@ void MainWindow::toggleReinforce() {
         m_reinforce=!m_reinforce;
         m_gl->setDeployMode(m_reinforce);
         if (m_reinforce) {
-            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  继续")); }
-            m_gl->setFogEnabled(false);
-            if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("继续")); }
+            // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
+            m_gl->setViewSide(m_depSide);
+            if (m_btnFog) {
+                m_btnFog->setLabel(m_gl->fogEnabled() ? QString::fromUtf8("上帝视角")
+                                                      : QString::fromUtf8("关闭上帝视角"));
+            }
             m_gl->widget()->setCursor(Qt::CrossCursor);
             if (m_deployHint) m_deployHint->show();
             refreshDeployButtons();
@@ -1273,7 +1283,7 @@ void MainWindow::stepOnce() {
 
 void MainWindow::togglePlay() {
         const bool running = m_timer->isActive();
-        if (running) { m_timer->stop(); m_btnPlay->setText("▶  开始"); }
+        if (running) { m_timer->stop(); m_btnPlay->setText("开始"); }
         else { m_timer->start(250); m_btnPlay->setText("‖  暂停"); }
     }
 

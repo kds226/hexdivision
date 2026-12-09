@@ -30,11 +30,16 @@ void IconButton::paintEvent(QPaintEvent *)
     p.drawRoundedRect(r,6,6);
     p.setPen(QColor(0xd9,0xb0,0x5c));
     QFont gf("ZCOOL QingKe HuangYou",14); gf.setBold(true); p.setFont(gf);
-    p.drawText(QRectF(8,4,24,r.height()-8), Qt::AlignCenter, m_glyph);
+    // 图标按实际字宽量，⚔ 这种宽符号不再压到标题上
+    const QFontMetrics gm(gf);
+    const int gw = m_glyph.isEmpty() ? 0 : qBound(10, gm.horizontalAdvance(m_glyph), 22);
+    if (gw > 0) {
+        p.drawText(QRectF(8,4,gw,r.height()-8), Qt::AlignCenter, m_glyph);
+    }
     p.setPen(QColor(0xcc,0xd7,0xe3));
     QFont tf("ZCOOL QingKe HuangYou",11); tf.setBold(true); p.setFont(tf);
     // 没有图标时文字从左边距起排，省下 26px 给两个汉字，按钮不必再为「✕/★」留白
-    const qreal textX = m_glyph.isEmpty() ? 8 : 34;
+    const qreal textX = gw > 0 ? (8 + gw + 3) : 8;
     p.drawText(QRectF(textX,4,r.width()-textX-4,r.height()-8), Qt::AlignVCenter|Qt::AlignLeft, m_label);
 }
 

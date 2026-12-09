@@ -653,10 +653,7 @@ public:
     bool fogEnabled() const override { return m_fog; }
 
     void setDeployMode(bool on) override {
-        m_deploy = on;
-        if (on) {
-            m_fog = false;
-        }
+        m_deploy = on;   // 视野不在这里动：是否开迷雾由主窗口按按钮状态决定
         m_dirty = true;
     }
 

@@ -7,6 +7,9 @@
 #include <QMessageBox>
 #include <QMenu>
 #include <QTimer>
+#include <QFile>
+#include <QDir>
+#include <QDateTime>
 #include <QScreen>
 #include <QGuiApplication>
 #include <QAction>
@@ -45,6 +48,14 @@ bool inDeployCorner(Side side, double x, double y) {
 }
 }  // namespace
 
+// 部署链路追踪：写到 %TEMP%/hdd3d_trace.log，出问题时直接看这个文件
+static void hdTrace(const QString &msg) {
+    QFile f(QDir::tempPath() + "/hdd3d_trace.log");
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
+    QTextStream ts(&f);
+    ts << QDateTime::currentDateTime().toString("HH:mm:ss.zzz") << "  " << msg << "\n";
+}
+
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
         setStyleSheet(
@@ -62,6 +73,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             "QFrame{background:#1e2f3f;}");
         auto *top = new QHBoxLayout;
         m_btnPlay = makeButton(this,"▶","开始");
+        m_btnPlay->setFixedWidth(120);
         m_btnStep = makeButton(this,"▷","单步");
         m_btnReset = makeButton(this,"↺","重置");
         m_btnFog = makeButton(this,QString::fromUtf8("◉"),QString::fromUtf8("己方视角"));
@@ -87,8 +99,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnDeploy->setFixedWidth(110);
         m_btnDeploy->setToolTip(QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
         connect(m_btnDeploy, &QAbstractButton::clicked, this, [this]{
+            hdTrace(QString("btnDeploy clicked: sideChosen=%1 battle=%2 deploy=%3 reinforce=%4")
+                        .arg(m_sideChosen).arg(m_battleStarted).arg(m_deploy).arg(m_reinforce));
             // 推演已经跑起来：先选兵种型号，再进增援放置；已经在增援中则点一下退出
-            if (m_runner && !m_runner->finished()) {
+            const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
+            if (inBattle) {
                 if (m_reinforce) { toggleReinforce(); return; }
                 openDeployMenu(true);
                 return;
@@ -228,8 +243,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_timer=new QTimer(this);
         connect(m_timer,&QTimer::timeout,this,[this]{ stepOnce(); });
         loadScript(asset("scripts/bigmap.json"));
-        m_log->append(QString::fromUtf8(
-            "<span style='color:#e0a030'>怎么开局：① 点「选择阵容」选红方/蓝方　"
+        m_log->append(QString::fromUtf8("<span style='color:#5a6b7c'>构建 %1 · 部署链路日志 %2</span>")
+                          .arg(QString::fromLatin1(__DATE__) + " " + QString::fromLatin1(__TIME__),
+                               QDir::tempPath() + "/hdd3d_trace.log"));
+        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>怎么开局：① 点「选择阵容」选红方/蓝方　"
             "② 点「部署」选大类、再选型号　③ 在绿色格子里点一下放兵（右键删除），放好点「开战」</span>"));
         m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
     }
@@ -542,6 +559,12 @@ void MainWindow::refreshDeployButtons() {
 
 // 阵营菜单：红方 / 蓝方二选一。
 void MainWindow::openSideMenu() {
+    if (!m_autoPickType.isEmpty()) {   // --clicktest 自检：不弹菜单，直接当红方
+        m_sideChosen = true;
+        setDeploySide(Side::Red);
+        hdTrace("autoPick side: red");
+        return;
+    }
     QMenu menu(this);
     menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
                        "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
@@ -578,7 +601,9 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
             QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
+            hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
             connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
+                hdTrace(QString("action triggered: %1 / %2").arg(ty).arg(m));
                 *wantType = ty;
                 *wantModel = m;
             });
@@ -609,7 +634,14 @@ void MainWindow::openDeployMenu(bool reinforce) {
                        "QMenu::separator{height:1px;background:#22323f;margin:4px 8px;}");
     QString wantType, wantModel;
     buildDeployMenu(menu, &wantType, &wantModel, reinforce);
-    menu.exec(QCursor::pos());
+    if (!m_autoPickType.isEmpty()) {
+        wantType = m_autoPickType;
+        wantModel = m_autoPickModel;
+        hdTrace(QString("autoPick model: %1 / %2").arg(wantType).arg(wantModel));
+    } else {
+        menu.exec(QCursor::pos());
+    }
+    hdTrace(QString("menu exec returned: wantType=%1").arg(wantType));
     if (wantType.isEmpty()) return;
     if (wantType != m_selType || wantModel != m_selModel) {
         m_selType = wantType;
@@ -682,6 +714,8 @@ void MainWindow::refreshDeployCells() {
             cells.push_back(domainToWorld(bx,by));
         }
     }
+    m_deployCellsCount = int(cells.size());
+    hdTrace(QString("cells=%1 side=%2 reinforce=%3").arg(cells.size()).arg(int(m_depSide)).arg(m_reinforce));
     m_gl->setDeployCells(cells);
 }
 
@@ -750,6 +784,8 @@ void MainWindow::autoDeploy() {
 
 void MainWindow::toggleDeploy() {
         m_deploy=!m_deploy;
+        hdTrace(QString("toggleDeploy -> deploy=%1 side=%2 type=%3 model=%4")
+                    .arg(m_deploy).arg(int(m_depSide)).arg(m_selType).arg(m_selModel));
         m_gl->setDeployMode(m_deploy);
         if (m_deploy) {
             if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  开始")); }
@@ -769,6 +805,24 @@ void MainWindow::toggleDeploy() {
             refresh();
         }
     }
+
+void MainWindow::debugSetAutoPick(const QString &type, const QString &model) {
+    m_autoPickType = type;
+    m_autoPickModel = model;
+}
+
+// 自检：等价于用户点一次「部署」按钮
+void MainWindow::debugClickDeploy() {
+    hdTrace("---- clicktest: click 部署 ----");
+    if (m_btnDeploy) QMetaObject::invokeMethod(m_btnDeploy, "click", Qt::DirectConnection);
+    hdTrace(QString("after click: deploy=%1 cells=%2 deps=%3")
+                .arg(m_deploy).arg(m_deployCellsCount).arg(m_deps.size()));
+}
+
+void MainWindow::debugPlaceAt(double x, double y) {
+    onGroundClick(domainToWorld(x, y));
+    hdTrace(QString("after place at (%1,%2): deps=%3").arg(x).arg(y).arg(m_deps.size()));
+}
 
 void MainWindow::debugEnterReinforce() {
     m_sideChosen = true;

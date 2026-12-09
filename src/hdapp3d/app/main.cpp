@@ -27,7 +27,7 @@ int main(int argc,char**argv){
     // 带演示/截图参数时直接进战场，免得命令行流程被封面挡住。
     bool skipCover = false;
     for (int i=1;i<args.size();++i) {
-        if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i].startsWith("--steps")
+        if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug") skipCover = true;
     }
@@ -75,6 +75,12 @@ int main(int argc,char**argv){
         if (args[i]=="--combatdemo") w->combatDemo();
         if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
         if (args[i]=="--menushot") w->debugShowDeployMenu(menuShot);
+        if (args[i]=="--clicktest") {
+            // 真实点一次「部署」按钮（自动选红方 + 中型坦克），再在格子里放一辆
+            w->debugSetAutoPick("tank", "medium");
+            w->debugClickDeploy();
+            QTimer::singleShot(600, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
+        }
     }
     if (!hudPath.isEmpty()) {
         QTimer::singleShot(3000,[w, hudPath, &app]{ w->grab().save(hudPath); app.quit(); });

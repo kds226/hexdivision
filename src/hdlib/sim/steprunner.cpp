@@ -548,8 +548,9 @@ void StepRunner::runAi()
                 double threat = 1e18;
                 for (const auto &candidate : m_units) {
                     if (!candidate->isAlive() || !(candidate->weapon() != nullptr && candidate->weapon()->isCombatant())
-                        || candidate->side() == unit->side()) {
-                        continue;
+                        || candidate->side() == unit->side()
+                        || candidate->spec().type == QLatin1String("miner")) {
+                        continue;   // 采矿车本身没有威胁，别把对面那辆车当敌情
                     }
                     const double dx = candidate->position().x - unit->position().x;
                     const double dy = candidate->position().y - unit->position().y;
@@ -574,15 +575,10 @@ void StepRunner::runAi()
                 }
             }
             if (here >= 0) {
-                const MineInfo &info = mineInfo[here];
-                const int foeMiners = isRed ? info.blueMiners : info.redMiners;
-                if (foeMiners == 0) {
-                    unit->setHolding(true);
-                    continue;
-                }
-                if (m_stepNo < order.nextDecision) {
-                    continue;
-                }
+                // 已经进场就停住：同场有对手时按规则双方都不产钱，不需要来回挪窝，
+                // 否则被对面那辆车一挤就跑出圈，反而变成「一方独占」。
+                unit->setHolding(true);
+                continue;
             }
             int best = -1;
             double bestScore = 1e18;

@@ -59,6 +59,12 @@ public:
     void demoDeploy();
     void buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce);
     void debugShowDeployMenu(const QString &shotPath);
+    int m_deployCellsCount = 0;
+    QString m_autoPickType, m_autoPickModel;
+    void debugSetAutoPick(const QString &type, const QString &model);
+    void debugClickDeploy();
+    void debugPlaceAt(double x, double y);
+
     void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
 private:
     void loadScript(const QString &path);

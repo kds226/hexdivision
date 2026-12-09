@@ -32,8 +32,18 @@ constexpr double kMapMax = 1980.0;      // 网格中心的最大坐标
 constexpr double kHalfLine = 1000.0;    // 中线，增援投放仍按半场判定
 constexpr double kCornerZone = 600.0;   // 角落部署区边长
 
+// 领域 2000×2000 ↔ 世界 600×600：世界坐标 = 领域 * 0.3 - 300。
+// 全程序只保留这一处换算，避免「鼠标指的格子、亮起来的格子、落下去的格子」三套坐标系。
+constexpr double kWorldPerDomain = 600.0 / 2000.0;
+
 QVector3D domainToWorld(double x, double y) {
-    return QVector3D(float(x / 4.0 - 250.0), 0.0f, float(y / 4.0 - 300.0));
+    return QVector3D(float(x * kWorldPerDomain - 300.0), 0.0f,
+                     float(y * kWorldPerDomain - 300.0));
+}
+
+Vec2 worldToDomain(const QVector3D &w) {
+    return Vec2{(double(w.x()) + 300.0) / kWorldPerDomain,
+                (double(w.z()) + 300.0) / kWorldPerDomain};
 }
 
 // 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
@@ -263,7 +273,7 @@ void MainWindow::combatDemo() {
         for (const auto &u : m_snap.units) {
             SimUnit su;
             su.id=u.id;
-            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.pos=domainToWorld(u.pos.x,u.pos.y);
             su.heading=float(u.heading);
             su.side=u.side;
             live.push_back(su);
@@ -771,7 +781,7 @@ void MainWindow::autoDeploy() {
         const int price=spec?spec->cost:0;
         if (price>budgetLeft()) continue;
         const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
-        const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+300.0)*4.0;
+        const Vec2 dp=worldToDomain(c); double bx=dp.x, by=dp.y;
         m_deps.push_back({ty,mo,bx,by,spec?spec->maxSpeed:2.0,price,s});
         budgetLeft()-=price;
         ++placed;
@@ -865,12 +875,30 @@ void MainWindow::toggleReinforce() {
         }
     }
 
-void MainWindow::rebuildDeployView() {        std::vector<SimUnit> units;
+void MainWindow::rebuildDeployView() {
+        std::vector<SimUnit> units;
+        // 正在推演的单位照常显示：进部署模式只是加个「摆兵」图层，
+        // 原来不是「一点部署就把战场清空重新生成」。
+        if (m_runner) {
+            for (const auto &u : m_runner->snapshot().units) {
+                SimUnit su;
+                su.id=u.id;
+                su.pos=domainToWorld(u.pos.x,u.pos.y);
+                su.heading=float(u.heading);
+                su.model=unitModelIndex(u.type,u.model);
+                su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
+                su.side=u.side; su.targetId=u.targetId;
+                su.hp=u.hp; su.maxHp=u.maxHp;
+                su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
+                su.type=u.type; su.modelName=u.model;
+                units.push_back(su);
+            }
+        }
         int i=0;
         for (const auto &d : m_deps) {
             SimUnit su;
             su.id=QString("D%1").arg(++i);
-            su.pos=QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0));
+            su.pos=domainToWorld(d.x,d.y);
             su.heading=(d.side==Side::Red?45.0f:225.0f);
             su.model=unitModelIndex(d.type,d.model);
             su.color=(d.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.20f,0.36f,0.72f);
@@ -916,7 +944,7 @@ void MainWindow::updateDeployHint() {
 
 void MainWindow::onGroundClick(const QVector3D &g) {
         if (!m_deploy && !m_reinforce) return;
-        double bx=(g.x()+250.0)*4.0, by=(g.z()+300.0)*4.0;
+        const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         bx=std::floor(bx/kGridStep)*kGridStep+kMapMin;
         by=std::floor(by/kGridStep)*kGridStep+kMapMin;
         const bool rightHalf=(m_depSide==Side::Blue);
@@ -978,7 +1006,7 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     double ux=0, uy=0; bool found=false;
     for (const auto &u : m_snap.units) if (u.id==m_selected) { ux=u.pos.x; uy=u.pos.y; found=true; }
     if (!found) return;
-    const double bx=(world.x()+250.0)*4.0, by=(world.z()+300.0)*4.0;
+    const Vec2 dp=worldToDomain(world); double bx=dp.x, by=dp.y;
     const double dx=bx-ux, dy=by-uy;
     if (dx*dx+dy*dy < 1.0) return;
     Command c;
@@ -1023,7 +1051,7 @@ void MainWindow::focusCameraAt(double domainX, double domainY) {
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {
         if (!m_deploy) return;
-        const double bx=(g.x()+250.0)*4.0, by=(g.z()+300.0)*4.0;
+        const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         int best=-1; double bestD=1e18;
         for (size_t i=0;i<m_deps.size();++i) {
             const double dx=m_deps[i].x-bx, dy=m_deps[i].y-by;
@@ -1131,7 +1159,7 @@ void MainWindow::refresh() {
         for (const auto &u : m_snap.units) {
             SimUnit su;
             su.id=u.id;
-            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.pos=domainToWorld(u.pos.x,u.pos.y);
             su.heading=float(u.heading);
             su.model=unitModelIndex(u.type,u.model);
             su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
@@ -1150,7 +1178,7 @@ void MainWindow::refresh() {
         QHash<QString,QVector3D> nowPos;
         for (const auto &u : m_snap.units) {
             nowIds.insert(u.id);
-            const QVector3D wp(float(u.pos.x/4.0-250.0), 5.0f, float(u.pos.y/4.0-150.0));
+            QVector3D wp=domainToWorld(u.pos.x,u.pos.y); wp.setY(5.0f);
             nowPos.insert(u.id, wp);
             auto it = m_lastHp.find(u.id);
             if (it != m_lastHp.end() && u.hp < it.value()) {

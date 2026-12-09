@@ -1565,7 +1565,7 @@ void main(){ FragColor = vC; }
                 const float ch = (terrain::kMaxZ - terrain::kMinZ) / 50.0f;
                 const int gx = int((g.x() - terrain::kMinX) / cw);
                 const int gz = int((g.z() - terrain::kMinZ) / ch);
-                if (gx >= 0 && gx < 50 && gz >= 0 && gz < 30) {
+                if (gx >= 0 && gx < 50 && gz >= 0 && gz < 50) {
                     const QVector3D c(terrain::kMinX + (gx + 0.5f) * cw, 0.0f,
                                       terrain::kMinZ + (gz + 0.5f) * ch);
                     m_hoverCell = terrain::ground(c.x(), c.z());

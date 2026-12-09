@@ -75,7 +75,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         auto *deployRow = new QHBoxLayout;
         // 阵容先选，部署后开：两个入口都做成菜单，省掉一整排兵种按钮
         m_btnSide = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("选择阵容"));
-        m_btnSide->setFixedWidth(162);
+        m_btnSide->setFixedWidth(132);
         m_btnSide->setToolTip(QString::fromUtf8("先选自己带红方还是蓝方，选完才能部署"));
         connect(m_btnSide, &QAbstractButton::clicked, this, [this]{ openSideMenu(); });
         deployRow->addWidget(m_btnSide);
@@ -501,9 +501,11 @@ void MainWindow::refreshDeployButtons() {
     if (m_btnExport) m_btnExport->setEnabled(ready);
     if (m_btnSide) {
         m_btnSide->setLabel(ready
-            ? (m_depSide == Side::Red ? QString::fromUtf8("◉ 阵容：红方")
-                                      : QString::fromUtf8("◉ 阵容：蓝方"))
+            ? (m_depSide == Side::Red ? QString::fromUtf8("◉ 红方")
+                                      : QString::fromUtf8("◉ 蓝方"))
             : QString::fromUtf8("● 选择阵容"));
+        m_btnSide->setToolTip(ready ? QString::fromUtf8("点这里换阵营")
+                                    : QString::fromUtf8("先选自己带红方还是蓝方，选完才能部署"));
     }
 }
 

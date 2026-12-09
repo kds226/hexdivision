@@ -90,6 +90,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
                 openDeployMenu(true);
                 return;
             }
+            // 还没选阵容就先问一句，选完直接接着弹兵种菜单，省得用户以为按钮坏了
+            if (!m_sideChosen) {
+                openSideMenu();
+                if (!m_sideChosen) return;
+            }
             openDeployMenu();
         });
         deployRow->addWidget(m_btnDeploy);
@@ -217,6 +222,9 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_timer=new QTimer(this);
         connect(m_timer,&QTimer::timeout,this,[this]{ stepOnce(); });
         loadScript(asset("scripts/bigmap.json"));
+        m_log->append(QString::fromUtf8(
+            "<span style='color:#e0a030'>怎么开局：① 点「选择阵容」选红方/蓝方　"
+            "② 点「部署」选大类、再选型号　③ 在绿色格子里点一下放兵（右键删除），放好点「开战」</span>"));
         m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
     }
 
@@ -372,6 +380,7 @@ void MainWindow::loadScript(const QString &path) {
         registerMapObstacles(m_field);
         // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
         registerMapMines(m_field,m_gl);
+        m_battleStarted=false;   // 刚载入想定，还没开战
         m_script=ScriptLoader::load(path,m_field);
         if (!m_script.ok) {
             m_log->setPlainText("脚本加载失败");
@@ -498,10 +507,10 @@ void MainWindow::replayLast() {
 
 // 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
 void MainWindow::refreshDeployButtons() {
-    const bool inBattle = m_runner && !m_runner->finished();
+    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
     const bool ready = m_sideChosen || inBattle;
     if (m_btnDeploy) {
-        m_btnDeploy->setEnabled(ready);
+        m_btnDeploy->setEnabled(true);
         m_btnDeploy->setLabel(inBattle
             ? (m_reinforce ? QString::fromUtf8("增援中")
                            : QString::fromUtf8("增援"))
@@ -548,7 +557,7 @@ void MainWindow::openSideMenu() {
 
 // 部署菜单：大类 → 型号两级。选到型号才真正进入放置状态。
 void MainWindow::openDeployMenu(bool reinforce) {
-    const bool inBattle = m_runner && !m_runner->finished();
+    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
     if (!m_sideChosen && !inBattle) {
         netNote(QString::fromUtf8("先选阵容，再部署"));
         return;
@@ -1019,6 +1028,8 @@ void MainWindow::startDeployRun() {
         if (m_deployHint) m_deployHint->hide();
         m_gl->widget()->unsetCursor();
         if (m_timer) m_timer->start(250);
+        m_battleStarted=true;
+        refreshDeployButtons();
         if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
         int redN=0, blueN=0;
         for (const auto &u : script.units) (u.side==Side::Red?redN:blueN)++;

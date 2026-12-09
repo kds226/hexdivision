@@ -122,6 +122,8 @@ private:
     IconButton *m_btnSide=nullptr, *m_btnAuto=nullptr, *m_btnClearDep=nullptr, *m_btnExport=nullptr;
     // 阵营是玩家先要交代的事：没选阵容之前，部署相关的按钮一律不可点
     bool m_sideChosen=false;
+    // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
+    bool m_battleStarted=false;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
     void selectType(const QString &type);

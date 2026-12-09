@@ -929,7 +929,7 @@ void MainWindow::rebuildDeployView() {
         std::vector<SimUnit> units;
         // 正在推演的单位照常显示：进部署模式只是加个「摆兵」图层，
         // 原来不是「一点部署就把战场清空重新生成」。
-        if (m_runner) {
+        if (m_runner && m_battleStarted) {
             for (const auto &u : m_runner->snapshot().units) {
                 SimUnit su;
                 su.id=u.id;
@@ -976,6 +976,15 @@ void MainWindow::rebuildDeployView() {
                 .arg(m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
         }
         if (m_chipStep) m_chipStep->setValue("0");
+    if (m_log) {
+        // 部署阶段的战报：只统计自己摆的兵，别提想定脚本那批（它们开战才登场）
+        m_log->setHtml(QString("<div style='line-height:150%'>"
+            "<span style='color:#e0a030;font-weight:bold'>部署中</span>"
+            "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %1</span><span style='color:#7f92a5'> · 造价 %2</span>"
+            "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %3</span><span style='color:#7f92a5'> · 造价 %4</span>"
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>绿格子里点一下放兵，右键删除，放好点「开战」</span></div>")
+            .arg(redN).arg(spentOn(Side::Red)).arg(blueN).arg(spentOn(Side::Blue)));
+    }
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(redN).arg(spentOn(Side::Red)));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(blueN).arg(spentOn(Side::Blue)));
         updateDeployHint();

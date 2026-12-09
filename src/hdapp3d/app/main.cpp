@@ -28,7 +28,7 @@ int main(int argc,char**argv){
     for (int i=1;i<args.size();++i) {
         if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
-            || args[i]=="--skipcover") skipCover = true;
+            || args[i]=="--skipcover" || args[i]=="--reinforcedebug") skipCover = true;
     }
 
     MainWindow *w = new MainWindow;
@@ -72,6 +72,7 @@ int main(int argc,char**argv){
         if (args[i]=="--join" && i+1<args.size()) w->joinAt(args[i+1]);
         if (args[i]=="--play") w->play();
         if (args[i]=="--combatdemo") w->combatDemo();
+        if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
     }
     if (!hudPath.isEmpty()) {
         QTimer::singleShot(3000,[w, hudPath, &app]{ w->grab().save(hudPath); app.quit(); });

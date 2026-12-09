@@ -57,11 +57,12 @@ public:
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
+    void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
 private:
     void loadScript(const QString &path);
     void toggleDeploy();
     // 战斗中开/关增援模式：在本方部署区花钱投送新单位
-    void toggleReinforce();
+    void toggleReinforce();   // 展示用：直接进入增援模式并把镜头对准自己半场
     void rebuildDeployView();
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
@@ -69,9 +70,10 @@ private:
     void clearDeploy();
     // 顶栏两个入口：选择阵容 / 部署（大类 → 型号两级菜单）
     void openSideMenu();
-    void openDeployMenu();
+    void openDeployMenu(bool reinforce = false);
     void refreshDeployButtons();
     void refreshDeployCells();
+    void updateDeployHint();
     void exportDeploy();
     void refresh();
     void updateInfo();

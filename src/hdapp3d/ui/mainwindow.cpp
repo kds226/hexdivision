@@ -84,8 +84,12 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnDeploy->setFixedWidth(110);
         m_btnDeploy->setToolTip(QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
         connect(m_btnDeploy, &QAbstractButton::clicked, this, [this]{
-            // 已经有推演在跑：进增援模式；否则走部署菜单
-            if (m_runner && !m_runner->finished()) { toggleReinforce(); return; }
+            // 推演已经跑起来：先选兵种型号，再进增援放置；已经在增援中则点一下退出
+            if (m_runner && !m_runner->finished()) {
+                if (m_reinforce) { toggleReinforce(); return; }
+                openDeployMenu(true);
+                return;
+            }
             openDeployMenu();
         });
         deployRow->addWidget(m_btnDeploy);
@@ -494,11 +498,23 @@ void MainWindow::replayLast() {
 
 // 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
 void MainWindow::refreshDeployButtons() {
-    const bool ready = m_sideChosen;
-    if (m_btnDeploy) m_btnDeploy->setEnabled(ready);
-    if (m_btnAuto) m_btnAuto->setEnabled(ready);
-    if (m_btnClearDep) m_btnClearDep->setEnabled(ready);
-    if (m_btnExport) m_btnExport->setEnabled(ready);
+    const bool inBattle = m_runner && !m_runner->finished();
+    const bool ready = m_sideChosen || inBattle;
+    if (m_btnDeploy) {
+        m_btnDeploy->setEnabled(ready);
+        m_btnDeploy->setLabel(inBattle
+            ? (m_reinforce ? QString::fromUtf8("增援中")
+                           : QString::fromUtf8("增援"))
+            : (m_deploy ? QString::fromUtf8("部署中")
+                        : QString::fromUtf8("部署")));
+        m_btnDeploy->setToolTip(inBattle
+            ? (m_economy ? QString::fromUtf8("按大类 → 型号选兵，花金钱在自己半场投放")
+                         : QString::fromUtf8("经济系统已关，推演中不能增援"))
+            : QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
+    }
+    if (m_btnAuto) m_btnAuto->setEnabled(ready && !inBattle);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(ready && !inBattle);
+    if (m_btnExport) m_btnExport->setEnabled(ready && !inBattle);
     if (m_btnSide) {
         m_btnSide->setLabel(ready
             ? (m_depSide == Side::Red ? QString::fromUtf8("◉ 红方")
@@ -531,8 +547,9 @@ void MainWindow::openSideMenu() {
 }
 
 // 部署菜单：大类 → 型号两级。选到型号才真正进入放置状态。
-void MainWindow::openDeployMenu() {
-    if (!m_sideChosen) {
+void MainWindow::openDeployMenu(bool reinforce) {
+    const bool inBattle = m_runner && !m_runner->finished();
+    if (!m_sideChosen && !inBattle) {
         netNote(QString::fromUtf8("先选阵容，再部署"));
         return;
     }
@@ -565,6 +582,15 @@ void MainWindow::openDeployMenu() {
                 wantType = ty;
                 wantModel = m;
             });
+            // 推演中增援：钱不够的型号直接置灰，别让人点了才看到「金钱不足」
+            if (reinforce) {
+                const int cash = (m_depSide == Side::Red) ? m_snap.redCash : m_snap.blueCash;
+                if (spec->cost > cash) {
+                    a->setEnabled(false);
+                    a->setText(QString::fromUtf8("%1　%2（余 %3）")
+                                   .arg(spec->name).arg(spec->cost).arg(cash));
+                }
+            }
         }
     }
     menu.exec(QCursor::pos());
@@ -573,7 +599,12 @@ void MainWindow::openDeployMenu() {
         m_selType = wantType;
         selectModel(wantModel);
     }
-    if (!m_deploy && !m_reinforce) toggleDeploy();
+    if (reinforce) {
+        if (!m_reinforce) toggleReinforce();
+    } else if (!m_deploy && !m_reinforce) {
+        toggleDeploy();
+    }
+    refreshDeployButtons();
 }
 
 // 选大类：默认取该类第一个型号。
@@ -602,7 +633,11 @@ void MainWindow::refreshDeployCells() {
         const double bx=gx*kGridStep+20.0;
         for (int gz=0; gz<kGridCount; ++gz) {
             const double by=gz*kGridStep+20.0;
-            if (!inDeployCorner(m_depSide, bx, by)) continue;
+            // 增援按半场铺格子，初始部署只认角落部署区
+            const bool inZone = m_reinforce
+                ? (m_depSide == Side::Blue ? bx >= kHalfLine : bx < kHalfLine)
+                : inDeployCorner(m_depSide, bx, by);
+            if (!inZone) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(domainToWorld(bx,by));
         }
@@ -676,7 +711,6 @@ void MainWindow::autoDeploy() {
 void MainWindow::toggleDeploy() {
         m_deploy=!m_deploy;
         m_gl->setDeployMode(m_deploy);
-        m_btnDeploy->setLabel(m_deploy?QString::fromUtf8("部署中"):QString::fromUtf8("部署"));
         if (m_deploy) {
             if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  开始")); }
             m_gl->setFogEnabled(false);
@@ -696,10 +730,23 @@ void MainWindow::toggleDeploy() {
         }
     }
 
+void MainWindow::debugEnterReinforce() {
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    m_selType = "infantry";
+    selectModel("rifle");
+    if (!m_reinforce) toggleReinforce();
+    if (m_gl) {
+        m_gl->focusAt(domainToWorld(520.0, 780.0));
+        m_gl->setCameraZoom(150.0f);
+    }
+    // 走一遍真实投放路径（和点击地图同一入口），顺带验证金钱扣减与战报
+    onGroundClick(domainToWorld(620.0, 900.0));
+}
+
 void MainWindow::toggleReinforce() {
         m_reinforce=!m_reinforce;
         m_gl->setDeployMode(m_reinforce);
-        m_btnDeploy->setLabel(m_reinforce?QString::fromUtf8("增援中"):QString::fromUtf8("部署"));
         if (m_reinforce) {
             if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  继续")); }
             m_gl->setFogEnabled(false);
@@ -710,6 +757,7 @@ void MainWindow::toggleReinforce() {
             refreshDeployButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
+            updateDeployHint();
             refresh();
         } else {
             m_gl->setDeployPreview(-1);
@@ -750,16 +798,27 @@ void MainWindow::rebuildDeployView() {        std::vector<SimUnit> units;
         if (m_chipStep) m_chipStep->setValue("0");
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(redN).arg(spentOn(Side::Red)));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(blueN).arg(spentOn(Side::Blue)));
-        if (m_deployHint) {
-            const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("采矿车")};
-            const QStringList types={"tank","armor","artillery","infantry","atgm","miner"};
-            const int idx=qMax(0,types.indexOf(m_selType));
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
-                .arg(m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"))
-                .arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
-            m_deployHint->adjustSize();
-        }
+        updateDeployHint();
     }
+
+// 提示条文案：部署模式看剩余预算，增援模式看可用金钱。
+void MainWindow::updateDeployHint() {
+    if (m_deployHint) {
+        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("采矿车")};
+        const QStringList types={"tank","armor","artillery","infantry","atgm","miner"};
+        const int idx=qMax(0,types.indexOf(m_selType));
+        const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
+        if (m_reinforce) {
+            const int cash = (m_depSide==Side::Red) ? m_snap.redCash : m_snap.blueCash;
+            m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash));
+        } else {
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
+        }
+        m_deployHint->adjustSize();
+    }
+}
 
 void MainWindow::onGroundClick(const QVector3D &g) {
         if (!m_deploy && !m_reinforce) return;
@@ -1055,7 +1114,8 @@ void MainWindow::refresh() {
         if (m_chipStep) m_chipStep->setValue(QString::number(m_snap.stepNo));
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(m_snap.redAlive).arg(m_snap.redCost));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(m_snap.blueAlive).arg(m_snap.blueCost));
-        if (m_reinforce && m_budgetLabel) {
+        refreshDeployButtons();
+    if (m_reinforce && m_budgetLabel) {
             m_budgetLabel->setText(QString::fromUtf8("金钱 红 %1 · 蓝 %2")
                 .arg(m_snap.redCash).arg(m_snap.blueCash));
         }

@@ -785,6 +785,12 @@ void StepRunner::aiSpendCash() {
         if (m_cash[s] < double(kBuyThreshold)) {
             continue;
         }
+        // 补兵冷却：两次之间至少隔 kBuyCooldown 步。
+        // 不然开局那笔余钱会在头几秒全换成单位，看着像凭空刷出一排坦克。
+        static constexpr int kBuyCooldown = 120;
+        if (m_stepNo - m_lastBuyStep[s] < kBuyCooldown) {
+            continue;
+        }
         // 家里的采矿车没了就先补车：没车就没有现金流，补兵也白搭。
         int minerCount = 0;
         for (const auto &u : m_units) {
@@ -834,6 +840,7 @@ void StepRunner::aiSpendCash() {
                     .arg(m_units.size());
                 if (spawnUnit(side, type, model, pos, red ? 45.0 : 225.0, unitId) != nullptr) {
                     m_cash[s] -= double(spec->cost);
+                    m_lastBuyStep[s] = m_stepNo;
                     placed = true;
                 }
             }

@@ -142,6 +142,7 @@ private:
 
     int m_stepNo = 0;
     bool m_economy = true;
+    int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
     // 现金按 double 累计，兑换成像素级的整数余额对外暴露。
     double m_cash[2] = {0.0, 0.0};

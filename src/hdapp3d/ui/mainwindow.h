@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QLabel>
 #include <QTextEdit>
+#include <QComboBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -118,4 +119,10 @@ private:
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
     std::vector<IconButton*> m_typeBtns;
+    QComboBox *m_modelCombo=nullptr;
+    QString m_comboType;   // 下拉当前对应的大类，避免每次刷新都重建
+    // 兵种条选中某个大类时，右侧下拉重建为该类的全部型号。
+    void fillModelCombo(const QString &type);
+    void selectType(const QString &type);
+    void selectModel(const QString &model);
 };

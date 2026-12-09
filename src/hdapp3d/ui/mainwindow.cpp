@@ -82,25 +82,32 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         deployRow->addWidget(m_btnDepRed);
         deployRow->addWidget(m_btnDepBlue);
         deployRow->addSpacing(12);
-        struct TypeDef { const char *label; const char *type; const char *model; };
+        struct TypeDef { const char *label; const char *type; };
         static const TypeDef types[] = {
-            {"坦克","tank","medium"}, {"装甲","armor","ifv"}, {"火炮","artillery","light"},
-            {"步兵","infantry","rifle"}, {"反坦克","atgm","portable"}, {"采矿车","miner","standard"}
+            {"坦克","tank"}, {"装甲","armor"}, {"火炮","artillery"}, {"反坦","atgm"},
+            {"步兵","infantry"}, {"雷达","radar"}, {"飞机","aircraft"}, {"采矿","miner"}
         };
         for (const auto &t : types) {
             auto *b = makeButton(this, QString(), QString::fromUtf8(t.label));
-            b->setFixedWidth(104);
-            const QString ty=QString::fromLatin1(t.type), mo=QString::fromLatin1(t.model);
-            connect(b,&QAbstractButton::clicked,this,[this,ty,mo]{
-                const ModelSpec *s=WeaponRegistry::instance().find(ty,mo);
-                m_selType=ty; m_selModel=mo; m_selCost=s?s->cost:0;
-                refreshTypeButtons();
-                if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(ty,mo));
-                rebuildDeployView();
-            });
+            b->setFixedWidth(80);
+            const QString ty=QString::fromLatin1(t.type);
+            connect(b,&QAbstractButton::clicked,this,[this,ty]{ selectType(ty); });
             m_typeBtns.push_back(b);
             deployRow->addWidget(b);
         }
+        // 型号下拉：兵种条只选大类，具体型号（含造价）在这里选，避免 20 多个型号挤一行。
+        m_modelCombo = new QComboBox;
+        m_modelCombo->setFixedWidth(168);
+        m_modelCombo->setStyleSheet("QComboBox{background:#0f1720;border:1px solid #2b3d4f;border-radius:4px;"
+                                    "padding:4px 8px;color:#cfdae6;}"
+                                    "QComboBox QAbstractItemView{background:#0f1720;color:#cfdae6;"
+                                    "selection-background-color:#1d3346;border:1px solid #2b3d4f;}");
+        m_modelCombo->setToolTip(QString::fromUtf8("选择该兵种的具体型号，括号内为造价"));
+        connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+            if (i < 0 || !m_modelCombo) return;
+            selectModel(m_modelCombo->itemData(i, Qt::UserRole).toString());
+        });
+        deployRow->addWidget(m_modelCombo);
         auto *btnClear = makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("清空"));
         btnClear->setFixedWidth(88);
         connect(btnClear,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
@@ -319,7 +326,7 @@ void MainWindow::demoDeploy() {
         rebuildDeployView();
         focusDeployZone();
         // 双方各摆三个：从本方部署区的空闲格子里挑，避开障碍，保证都能放下
-        const auto placeSome=[this](Side s, int want){
+        const auto placeSome=[this](Side s){
             setDeploySide(s);
             std::vector<QVector3D> cells;
             for (int gx=0; gx<kGridCount; ++gx) {
@@ -332,18 +339,23 @@ void MainWindow::demoDeploy() {
                 }
             }
             if (cells.empty()) return;
-            for (int i=0; i<want; ++i) {
-                // 最后一个是采矿车，其余是坦克：顺手演示经济系统
-                if (i==want-1) { m_selType="miner"; m_selModel="standard"; }
-                else { m_selType="tank"; m_selModel="medium"; }
+            // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
+            static const struct { const char *type; const char *model; } kShowcase[] = {
+                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"atgm","portable"},
+                {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"}, {"miner","standard"}
+            };
+            const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
+            for (int i=0; i<n; ++i) {
+                m_selType = QString::fromLatin1(kShowcase[i].type);
+                m_selModel = QString::fromLatin1(kShowcase[i].model);
                 const ModelSpec *sp=WeaponRegistry::instance().find(m_selType,m_selModel);
                 m_selCost=sp?sp->cost:0;
-                const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
+                const QVector3D c=cells[(size_t(i)*cells.size()/size_t(n))%cells.size()];
                 onGroundClick(c);
             }
         };
-        placeSome(Side::Red,3);
-        placeSome(Side::Blue,3);
+        placeSome(Side::Red);
+        placeSome(Side::Blue);
         m_selType="tank"; m_selModel="medium";
         m_selCost=WeaponRegistry::instance().find(m_selType,m_selModel)->cost;
         setDeploySide(Side::Red);
@@ -353,7 +365,7 @@ void MainWindow::demoDeploy() {
 static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
     for (ScriptUnit &u : units) {
         const auto freeAt = [&](double x, double y) {
-            if (x < 40.0 || x > 1960.0 || y < 40.0 || y > 1160.0) return false;
+            if (x < 40.0 || x > 1960.0 || y < 40.0 || y > 1960.0) return false;
             if (terrain::isWater(terrain::worldX(x), terrain::worldZ(y))) return false;
             if (field.blocked(Vec2{x, y})) return false;
             return true;
@@ -501,18 +513,75 @@ void MainWindow::replayLast() {
 }
 
 void MainWindow::refreshTypeButtons() {
-    const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
-    const QStringList types={"tank","armor","artillery","infantry","atgm"};
-    const QStringList models={"medium","ifv","light","rifle","portable"};
+    const QStringList types={"tank","armor","artillery","atgm","infantry","radar","aircraft","miner"};
+    const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),
+                             QString::fromUtf8("反坦"),QString::fromUtf8("步兵"),QString::fromUtf8("雷达"),
+                             QString::fromUtf8("飞机"),QString::fromUtf8("采矿")};
+    const WeaponRegistry &reg = WeaponRegistry::instance();
     for (int i=0;i<int(m_typeBtns.size()) && i<types.size();++i) {
         const bool sel = types[i]==m_selType;
-        // 造价与速度只认型号表（domain/weapon.cpp 的 spec 表），面板不再另存一份；
-        // 按钮太窄放不下价格，价格放在悬停提示和部署提示里
-        const ModelSpec *spec=WeaponRegistry::instance().find(types[i],models[i]);
-        m_typeBtns[i]->setLabel(QString(sel?QString::fromUtf8("● "):QString())+names[i]);
-        if (spec) m_typeBtns[i]->setToolTip(QString::fromUtf8("造价 %1　速度 %2")
-                                                .arg(spec->cost).arg(spec->maxSpeed));
+        // 造价只认型号表（domain/weapon.cpp 的 spec 表），面板不另存一份；
+        // 按钮只有两个字宽，价格挂在悬停提示与型号下拉里。
+        m_typeBtns[i]->setLabel(names[i]);
+        m_typeBtns[i]->setGlyph(sel?QString::fromUtf8("●"):QString());
+        const QStringList models = reg.modelsOf(types[i]);
+        QStringList tips;
+        for (const QString &m : models) {
+            const ModelSpec *spec = reg.find(types[i], m);
+            if (spec) tips << QString::fromUtf8("%1（%2）").arg(spec->name).arg(spec->cost);
+        }
+        m_typeBtns[i]->setToolTip(tips.join(QString::fromUtf8("　")));
     }
+    // 外部直接改了 m_selType（示例部署、脚本装载）时，下拉跟着走。
+    if (m_modelCombo && m_comboType != m_selType) {
+        fillModelCombo(m_selType);
+    }
+}
+
+// 把下拉重建为某大类的全部型号，选中当前型号（找不到就选第一个）。
+void MainWindow::fillModelCombo(const QString &type) {
+    if (!m_modelCombo) return;
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    const QStringList models = reg.modelsOf(type);
+    const QSignalBlocker blocker(m_modelCombo);
+    m_modelCombo->clear();
+    for (const QString &m : models) {
+        const ModelSpec *spec = reg.find(type, m);
+        const QString label = spec ? QString::fromUtf8("%1（%2）").arg(spec->name).arg(spec->cost) : m;
+        m_modelCombo->addItem(label, m);
+    }
+    int idx = m_modelCombo->findData(m_selModel, Qt::UserRole);
+    if (idx < 0 && m_modelCombo->count() > 0) idx = 0;
+    if (idx >= 0) m_modelCombo->setCurrentIndex(idx);
+    m_comboType = type;
+}
+
+// 选大类：重建下拉并默认选第一个型号。
+void MainWindow::selectType(const QString &type) {
+    const QStringList models = WeaponRegistry::instance().modelsOf(type);
+    if (models.isEmpty()) return;
+    m_selType = type;
+    m_selModel = models.first();
+    fillModelCombo(type);
+    selectModel(models.first());
+}
+
+// 选型号：更新造价、按钮高亮、部署预览与绿色格子。
+void MainWindow::selectModel(const QString &model) {
+    const ModelSpec *spec = WeaponRegistry::instance().find(m_selType, model);
+    if (spec == nullptr) return;
+    m_selModel = model;
+    m_selCost = spec->cost;
+    if (m_modelCombo) {
+        const int idx = m_modelCombo->findData(model, Qt::UserRole);
+        if (idx >= 0 && idx != m_modelCombo->currentIndex()) {
+            const QSignalBlocker blocker(m_modelCombo);
+            m_modelCombo->setCurrentIndex(idx);
+        }
+    }
+    refreshTypeButtons();
+    if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
+    rebuildDeployView();
 }
 
 // 部署格子只生成当前部署方半场内的格点：红方 x<1000，蓝方 x>=1000。

@@ -16,6 +16,8 @@ IconButton::IconButton(const QString &glyph, const QString &label, QWidget *pare
 
 void IconButton::setLabel(const QString &label) { m_label=label; update(); }
 
+void IconButton::setGlyph(const QString &glyph) { m_glyph=glyph; update(); }
+
 void IconButton::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
@@ -31,7 +33,9 @@ void IconButton::paintEvent(QPaintEvent *)
     p.drawText(QRectF(8,4,24,r.height()-8), Qt::AlignCenter, m_glyph);
     p.setPen(QColor(0xcc,0xd7,0xe3));
     QFont tf("ZCOOL QingKe HuangYou",11); tf.setBold(true); p.setFont(tf);
-    p.drawText(QRectF(34,4,r.width()-38,r.height()-8), Qt::AlignVCenter|Qt::AlignLeft, m_label);
+    // 没有图标时文字从左边距起排，省下 26px 给两个汉字，按钮不必再为「✕/★」留白
+    const qreal textX = m_glyph.isEmpty() ? 8 : 34;
+    p.drawText(QRectF(textX,4,r.width()-textX-4,r.height()-8), Qt::AlignVCenter|Qt::AlignLeft, m_label);
 }
 
 StatChip::StatChip(const QString &label, const QColor &color, QWidget *parent)

@@ -1423,7 +1423,7 @@ void main(){ FragColor = vC; }
                         fan.push_back(c[0] + std::cos(a1) * rx); fan.push_back(c[1] + std::sin(a1) * ry);
                     }
                     if (engaged) {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.45f * pulse));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.26f * pulse));
                         uploadOverlay(fan.data(), int(fan.size()));
                         glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
                         m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.24f, 0.16f, 1.0f));

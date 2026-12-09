@@ -67,7 +67,7 @@ int StepRunner::incomePerSecond(Side side) const {
         int redMiners = 0;
         int blueMiners = 0;
         for (const std::unique_ptr<Unit> &u : m_units) {
-            if (!u->isAlive() || u->state() == UnitState::Waiting) {
+            if (!u->isAlive()) {
                 continue;
             }
             // 只有采矿车在矿场内才产钱，别的兵种停在矿场里没有产出
@@ -1136,7 +1136,7 @@ Snapshot StepRunner::snapshot() const {
         int redMiners = 0;
         int blueMiners = 0;
         for (const std::unique_ptr<Unit> &u : m_units) {
-            if (!u->isAlive() || u->state() == UnitState::Waiting
+            if (!u->isAlive()
                 || u->spec().type != QLatin1String("miner")
                 || !geometry::withinRange(mine.center, u->position(), mine.radius)) {
                 continue;

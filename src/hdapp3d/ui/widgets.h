@@ -12,6 +12,7 @@ class IconButton : public QAbstractButton {
 public:
     IconButton(const QString &glyph, const QString &label, QWidget *parent = nullptr);
     void setLabel(const QString &label);
+    void setGlyph(const QString &glyph);
 protected:
     void paintEvent(QPaintEvent *) override;
 private:

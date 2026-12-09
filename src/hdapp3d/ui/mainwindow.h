@@ -11,7 +11,6 @@
 #include <QTimer>
 #include <QLabel>
 #include <QTextEdit>
-#include <QComboBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -68,7 +67,10 @@ private:
     void onGroundRightClick(const QVector3D &g);
     void onGroundOrder(const QVector3D &world);
     void clearDeploy();
-    void refreshTypeButtons();
+    // 顶栏两个入口：选择阵容 / 部署（大类 → 型号两级菜单）
+    void openSideMenu();
+    void openDeployMenu();
+    void refreshDeployButtons();
     void refreshDeployCells();
     void exportDeploy();
     void refresh();
@@ -115,14 +117,11 @@ private:
     void focusDeployZone();
     void refreshSideButtons();
     IconButton *m_btnDeploy=nullptr;
-    IconButton *m_btnDepRed=nullptr, *m_btnDepBlue=nullptr;
+    IconButton *m_btnSide=nullptr, *m_btnAuto=nullptr, *m_btnClearDep=nullptr, *m_btnExport=nullptr;
+    // 阵营是玩家先要交代的事：没选阵容之前，部署相关的按钮一律不可点
+    bool m_sideChosen=false;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
-    std::vector<IconButton*> m_typeBtns;
-    QComboBox *m_modelCombo=nullptr;
-    QString m_comboType;   // 下拉当前对应的大类，避免每次刷新都重建
-    // 兵种条选中某个大类时，右侧下拉重建为该类的全部型号。
-    void fillModelCombo(const QString &type);
     void selectType(const QString &type);
     void selectModel(const QString &model);
 };

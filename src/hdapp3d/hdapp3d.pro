@@ -29,14 +29,16 @@ HEADERS += \
     core/assets.h \
     view/scene.h \
     ui/widgets.h \
-    ui/mainwindow.h
+    ui/mainwindow.h \
+    ui/cover.h
 
 SOURCES += \
     app/main.cpp \
     view/scene.cpp \
     core/assets.cpp \
     ui/widgets.cpp \
-    ui/mainwindow.cpp
+    ui/mainwindow.cpp \
+    ui/cover.cpp
 
 HEADERS += view/terrain.h
 SOURCES += view/terrain.cpp

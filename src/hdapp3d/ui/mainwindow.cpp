@@ -5,6 +5,9 @@
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QMenu>
+#include <QAction>
+#include <QCursor>
 #include <QCoreApplication>
 #include <QTextStream>
 #include <algorithm>
@@ -70,56 +73,37 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addWidget(m_chipStep); top->addWidget(m_chipRed); top->addWidget(m_chipBlue);
 
         auto *deployRow = new QHBoxLayout;
+        // 阵容先选，部署后开：两个入口都做成菜单，省掉一整排兵种按钮
+        m_btnSide = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("选择阵容"));
+        m_btnSide->setFixedWidth(162);
+        m_btnSide->setToolTip(QString::fromUtf8("先选自己带红方还是蓝方，选完才能部署"));
+        connect(m_btnSide, &QAbstractButton::clicked, this, [this]{ openSideMenu(); });
+        deployRow->addWidget(m_btnSide);
+
         m_btnDeploy = makeButton(this, QString::fromUtf8("⚑"), QString::fromUtf8("部署"));
-        deployRow->addWidget(m_btnDeploy);
-        // 部署方切换：红方 / 蓝方各自布阵，互不影响
-        m_btnDepRed = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("红方"));
-        m_btnDepBlue = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("蓝方"));
-        m_btnDepRed->setFixedWidth(84);
-        m_btnDepBlue->setFixedWidth(84);
-        connect(m_btnDepRed, &QAbstractButton::clicked, this, [this]{ setDeploySide(Side::Red); });
-        connect(m_btnDepBlue, &QAbstractButton::clicked, this, [this]{ setDeploySide(Side::Blue); });
-        deployRow->addWidget(m_btnDepRed);
-        deployRow->addWidget(m_btnDepBlue);
-        deployRow->addSpacing(12);
-        struct TypeDef { const char *label; const char *type; };
-        static const TypeDef types[] = {
-            {"坦克","tank"}, {"装甲","armor"}, {"火炮","artillery"}, {"反坦","atgm"},
-            {"步兵","infantry"}, {"雷达","radar"}, {"飞机","aircraft"}, {"采矿","miner"}
-        };
-        for (const auto &t : types) {
-            auto *b = makeButton(this, QString(), QString::fromUtf8(t.label));
-            b->setFixedWidth(80);
-            const QString ty=QString::fromLatin1(t.type);
-            connect(b,&QAbstractButton::clicked,this,[this,ty]{ selectType(ty); });
-            m_typeBtns.push_back(b);
-            deployRow->addWidget(b);
-        }
-        // 型号下拉：兵种条只选大类，具体型号（含造价）在这里选，避免 20 多个型号挤一行。
-        m_modelCombo = new QComboBox;
-        m_modelCombo->setFixedWidth(168);
-        m_modelCombo->setStyleSheet("QComboBox{background:#0f1720;border:1px solid #2b3d4f;border-radius:4px;"
-                                    "padding:4px 8px;color:#cfdae6;}"
-                                    "QComboBox QAbstractItemView{background:#0f1720;color:#cfdae6;"
-                                    "selection-background-color:#1d3346;border:1px solid #2b3d4f;}");
-        m_modelCombo->setToolTip(QString::fromUtf8("选择该兵种的具体型号，括号内为造价"));
-        connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
-            if (i < 0 || !m_modelCombo) return;
-            selectModel(m_modelCombo->itemData(i, Qt::UserRole).toString());
+        m_btnDeploy->setFixedWidth(110);
+        m_btnDeploy->setToolTip(QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
+        connect(m_btnDeploy, &QAbstractButton::clicked, this, [this]{
+            // 已经有推演在跑：进增援模式；否则走部署菜单
+            if (m_runner && !m_runner->finished()) { toggleReinforce(); return; }
+            openDeployMenu();
         });
-        deployRow->addWidget(m_modelCombo);
-        auto *btnClear = makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("清空"));
-        btnClear->setFixedWidth(88);
-        connect(btnClear,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
-        deployRow->addWidget(btnClear);
-        auto *btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
-        btnAuto->setFixedWidth(88);
-        connect(btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
-        deployRow->addWidget(btnAuto);
-        auto *btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
-        btnExport->setFixedWidth(88);
-        connect(btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
-        deployRow->addWidget(btnExport);
+        deployRow->addWidget(m_btnDeploy);
+
+        m_btnClearDep = makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("清空"));
+        m_btnClearDep->setFixedWidth(88);
+        connect(m_btnClearDep,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
+        deployRow->addWidget(m_btnClearDep);
+
+        m_btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
+        m_btnAuto->setFixedWidth(88);
+        connect(m_btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
+        deployRow->addWidget(m_btnAuto);
+
+        m_btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
+        m_btnExport->setFixedWidth(88);
+        connect(m_btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
+        deployRow->addWidget(m_btnExport);
         deployRow->addStretch();
         auto *bHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
         bHost->setFixedWidth(84);
@@ -194,10 +178,6 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         lay->addWidget(logPanel);
 
         connect(m_btnPlay,&QAbstractButton::clicked,this,[this]{ if (m_deploy) startDeployRun(); else togglePlay(); });
-        connect(m_btnDeploy,&QAbstractButton::clicked,this,[this]{
-        // 有正在进行的推演就进增援模式，否则进布阵模式
-        if (m_runner && !m_runner->finished()) toggleReinforce(); else toggleDeploy();
-    });
         connect(m_btnStep,&QAbstractButton::clicked,this,[this]{ stepOnce(); });
         connect(m_btnReset,&QAbstractButton::clicked,this,[this]{ resetRun(); });
         connect(m_btnHold,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::Hold); });
@@ -309,6 +289,7 @@ void MainWindow::printReport() const {
 }
 
 void MainWindow::demoDeploy() {
+        m_sideChosen=true;   // 命令行演示直接开局，等同玩家已选阵容
         m_deploy=true;
         m_gl->setDeployMode(true);
         m_gl->setFogEnabled(false);
@@ -320,8 +301,7 @@ void MainWindow::demoDeploy() {
         m_depSide=Side::Red;
         m_budgetRedLeft=m_budgetCap;
         m_budgetBlueLeft=m_budgetCap;
-        refreshTypeButtons();
-        refreshSideButtons();
+        refreshDeployButtons();
         refreshDeployCells();
         rebuildDeployView();
         focusDeployZone();
@@ -512,74 +492,103 @@ void MainWindow::replayLast() {
     netNote(QString::fromUtf8("回放第 %1 局，共 %2 步").arg(chosen.id).arg(m_replay.size()));
 }
 
-void MainWindow::refreshTypeButtons() {
-    const QStringList types={"tank","armor","artillery","atgm","infantry","radar","aircraft","miner"};
-    const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),
-                             QString::fromUtf8("反坦"),QString::fromUtf8("步兵"),QString::fromUtf8("雷达"),
-                             QString::fromUtf8("飞机"),QString::fromUtf8("采矿")};
+// 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
+void MainWindow::refreshDeployButtons() {
+    const bool ready = m_sideChosen;
+    if (m_btnDeploy) m_btnDeploy->setEnabled(ready);
+    if (m_btnAuto) m_btnAuto->setEnabled(ready);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(ready);
+    if (m_btnExport) m_btnExport->setEnabled(ready);
+    if (m_btnSide) {
+        m_btnSide->setLabel(ready
+            ? (m_depSide == Side::Red ? QString::fromUtf8("◉ 阵容：红方")
+                                      : QString::fromUtf8("◉ 阵容：蓝方"))
+            : QString::fromUtf8("● 选择阵容"));
+    }
+}
+
+// 阵营菜单：红方 / 蓝方二选一。
+void MainWindow::openSideMenu() {
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                       "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
+                       "QMenu::item:selected{background:#1d3346;}");
+    QAction *red = menu.addAction(QString::fromUtf8("红方　左上部署区"));
+    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　右下部署区"));
+    QAction *picked = menu.exec(QCursor::pos());
+    if (picked == nullptr) return;
+    const Side s = (picked == red) ? Side::Red : ((picked == blue) ? Side::Blue : m_depSide);
+    m_sideChosen = true;
+    setDeploySide(s);
+    refreshDeployButtons();
+    if (m_runner && !m_runner->finished()) {
+        m_gl->setViewSide(s);
+    } else {
+        toggleDeploy();   // 选完阵容直接进部署态，省一次点击
+    }
+}
+
+// 部署菜单：大类 → 型号两级。选到型号才真正进入放置状态。
+void MainWindow::openDeployMenu() {
+    if (!m_sideChosen) {
+        netNote(QString::fromUtf8("先选阵容，再部署"));
+        return;
+    }
+    struct Cat { const char *type; const char *label; };
+    static const Cat cats[] = {
+        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
+        {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"}, {"miner","采矿车"}
+    };
     const WeaponRegistry &reg = WeaponRegistry::instance();
-    for (int i=0;i<int(m_typeBtns.size()) && i<types.size();++i) {
-        const bool sel = types[i]==m_selType;
-        // 造价只认型号表（domain/weapon.cpp 的 spec 表），面板不另存一份；
-        // 按钮只有两个字宽，价格挂在悬停提示与型号下拉里。
-        m_typeBtns[i]->setLabel(names[i]);
-        m_typeBtns[i]->setGlyph(sel?QString::fromUtf8("●"):QString());
-        const QStringList models = reg.modelsOf(types[i]);
-        QStringList tips;
-        for (const QString &m : models) {
-            const ModelSpec *spec = reg.find(types[i], m);
-            if (spec) tips << QString::fromUtf8("%1（%2）").arg(spec->name).arg(spec->cost);
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                       "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
+                       "QMenu::item:selected{background:#1d3346;}"
+                       "QMenu::item:disabled{color:#5a6b7c;}"
+                       "QMenu::separator{height:1px;background:#22323f;margin:4px 8px;}");
+    QString wantType, wantModel;
+    for (const Cat &c : cats) {
+        const QString ty = QString::fromLatin1(c.type);
+        QMenu *sub = menu.addMenu(QString::fromUtf8(c.label));
+        if (ty == m_selType) {
+            QFont f = sub->font();
+            f.setBold(true);
+            sub->setFont(f);
         }
-        m_typeBtns[i]->setToolTip(tips.join(QString::fromUtf8("　")));
+        for (const QString &m : reg.modelsOf(ty)) {
+            const ModelSpec *spec = reg.find(ty, m);
+            if (spec == nullptr) continue;
+            QAction *a = sub->addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
+            connect(a, &QAction::triggered, this, [&wantType, &wantModel, ty, m]{
+                wantType = ty;
+                wantModel = m;
+            });
+        }
     }
-    // 外部直接改了 m_selType（示例部署、脚本装载）时，下拉跟着走。
-    if (m_modelCombo && m_comboType != m_selType) {
-        fillModelCombo(m_selType);
+    menu.exec(QCursor::pos());
+    if (wantType.isEmpty()) return;
+    if (wantType != m_selType || wantModel != m_selModel) {
+        m_selType = wantType;
+        selectModel(wantModel);
     }
+    if (!m_deploy && !m_reinforce) toggleDeploy();
 }
 
-// 把下拉重建为某大类的全部型号，选中当前型号（找不到就选第一个）。
-void MainWindow::fillModelCombo(const QString &type) {
-    if (!m_modelCombo) return;
-    const WeaponRegistry &reg = WeaponRegistry::instance();
-    const QStringList models = reg.modelsOf(type);
-    const QSignalBlocker blocker(m_modelCombo);
-    m_modelCombo->clear();
-    for (const QString &m : models) {
-        const ModelSpec *spec = reg.find(type, m);
-        const QString label = spec ? QString::fromUtf8("%1（%2）").arg(spec->name).arg(spec->cost) : m;
-        m_modelCombo->addItem(label, m);
-    }
-    int idx = m_modelCombo->findData(m_selModel, Qt::UserRole);
-    if (idx < 0 && m_modelCombo->count() > 0) idx = 0;
-    if (idx >= 0) m_modelCombo->setCurrentIndex(idx);
-    m_comboType = type;
-}
-
-// 选大类：重建下拉并默认选第一个型号。
+// 选大类：默认取该类第一个型号。
 void MainWindow::selectType(const QString &type) {
     const QStringList models = WeaponRegistry::instance().modelsOf(type);
     if (models.isEmpty()) return;
     m_selType = type;
     m_selModel = models.first();
-    fillModelCombo(type);
     selectModel(models.first());
 }
 
-// 选型号：更新造价、按钮高亮、部署预览与绿色格子。
+// 选型号：更新造价、部署预览与绿色格子。
 void MainWindow::selectModel(const QString &model) {
     const ModelSpec *spec = WeaponRegistry::instance().find(m_selType, model);
     if (spec == nullptr) return;
     m_selModel = model;
     m_selCost = spec->cost;
-    if (m_modelCombo) {
-        const int idx = m_modelCombo->findData(model, Qt::UserRole);
-        if (idx >= 0 && idx != m_modelCombo->currentIndex()) {
-            const QSignalBlocker blocker(m_modelCombo);
-            m_modelCombo->setCurrentIndex(idx);
-        }
-    }
-    refreshTypeButtons();
     if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
     rebuildDeployView();
 }
@@ -605,15 +614,9 @@ int MainWindow::spentOn(Side s) const {
     return sum;
 }
 
-void MainWindow::refreshSideButtons() {
-    const QString on=QString::fromUtf8("◉");
-    if (m_btnDepRed) m_btnDepRed->setLabel((m_depSide==Side::Red?on:QString())+QString::fromUtf8("红方"));
-    if (m_btnDepBlue) m_btnDepBlue->setLabel((m_depSide==Side::Blue?on:QString())+QString::fromUtf8("蓝方"));
-}
-
 void MainWindow::setDeploySide(Side s) {
-    m_depSide=s;
-    refreshSideButtons();
+    m_depSide=s;   // 脚本/命令行直接指定阵营时也算已选，按钮跟着解锁
+    refreshDeployButtons();
     if (m_deploy) { refreshDeployCells(); rebuildDeployView(); focusDeployZone(); }
 }
 
@@ -679,8 +682,8 @@ void MainWindow::toggleDeploy() {
             m_gl->widget()->setCursor(Qt::CrossCursor);
             if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("⚔  开战"));
             if (m_deployHint) m_deployHint->show();
-            refreshTypeButtons();
-            refreshSideButtons();
+            refreshDeployButtons();
+            refreshDeployButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
             rebuildDeployView();
@@ -701,8 +704,8 @@ void MainWindow::toggleReinforce() {
             if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
             m_gl->widget()->setCursor(Qt::CrossCursor);
             if (m_deployHint) m_deployHint->show();
-            refreshTypeButtons();
-            refreshSideButtons();
+            refreshDeployButtons();
+            refreshDeployButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
             refresh();

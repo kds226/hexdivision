@@ -466,7 +466,7 @@ void MainWindow::joinAt(const QString &addr) {
 
 void MainWindow::play() {
     if (m_timer) m_timer->start(250);
-    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
 }
 
 void MainWindow::hostGame() {
@@ -800,7 +800,7 @@ void MainWindow::toggleDeploy() {
                     .arg(m_deploy).arg(int(m_depSide)).arg(m_selType).arg(m_selModel));
         m_gl->setDeployMode(m_deploy);
         if (m_deploy) {
-            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("开始")); }
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setLabel(QString::fromUtf8("开始")); }
             // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
             m_gl->setViewSide(m_depSide);
             if (m_btnFog) {
@@ -808,7 +808,7 @@ void MainWindow::toggleDeploy() {
                                                       : QString::fromUtf8("关闭上帝视角"));
             }
             m_gl->widget()->setCursor(Qt::CrossCursor);
-            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("开战"));
+            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
             if (m_deployHint) m_deployHint->show();
             refreshDeployButtons();
             refreshDeployButtons();
@@ -835,6 +835,19 @@ void MainWindow::debugClickDeploy() {
                 .arg(m_deploy).arg(m_deployCellsCount).arg(m_deps.size()));
 }
 
+void MainWindow::debugClickPlay() {
+    hdTrace("---- pausetest: click 开始/暂停 ----");
+    if (m_btnPlay) QMetaObject::invokeMethod(m_btnPlay, "click", Qt::DirectConnection);
+}
+
+void MainWindow::debugPlayState(const char *tag) {
+    const int step = m_runner ? m_runner->stepNo() : -1;
+    hdTrace(QString("state %1: step=%2 timerActive=%3 label=%4")
+                .arg(QString::fromLatin1(tag)).arg(step)
+                .arg(m_timer && m_timer->isActive() ? 1 : 0)
+                .arg(m_btnPlay ? m_btnPlay->label() : QString()));
+}
+
 void MainWindow::debugPlaceAt(double x, double y) {
     onGroundClick(domainToWorld(x, y));
     hdTrace(QString("after place at (%1,%2): deps=%3").arg(x).arg(y).arg(m_deps.size()));
@@ -858,7 +871,7 @@ void MainWindow::toggleReinforce() {
         m_reinforce=!m_reinforce;
         m_gl->setDeployMode(m_reinforce);
         if (m_reinforce) {
-            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("继续")); }
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setLabel(QString::fromUtf8("继续")); }
             // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
             m_gl->setViewSide(m_depSide);
             if (m_btnFog) {
@@ -880,7 +893,7 @@ void MainWindow::toggleReinforce() {
             refresh();
             if (m_timer && m_runner && !m_runner->finished()) {
                 m_timer->start(250);
-                if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+                if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
             }
         }
     }
@@ -1153,7 +1166,7 @@ void MainWindow::startDeployRun() {
         if (m_timer) m_timer->start(250);
         m_battleStarted=true;
         refreshDeployButtons();
-        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
         int redN=0, blueN=0;
         for (const auto &u : script.units) (u.side==Side::Red?redN:blueN)++;
         if (qEnvironmentVariableIsSet("HD_DEPLOY_DEBUG")) qInfo("deploy: red=%d blue=%d budget=%d", redN, blueN, script.budget);
@@ -1271,7 +1284,7 @@ void MainWindow::updateInfo() {
     }
 
 void MainWindow::stepOnce() {
-        if (!m_runner || m_runner->finished()) { m_timer->stop(); m_btnPlay->setText("开始"); return; }
+        if (!m_runner || m_runner->finished()) { m_timer->stop(); m_btnPlay->setLabel("开始"); return; }
         m_runner->step();
         refresh();
         if (m_store && !m_externalSnapshot) {
@@ -1283,8 +1296,15 @@ void MainWindow::stepOnce() {
 
 void MainWindow::togglePlay() {
         const bool running = m_timer->isActive();
-        if (running) { m_timer->stop(); m_btnPlay->setText("开始"); }
-        else { m_timer->start(250); m_btnPlay->setText("‖  暂停"); }
+        if (running) {
+            m_timer->stop();
+            m_btnPlay->setLabel(QString::fromUtf8("继续"));
+        } else {
+            m_timer->start(250);
+            m_btnPlay->setLabel(QString::fromUtf8("暂停"));
+        }
+        hdTrace(QString("togglePlay -> running=%1 timerActive=%2")
+                    .arg(running ? 0 : 1).arg(m_timer->isActive() ? 1 : 0));
     }
 
 void MainWindow::resetRun() {

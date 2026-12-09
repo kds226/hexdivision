@@ -13,6 +13,9 @@ public:
     IconButton(const QString &glyph, const QString &label, QWidget *parent = nullptr);
     void setLabel(const QString &label);
     void setGlyph(const QString &glyph);
+    QString label() const { return m_label; }
+    // 基类 setText 只改内部 text()，我们自绘用的是 m_label，必须一起改
+    void setText(const QString &text) { setLabel(text); }
 protected:
     void paintEvent(QPaintEvent *) override;
 private:

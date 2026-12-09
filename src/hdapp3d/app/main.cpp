@@ -75,6 +75,11 @@ int main(int argc,char**argv){
         if (args[i]=="--combatdemo") w->combatDemo();
         if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
         if (args[i]=="--menushot") w->debugShowDeployMenu(menuShot);
+        if (args[i]=="--pausetest") {
+            QTimer::singleShot(700, w, [w]{ w->debugPlayState("A"); w->debugClickPlay(); });
+            QTimer::singleShot(1600, w, [w]{ w->debugPlayState("B"); w->debugClickPlay(); });
+            QTimer::singleShot(2400, w, [w]{ w->debugPlayState("C"); });
+        }
         if (args[i]=="--clicktest") {
             // 真实点一次「部署」按钮（自动选红方 + 中型坦克），再在格子里放一辆
             w->debugSetAutoPick("tank", "medium");

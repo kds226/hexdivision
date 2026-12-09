@@ -63,6 +63,8 @@ public:
     QString m_autoPickType, m_autoPickModel;
     void debugSetAutoPick(const QString &type, const QString &model);
     void debugClickDeploy();
+    void debugClickPlay();
+    void debugPlayState(const char *tag);
     void debugPlaceAt(double x, double y);
 
     void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场

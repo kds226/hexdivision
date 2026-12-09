@@ -97,6 +97,14 @@ int main(int argc,char**argv){
             QTimer::singleShot(2000, w, [w]{ w->debugDumpUnits("in reinforce"); });
             QTimer::singleShot(2200, w, [w]{ w->debugPlaceAt(600.0, 900.0); });
             QTimer::singleShot(2600, w, [w]{ w->debugDumpUnits("after reinforce"); });
+            // 开战前后连拍，看爆的是什么
+            for (int k = 0; k < 6; ++k) {
+                QTimer::singleShot(880 + k * 90, w, [w, k]{
+                    w->grab().save(QString("C:/hexdivision/seq%1.png").arg(k));
+                });
+            }
+            QTimer::singleShot(1300, w, [w]{ w->debugDumpUnits("t=1.3s"); });
+            QTimer::singleShot(2100, w, [w]{ w->debugDumpUnits("t=2.1s"); });
         }
         if (args[i]=="--clicktest") {
             // 真实点一次「部署」按钮（自动选红方 + 中型坦克），再在格子里放一辆

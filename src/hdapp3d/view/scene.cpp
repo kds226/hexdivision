@@ -507,6 +507,7 @@ struct Projectile {
 };
 
 struct Wreck {
+    QString id;
     QVector3D pos;
     float yaw = 0.0f;
     int model = 0;
@@ -577,8 +578,20 @@ public:
 
     QWidget *widget() override { return this; }
 
+    void setUnitsSilent() override { m_silentUnits = true; }
+
     void setUnits(const std::vector<SimUnit> &units) override {
         QSet<QString> seen;
+        for (const SimUnit &u : units) seen.insert(u.id);
+        const bool silent = m_silentUnits;
+        m_silentUnits = false;
+        if (silent) {
+            m_ru.clear();
+            for (size_t i = 0; i < m_wrecks.size();) {
+                if (!seen.contains(m_wrecks[i].id)) m_wrecks.erase(m_wrecks.begin() + long(i));
+                else ++i;
+            }
+        }
         m_ru.reserve(int(units.size()) * 2);
         for (const SimUnit &u : units) {
             seen.insert(u.id);
@@ -624,8 +637,9 @@ public:
         }
         for (const QString &id : gone) {
             const RenderUnit r = m_ru.value(id);
-            spawnExplosion(r.pos + QVector3D(0, 2.0f, 0), 1.25f);
+            if (!silent) spawnExplosion(r.pos + QVector3D(0, 2.0f, 0), 1.25f);
             Wreck w;
+            w.id = id;
             w.pos = r.pos;
             w.yaw = r.yaw;
             w.model = r.model;
@@ -2547,6 +2561,7 @@ private:
     std::vector<Particle> m_parts;
     std::vector<Projectile> m_shots;
     std::vector<Wreck> m_wrecks;
+    bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
     std::vector<QVector3D> m_deployCells;
     std::vector<QVector3D> m_mineCenters;

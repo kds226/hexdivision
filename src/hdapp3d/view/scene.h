@@ -32,6 +32,9 @@ public:
     virtual ~BattleScene() = default;
     virtual QWidget *widget() = 0;
     virtual void setUnits(const std::vector<SimUnit> &units) = 0;
+    /// 下一次 setUnits 视为“换一拨兵”（部署预览→真单位、重开一局），
+    /// 消失的旧单位不爆炸、不留残骸。
+    virtual void setUnitsSilent() = 0;
     virtual void setFogEnabled(bool on) = 0;
     virtual bool fogEnabled() const = 0;
     virtual void setDeployMode(bool on) = 0;

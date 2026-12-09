@@ -802,6 +802,7 @@ void MainWindow::autoDeploy() {
 }
 
 void MainWindow::toggleDeploy() {
+    m_silentSwap = true;   // 换兵不炸
         m_deploy=!m_deploy;
         hdTrace(QString("toggleDeploy -> deploy=%1 side=%2 type=%3 model=%4")
                     .arg(m_deploy).arg(int(m_depSide)).arg(m_selType).arg(m_selModel));
@@ -867,7 +868,8 @@ void MainWindow::debugPlaceAt(double x, double y) {
 
 void MainWindow::debugDumpUnits(const char *tag) {
     QStringList ids;
-    if (m_runner) for (const auto &u : m_runner->snapshot().units) ids << u.id;
+    if (m_runner) for (const auto &u : m_runner->snapshot().units)
+        ids << QString("%1(%2hp)").arg(u.id).arg(u.hp);
     hdTrace(QString("units %1: n=%2 [%3] deps=%4 events=%5 battle=%6 runner=%7 step=%8")
                 .arg(QString::fromLatin1(tag)).arg(ids.size())
                 .arg(ids.join(",")).arg(m_deps.size()).arg(m_eventLog.size())
@@ -892,6 +894,7 @@ void MainWindow::debugEnterReinforce() {
 }
 
 void MainWindow::toggleReinforce() {
+    m_silentSwap = true;   // 换兵不炸
         m_reinforce=!m_reinforce;
         m_gl->setDeployMode(m_reinforce);
         if (m_reinforce) {
@@ -957,7 +960,12 @@ void MainWindow::rebuildDeployView() {
             su.type=d.type; su.modelName=d.model;
             units.push_back(su);
         }
-        m_gl->setUnits(units);
+        if (m_silentSwap && m_gl != nullptr) {
+        // 换一拨兵（部署预览→真单位/重开一局）：不让旧 id 集体“阵亡”炸一片
+        m_gl->setUnitsSilent();
+        m_silentSwap = false;
+    }
+    m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
         const int redN=int(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }));
@@ -1184,7 +1192,8 @@ void MainWindow::startDeployRun() {
                     .arg(m_runner->snapshot().units.size()));
         // 这里就换了一套单位（id 会重排），旧 id 快照必须现在清；
         // 放到下面 refresh() 之后清的话，第一帧就会把「旧 id 不见了」当成被击毁，原地炸一片。
-        m_lastIds.clear();
+        m_silentSwap = true;
+    m_lastIds.clear();
         m_lastHp.clear();
         m_lastPos.clear();
         m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
@@ -1238,7 +1247,12 @@ void MainWindow::refresh() {
             su.type=u.type; su.modelName=u.model;
             units.push_back(su);
         }
-        m_gl->setUnits(units);
+        if (m_silentSwap && m_gl != nullptr) {
+        // 换一拨兵（部署预览→真单位/重开一局）：不让旧 id 集体“阵亡”炸一片
+        m_gl->setUnitsSilent();
+        m_silentSwap = false;
+    }
+    m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
         QStringList fresh;

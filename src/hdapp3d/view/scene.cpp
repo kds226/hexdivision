@@ -1536,7 +1536,7 @@ void main(){ FragColor = vC; }
         } else if (m_panDown) {
             const QPoint d = e->pos() - m_pressPos;
             m_pressPos = e->pos();
-            panBy(-d);
+            panBy(d);
             m_dragging = true;
         } else if (m_deploy) {
             QVector3D g;
@@ -1743,7 +1743,14 @@ private:
 
     void panBy(const QPoint &delta) {
         const float scale = 2.0f * m_zoom / float(qMax(1, height()));
-        m_targetGoal += m_right * (float(delta.x()) * scale) + m_up * (float(delta.y()) * scale);
+        // 屏幕「向上」落在地面上是哪一边：相机 up 抹掉 Y 再归一化。
+        // 直接拿 m_up 平移会让竖直位移被俯仰角乘上 cos，上下拖起来比左右慢一截。
+        QVector3D upGround(m_up.x(), 0.0f, m_up.z());
+        if (upGround.lengthSquared() < 1e-4f) upGround = QVector3D(0.0f, 0.0f, -1.0f);
+        upGround.normalize();
+        // 拖拽＝抓住地图拖：地图跟着光标走，相机往反方向移动
+        m_targetGoal -= m_right * (float(delta.x()) * scale);
+        m_targetGoal += upGround * (float(delta.y()) * scale);
         m_targetGoal.setY(0.0f);
         clampTarget();
     }

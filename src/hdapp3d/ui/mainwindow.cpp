@@ -94,6 +94,9 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             if (!m_sideChosen) {
                 openSideMenu();
                 if (!m_sideChosen) return;
+                // 阵营菜单刚关掉，紧接着再 exec 一个容易被系统吞掉，排到下一轮事件循环
+                QTimer::singleShot(0, this, [this]{ openDeployMenu(); });
+                return;
             }
             openDeployMenu();
         });
@@ -669,9 +672,9 @@ void MainWindow::setDeploySide(Side s) {
 // 把镜头挪到当前部署方的角落，省得进去以后找不到自己的部署区
 void MainWindow::focusDeployZone() {
     if (!m_gl) return;
-    const double cx = (m_depSide==Side::Red) ? 300.0 : 1700.0;
+    const double cx = (m_depSide==Side::Red) ? 320.0 : 1680.0;
     m_gl->focusAt(domainToWorld(cx, cx));
-    m_gl->setCameraZoom(95.0f);
+    m_gl->setCameraZoom(80.0f);
 }
 
 void MainWindow::autoDeploy() {

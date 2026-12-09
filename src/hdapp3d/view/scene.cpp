@@ -1348,9 +1348,29 @@ void main(){ FragColor = vC; }
                         v.push_back(p[tri[k]][1]);
                     }
                 }
-                m_overlayProg.setUniformValue("uColor", QVector4D(0.30f, 0.88f, 0.42f, 0.22f));
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.30f, 0.88f, 0.42f, 0.26f));
                 uploadOverlay(v.data(), int(v.size()));
                 glDrawArrays(GL_TRIANGLES, 0, int(v.size() / 2));
+                // 格子描边：纯填充在草地上太淡，加一圈亮绿网格线才看得出部署区
+                std::vector<float> lv;
+                lv.reserve(m_deployCells.size() * 16);
+                for (const QVector3D &c : m_deployCells) {
+                    float q[4][2];
+                    projectNd(c.x() - h, c.z() - h, q[0]);
+                    projectNd(c.x() + h, c.z() - h, q[1]);
+                    projectNd(c.x() + h, c.z() + h, q[2]);
+                    projectNd(c.x() - h, c.z() + h, q[3]);
+                    for (int k = 0; k < 4; ++k) {
+                        const int a = k, b = (k + 1) % 4;
+                        lv.push_back(q[a][0]);
+                        lv.push_back(q[a][1]);
+                        lv.push_back(q[b][0]);
+                        lv.push_back(q[b][1]);
+                    }
+                }
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.42f, 1.0f, 0.55f, 0.50f));
+                uploadOverlay(lv.data(), int(lv.size()));
+                glDrawArrays(GL_LINES, 0, int(lv.size() / 2));
                 if (m_hoverCellValid) {
                     float p[4][2];
                     const float hh = h * 1.2f;

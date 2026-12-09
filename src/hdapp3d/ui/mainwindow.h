@@ -57,6 +57,8 @@ public:
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
+    void buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce);
+    void debugShowDeployMenu(const QString &shotPath);
     void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
 private:
     void loadScript(const QString &path);
@@ -71,6 +73,7 @@ private:
     // 顶栏两个入口：选择阵容 / 部署（大类 → 型号两级菜单）
     void openSideMenu();
     void openDeployMenu(bool reinforce = false);
+
     void refreshDeployButtons();
     void refreshDeployCells();
     void updateDeployHint();

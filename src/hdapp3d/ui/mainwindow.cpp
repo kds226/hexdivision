@@ -6,6 +6,9 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QMenu>
+#include <QTimer>
+#include <QScreen>
+#include <QGuiApplication>
 #include <QAction>
 #include <QCursor>
 #include <QCoreApplication>
@@ -558,41 +561,26 @@ void MainWindow::openSideMenu() {
     }
 }
 
-// 部署菜单：大类 → 型号两级。选到型号才真正进入放置状态。
-void MainWindow::openDeployMenu(bool reinforce) {
-    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
-    if (!m_sideChosen && !inBattle) {
-        netNote(QString::fromUtf8("先选阵容，再部署"));
-        return;
-    }
+// 部署菜单：一级列表，分组标题 + 可直接点的型号。
+void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce) {
     struct Cat { const char *type; const char *label; };
     static const Cat cats[] = {
         {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
         {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"}, {"miner","采矿车"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
-    QMenu menu(this);
-    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
-                       "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
-                       "QMenu::item:selected{background:#1d3346;}"
-                       "QMenu::item:disabled{color:#5a6b7c;}"
-                       "QMenu::separator{height:1px;background:#22323f;margin:4px 8px;}");
-    QString wantType, wantModel;
     for (const Cat &c : cats) {
         const QString ty = QString::fromLatin1(c.type);
-        QMenu *sub = menu.addMenu(QString::fromUtf8(c.label));
-        if (ty == m_selType) {
-            QFont f = sub->font();
-            f.setBold(true);
-            sub->setFont(f);
-        }
+        const QString head = QString::fromUtf8(c.label);
+        if (&c != &cats[0]) menu.addSeparator();   // 分组之间用分隔线，标题在深色样式下容易看不见
+        Q_UNUSED(head);
         for (const QString &m : reg.modelsOf(ty)) {
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
-            QAction *a = sub->addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
-            connect(a, &QAction::triggered, this, [&wantType, &wantModel, ty, m]{
-                wantType = ty;
-                wantModel = m;
+            QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
+            connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
+                *wantType = ty;
+                *wantModel = m;
             });
             // 推演中增援：钱不够的型号直接置灰，别让人点了才看到「金钱不足」
             if (reinforce) {
@@ -605,6 +593,22 @@ void MainWindow::openDeployMenu(bool reinforce) {
             }
         }
     }
+}
+
+void MainWindow::openDeployMenu(bool reinforce) {
+    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
+    if (!m_sideChosen && !inBattle) {
+        netNote(QString::fromUtf8("先选阵容，再部署"));
+        return;
+    }
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                       "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
+                       "QMenu::item:selected{background:#1d3346;}"
+                       "QMenu::item:disabled{color:#5a6b7c;}"
+                       "QMenu::separator{height:1px;background:#22323f;margin:4px 8px;}");
+    QString wantType, wantModel;
+    buildDeployMenu(menu, &wantType, &wantModel, reinforce);
     menu.exec(QCursor::pos());
     if (wantType.isEmpty()) return;
     if (wantType != m_selType || wantModel != m_selModel) {
@@ -615,8 +619,32 @@ void MainWindow::openDeployMenu(bool reinforce) {
         if (!m_reinforce) toggleReinforce();
     } else if (!m_deploy && !m_reinforce) {
         toggleDeploy();
+        if (m_deploy) {
+            netNote(QString::fromUtf8("部署模式：在本方绿色网格里点一下放兵，右键删除，放好点「开战」"));
+        }
     }
     refreshDeployButtons();
+}
+
+// 调试用：把部署菜单弹出来截屏，证明菜单里到底有什么。
+void MainWindow::debugShowDeployMenu(const QString &shotPath) {
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    auto *menu = new QMenu(this);
+    menu->setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                        "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
+                        "QMenu::item:selected{background:#1d3346;}"
+                        "QMenu::item:disabled{color:#8fa3b8;}");
+    QString wantType, wantModel;
+    buildDeployMenu(*menu, &wantType, &wantModel, false);
+    menu->popup(QPoint(300, 110));
+    QTimer::singleShot(800, this, [menu, shotPath]{
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            scr->grabWindow(0).save(shotPath);
+        }
+        menu->close();
+        qApp->quit();
+    });
 }
 
 // 选大类：默认取该类第一个型号。

@@ -14,11 +14,12 @@ int main(int argc,char**argv){
     QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-Bold.ttf"));
     QFontDatabase::addApplicationFont(asset("/fonts/ZCOOLQingKeHuangYou-Regular.ttf"));
 
-    QString shotPath, hudPath, coverShot;
+    QString shotPath, hudPath, coverShot, menuShot;
     const QStringList args = app.arguments();
     for (int i=0;i+1<args.size();++i) {
         if (args[i]=="--shot") shotPath=args[i+1];
         if (args[i]=="--hud") hudPath=args[i+1];
+        if (args[i]=="--menushot") { shotPath.clear(); menuShot=args[i+1]; }
         if (args[i]=="--covershot") coverShot=args[i+1];
     }
 
@@ -26,7 +27,7 @@ int main(int argc,char**argv){
     // 带演示/截图参数时直接进战场，免得命令行流程被封面挡住。
     bool skipCover = false;
     for (int i=1;i<args.size();++i) {
-        if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i].startsWith("--steps")
+        if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug") skipCover = true;
     }
@@ -73,6 +74,7 @@ int main(int argc,char**argv){
         if (args[i]=="--play") w->play();
         if (args[i]=="--combatdemo") w->combatDemo();
         if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
+        if (args[i]=="--menushot") w->debugShowDeployMenu(menuShot);
     }
     if (!hudPath.isEmpty()) {
         QTimer::singleShot(3000,[w, hudPath, &app]{ w->grab().save(hudPath); app.quit(); });

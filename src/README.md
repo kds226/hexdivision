@@ -14,13 +14,13 @@ src/
 │   ├── net/           联机模块
 │   ├── infra/         SQLite 记录
 │   └── core/          日志
-├── hdapp3d/           3D 战场视图应用
+├── hdapp3d/           2.5D 战场视图应用
 │   ├── hdapp3d.pro    QT 含 widgets / opengl / svg / network / sql
 │   ├── app/main.cpp   入口
 │   ├── core/          资源路径解析
-│   ├── view/          场景、地形、渲染与相机
-│   ├── ui/            主窗口与自绘控件
-│   └── assets/        模型、字体、想定脚本
+│   ├── view/          场景、地形、程序化模型、阴影后期与相机
+│   ├── ui/            启动封面、主窗口与自绘控件
+│   └── assets/        模型、字体、想定脚本、CC0 UI 素材
 └── tests/             单元测试，Qt Test，链接 hdlib
     ├── tests.pro
     └── tst_<模块>.cpp

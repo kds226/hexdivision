@@ -6,7 +6,7 @@
 | 版本 | v0.2 |
 | 状态 | 草稿 |
 | 依据 | 《软件需求规格说明书》HD-SRS-001 v0.3、《概要设计说明书》HD-HLD-001 v0.2 |
-| 编写日期 | 2026-11-30 |
+| 编写日期 | 2026-12-10 |
 
 ## 1 引言
 
@@ -608,61 +608,100 @@ CREATE TABLE unit_state (
 
 ## 7 表现层详细设计
 
-### 7.1 布局与尺寸
+### 7.1 窗口与视图结构
 
-主窗口默认 1280×720，四块区域：
+QWidget 主窗口默认 1600×860，启动时先显示 1280×800 封面；点「单人模拟」后进入主窗口。
 
-| 区域 | 位置 | 默认尺寸 |
+| 区域 | 位置 | 说明 |
 |---|---|---|
-| 推演控制区 | 上方 | 高 64 像素 |
-| 战场视图 | 中部左侧 | 自适应剩余空间 |
-| 单元信息面板 | 右侧 | 宽 300 像素 |
-| 状态报告区 | 底部 | 高 160 像素 |
+| 顶栏 | 上方两行 | 开始/单步/重置/迷雾/经济；选择阵容/部署/清空/示例/导出/联机 |
+| 左列 | 左侧 | 部署入口与 8 大类 22 型号 |
+| 战场视图 | 中部 | QOpenGLWidget，占剩余空间 |
+| 右侧面板 | 右侧 | 单位卡、小地图、任务卡、目标与覆盖指令 |
+| 战报 | 底部 | 最近若干步状态与交战日志 |
 
-窗口缩放时：控制区与报告区高度固定，信息面板宽度固定，战场视图占据剩余空间并等比缩放战场。
+窗口缩放时顶栏与战报高度固定，战场自适应剩余空间；小地图按战场比例绘制。
 
-### 7.2 绘制顺序
+### 7.2 渲染管线
 
-自底向上：战场底色 → 障碍物 → 射程圈（选中单元） → 单元图形 → 单元生命值与弹药条 →
-选中高亮 → 索敌目标连线 → 文字标签。
+渲染全部在 view/scene 的 BattleView 中完成，OpenGL 3.3 core，正交等距相机。
+模型统一为 MeshData，实例数据 8 个 float（位置 xyz、偏航、缩放、染色 rgb）。
+drawMesh() 只上传实例缓冲并绘制，不绑定着色器，因此可在阴影、主场景两套 program 下复用。
 
-**单元图形按阵营与类型区分**：红方用实心三角、蓝方用实心圆，形状差异供色觉障碍者分辨；
-型号差异用图形内部的分段数表示。
+每帧绘制顺序：
 
-**渲染顺序的确定性**：遍历快照的 `units` 即可，该数组在生成时已按 ID 升序排列，
-不依赖容器的实际插入顺序。
+1. 更新单位插值、炮塔角、后坐、步兵步态与粒子；
+2. drawShadowPass()：2048² 深度纹理，画地形、植被、建筑、单位、残骸；
+3. 绑定 RGBA16F 场景 FBO，画天空、地形、水面、道具、单位、残骸、粒子、3D 弹道；
+4. drawPost()：亮部提取、两次高斯模糊、ACES 合成、FXAA-lite、暗角、颗粒；
+5. 切回默认 FBO，画 2D 叠层（小地图标记、部署格、选择框、交战连线、选中环）。
 
-### 7.3 信号槽连接
+阴影采样用 3×3 PCF，法线偏移 0.85、深度偏移 0.0009；光源相机放在太阳一侧。
+后期参数集中在 drawPost()，曝光 1.12、bloom 0.85、亮部阈值 0.95。
+
+### 7.3 程序化载具
+
+载具在 scene.cpp 的「程序化载具」段生成，不加载外部 OBJ：
+
+- VBuild：顶点 9 float（位置、法线、颜色）+ 索引；提供 plate、chamfer、cyl、quad 等基元；
+- Rig：记录炮塔转轴（pivotX/Y）与炮口位置（muzzleX/Y）；
+- finishVehicle()：把车体/炮塔按同一包围盒归一化，最长边=1、XZ 居中、底面贴 y=0；
+  炮塔只缩放不平移，实例绘制时再补转轴偏移；
+- buildTank/buildApc/buildArtillery/buildMlrs/buildSam/buildRadar/buildSoldier 分别生成型号；
+- 飞机/无人机仍由 loadObj 加载 OBJ。
+
+绘制时车体与炮塔各一批实例：车体用单位位置与朝向，炮塔用 turretOrigin() 与 turretYaw，
+后坐沿炮管向后偏移；阴影通道用同一批实例和轻量 shadow program。
+
+### 7.4 步兵动画与残骸
+
+步兵只有一块程序化网格，没有骨骼。顶点着色器接收每个步兵自己的 uniform：
+
+| uniform | 含义 |
+|---|---|
+| uInfantry | 是否按步兵规则形变 |
+| uWalk / uWalkAmp | 行走相位与幅度 |
+| uDeath | 倒地进度 0–1 |
+| uAim / uRecoilInf | 瞄准前倾与开火后坐 |
+
+形变在模型空间完成：腿 y<0.45、手臂 y 0.50–0.85 且 |z|>0.12；左右两侧反相，行走时摆臂迈腿；
+有目标时上身略前倾，开火时向后顿；死亡时绕脚底前倾倒地。
+
+步兵不进普通残骸实例批，改为每个单位单独绘制，以便传各自的相位。阵亡后尸体保留 2.2 秒，
+fall 进度在 updateWrecks 中推进，随后移除；残骸冒烟沿用现有粒子系统。
+
+### 7.5 相机、输入与调试参数
+
+- 相机：m_target + 方位角/俯角 + 正交缩放；yaw 默认 90°、pitch 38°；
+- 缩放范围 10–170，滚轮缩放，Q/E 旋转 15°，方向键或拖拽平移；
+- 选中：左键点选/框选；右键地面 MoveTo；小地图点击跳转；
+- 调试：--camera x,y,zoom 固定机位截图；--hud/--shot 保存截图后退出；
+- 场景提供 grab() 以便命令行截图。
+
+### 7.6 信号槽连接
 
 | 发送方 | 信号 | 接收方 | 槽 |
 |---|---|---|---|
-| `StepRunner` | `snapshotReady(Snapshot)` | `BattleView` | `onSnapshot` |
-| `StepRunner` | `snapshotReady(Snapshot)` | `ReportPanel` | `appendReport` |
-| `StepRunner` | `finished(Result)` | `MainWindow` | `onFinished` |
-| `BattleView` | `unitPicked(QString)` | `InfoPanel` | `showUnit` |
-| `ControlPanel` | `startClicked` / `pauseClicked` / `stepClicked` / `resetClicked` | `StepRunner` | 对应槽 |
-| `InfoPanel` | `commandIssued(Command)` | 本地 `StepRunner` 或 `net/client` | `applyCommand` |
-| `net/server` | `remoteCommand(Command)` | `StepRunner` | `enqueueCommand` |
+| StepRunner | snapshotReady(Snapshot) | BattleView | onSnapshot |
+| StepRunner | snapshotReady(Snapshot) | ReportPanel | appendReport |
+| StepRunner | finished(Result) | MainWindow | onFinished |
+| BattleView | unitPicked(QString) | InfoPanel | showUnit |
+| 控制按钮 | clicked | MainWindow | 对应控制槽 |
+| InfoPanel | commandIssued(Command) | 本地 StepRunner 或 net/client | applyCommand |
+| net/server | remoteCommand(Command) | StepRunner | enqueueCommand |
 
-**信号槽一律用函数指针语法**：`connect(timer, &QTimer::timeout, this, &StepRunner::step)`，
-不用 `SIGNAL()` / `SLOT()` 字符串宏。后者在运行时才检查拼写，写错不报编译错，只在控制台打一行警告。
-参考项目 `Tanks` 与 `TankBattle` 仍在用字符串宏。
+信号槽一律用函数指针语法；同一份界面代码服务单机与联机，MainWindow 启动时决定指令去向。
 
-**同一份界面代码服务单机与联机**：`MainWindow` 在启动时决定指令发往本地 `StepRunner` 还是
-`net/client`，其余逻辑不分叉。
-
-## 7.4 从参考项目看到但未采纳的做法
+### 7.7 从参考项目看到但未采纳的做法
 
 | 做法 | 出处 | 不采纳的理由 |
 |---|---|---|
-| 多目标锁定列表（`locked_id_list[]`） | `Fast-Combat-Simulation` 的 `Aircraft_Object_C` | 一期每单元只锁定一个目标已满足要求；多目标锁定要配套的威胁排序与切换策略，属二期能力 |
-| 把弹药建成独立飞行单元 | 同上，`Missile_Object_C` 有 `father_id`、`destroy_range`、`max_journey` | 弹药在本项目中按发数计、攻击即时结算；要建模飞行物还需弹道、拦截、飞行时间三项，成本远高于收益 |
-| 位置与速度用分量存储（`velocity_north/east`） | 同上，`Unit_Object_C` | 本系统只有二维平面、单元数为 20，每步两次三角函数可忽略；且脚本按「速度 + 方向」输入，存分量为省这点开销要多一层换算。若将来单元数上千再改 |
-| 六自由度姿态（滚转 / 俯仰 / 偏航） | 同上 | 二维平面战场只需朝向角 |
-| 自行实现观察者接口 | `Command-Control-Simulation` 的 `observer.h` | Qt 信号槽即为观察者，且属课程「Qt 功能」评分项 |
-| 用字符串宏连接信号槽 | `Tanks`、`TankBattle` | 失去编译期检查，写错只在运行时报一行警告 |
-
-**采纳的是两条思路**：状态码区分失效原因，以及指令执行要有回执。
+| 多目标锁定列表 | Fast-Combat-Simulation | 一期每单元只锁定一个目标已满足要求 |
+| 把弹药建成独立飞行单元 | 同上 | 攻击即时结算；要建模飞行物还需弹道、拦截、飞行时间 |
+| 位置与速度用分量存储 | 同上 | 二维平面、单元数少，脚本按速度+方向输入；将来规模扩大再改 |
+| 六自由度姿态 | 同上 | 二维平面战场只需朝向角 |
+| 自行实现观察者接口 | Command-Control-Simulation | Qt 信号槽即观察者，且属课程评分项 |
+| 用字符串宏连接信号槽 | Tanks、TankBattle | 失去编译期检查 |
 
 ## 8 出错处理
 

@@ -234,6 +234,491 @@ bool loadObj(const QString &path, MeshData &out) {
     return out.vertexCount > 0;
 }
 
+// ================= 程序化载具 =================
+//
+// 原来的载具是网上找的碎面 OBJ：几百个互不相连的小面片，炮塔和车体焊死在一块，
+// 转向时整辆车像块钢板原地平移。这里改成代码里手搭的低模——车体、炮塔是两个独立
+// 网格，炮塔能单独转向，开火时沿炮管后坐。
+//
+// 建模空间与 loadObj 保持一致：车头朝 +X、Y 向上、Z 左右，按米搭，最后统一归一化
+// （最长边 = 1，XZ 居中，底面贴 y = 0）。
+
+constexpr float kPiF = 3.14159265f;
+
+struct VBuild {
+    std::vector<float> v;
+    std::vector<unsigned int> idx;
+
+    void vert(const QVector3D &p, const QVector3D &n, const QVector3D &c) {
+        v.push_back(p.x());
+        v.push_back(p.y());
+        v.push_back(p.z());
+        v.push_back(n.x());
+        v.push_back(n.y());
+        v.push_back(n.z());
+        v.push_back(c.x());
+        v.push_back(c.y());
+        v.push_back(c.z());
+    }
+    void tri(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &col) {
+        QVector3D n = QVector3D::crossProduct(b - a, c - a);
+        if (n.lengthSquared() < 1e-9f) {
+            return;
+        }
+        n.normalize();
+        const unsigned int base = static_cast<unsigned int>(v.size() / kVertexFloats);
+        vert(a, n, col);
+        vert(b, n, col);
+        vert(c, n, col);
+        idx.push_back(base);
+        idx.push_back(base + 1);
+        idx.push_back(base + 2);
+    }
+    void quad(const QVector3D &a, const QVector3D &b, const QVector3D &c, const QVector3D &d,
+              const QVector3D &col) {
+        tri(a, b, c, col);
+        tri(a, c, d, col);
+    }
+    // 8 角点六面体：0..3 底面，4..7 顶面，同一套 x/z 顺序
+    void hexa(const QVector3D c[8], const QVector3D &col) {
+        quad(c[4], c[7], c[6], c[5], col);   // 顶
+        quad(c[0], c[1], c[2], c[3], col);   // 底
+        quad(c[1], c[5], c[6], c[2], col);   // +X
+        quad(c[0], c[3], c[7], c[4], col);   // -X
+        quad(c[0], c[4], c[5], c[1], col);   // -Z
+        quad(c[2], c[6], c[7], c[3], col);   // +Z
+    }
+    void plate(float x0, float x1, float y0, float y1, float z0, float z1, const QVector3D &col) {
+        const QVector3D c[8] = {
+            {x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1},
+            {x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1},
+        };
+        hexa(c, col);
+    }
+    // 顶面四边各内收 inset 的装甲体：比纯方块多一圈斜边，打光时能看出厚度
+    void chamfer(float x0, float x1, float y0, float y1, float z0, float z1, float inset,
+                 const QVector3D &col) {
+        const QVector3D c[8] = {
+            {x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1},
+            {x0 + inset, y1, z0 + inset}, {x1 - inset, y1, z0 + inset},
+            {x1 - inset, y1, z1 - inset}, {x0 + inset, y1, z1 - inset},
+        };
+        hexa(c, col);
+    }
+    // 任意轴向圆柱：炮管、车轮、指挥塔都靠它
+    void cyl(const QVector3D &a, const QVector3D &b, float r, int seg, const QVector3D &col) {
+        const QVector3D axis = b - a;
+        const float len = axis.length();
+        if (len < 1e-6f || r <= 0.0f) {
+            return;
+        }
+        const QVector3D dir = axis / len;
+        QVector3D u = QVector3D::crossProduct(dir, QVector3D(0.0f, 1.0f, 0.0f));
+        if (u.lengthSquared() < 1e-6f) {
+            u = QVector3D(1.0f, 0.0f, 0.0f);
+        }
+        u.normalize();
+        const QVector3D w = QVector3D::crossProduct(dir, u).normalized();
+        for (int i = 0; i < seg; ++i) {
+            const float a0 = kPiF * 2.0f * float(i) / float(seg);
+            const float a1 = kPiF * 2.0f * float(i + 1) / float(seg);
+            const QVector3D d0 = u * std::cos(a0) + w * std::sin(a0);
+            const QVector3D d1 = u * std::cos(a1) + w * std::sin(a1);
+            quad(a + d0 * r, a + d1 * r, b + d1 * r, b + d0 * r, col);
+            tri(a, a + d1 * r, a + d0 * r, col);
+            tri(b, b + d0 * r, b + d1 * r, col);
+        }
+    }
+    // 轮子：轮毂比轮胎颜色亮一点，一圈看出来是轮子
+    void wheelZ(float z0, float z1, float x, float y, float r, const QVector3D &tyre) {
+        cyl(QVector3D(x, y, z0), QVector3D(x, y, z1), r, 10, tyre);
+        const float mid = (z0 + z1) * 0.5f;
+        const float side = (z1 > z0) ? 1.0f : -1.0f;
+        cyl(QVector3D(x, y, mid), QVector3D(x, y, z1 + side * 0.02f), r * 0.44f, 8,
+            QVector3D(0.16f, 0.16f, 0.15f));
+    }
+};
+
+// 载具配色：车漆压得比较暗，实例上的阵营色才有发挥余地，也不至于一片惨白。
+const QVector3D kPaint(0.188f, 0.196f, 0.122f);       // 军绿
+const QVector3D kPaint2(0.244f, 0.222f, 0.150f);      // 沙色
+const QVector3D kPaintDark(0.126f, 0.134f, 0.090f);
+const QVector3D kTrack(0.058f, 0.058f, 0.060f);
+const QVector3D kRubber(0.034f, 0.034f, 0.036f);
+const QVector3D kSteel(0.270f, 0.270f, 0.250f);
+const QVector3D kGunMetal(0.175f, 0.180f, 0.175f);
+const QVector3D kDark(0.040f, 0.042f, 0.040f);
+const QVector3D kGlass(0.085f, 0.125f, 0.145f);
+const QVector3D kLamp(0.72f, 0.66f, 0.42f);
+
+// 炮塔转轴、炮口位置：都在归一化空间里，炮口这边相对炮塔原点。
+struct Rig {
+    float pivotX = 0.0f;
+    float pivotY = 0.0f;
+    float muzzleX = 0.0f;
+    float muzzleY = 0.0f;
+    bool hasTurret = false;
+};
+
+// 通用卡车底盘：车架 + 驾驶室 + 三对轮（车头朝 +X），给火箭炮/防空/雷达复用。
+void truckBase(VBuild &hull, float x0, float x1, float zHalf, float deckY,
+               const QVector3D &paint) {
+    hull.plate(x0, x1, 0.48f, deckY, -zHalf, zHalf, paint);
+    // 驾驶室
+    hull.chamfer(x1 - 1.70f, x1, deckY, deckY + 1.30f, -zHalf + 0.06f, zHalf - 0.06f, 0.20f, paint);
+    // 前风挡 + 侧窗
+    hull.plate(x1 - 0.16f, x1 - 0.02f, deckY + 0.72f, deckY + 1.18f, -zHalf + 0.22f, zHalf - 0.22f,
+               kGlass);
+    hull.plate(x1 - 1.40f, x1 - 0.30f, deckY + 0.76f, deckY + 1.14f, zHalf - 0.09f, zHalf - 0.05f,
+               kGlass);
+    hull.plate(x1 - 1.40f, x1 - 0.30f, deckY + 0.76f, deckY + 1.14f, -zHalf + 0.05f, -zHalf + 0.09f,
+               kGlass);
+    // 保险杠与前灯
+    hull.plate(x1, x1 + 0.22f, deckY - 0.28f, deckY + 0.06f, -zHalf + 0.10f, zHalf - 0.10f, kDark);
+    for (float zs : {-1.0f, 1.0f}) {
+        hull.plate(x1 + 0.02f, x1 + 0.14f, deckY - 0.02f, deckY + 0.16f, zs * (zHalf - 0.30f) - 0.10f,
+                   zs * (zHalf - 0.30f) + 0.10f, kLamp);
+    }
+    // 三对车轮
+    for (float xw : {x0 + 0.95f, x0 + 2.15f, x1 - 1.35f}) {
+        for (float zs : {-1.0f, 1.0f}) {
+            const float zc = zs * (zHalf - 0.10f);
+            hull.wheelZ(zc - 0.26f, zc + 0.26f, xw, 0.54f, 0.52f, kRubber);
+        }
+    }
+    // 排气管
+    hull.cyl(QVector3D(x1 - 2.00f, deckY + 0.90f, -zHalf + 0.04f),
+             QVector3D(x1 - 2.00f, deckY + 1.30f, -zHalf + 0.04f), 0.055f, 6, kGunMetal);
+}
+
+// 主战坦克：低矮车体 + 倾斜首上装甲 + 侧裙履带 + 独立炮塔
+void buildTank(VBuild &hull, VBuild &turret, Rig &rig) {
+    const float zt = 1.74f;                    // 履带中线
+    for (float zs : {-1.0f, 1.0f}) {
+        const float zc = zs * zt;
+        // 履带
+        hull.plate(-3.55f, 3.55f, 0.0f, 0.98f, zc - 0.34f, zc + 0.34f, kTrack);
+        // 负重轮
+        for (int i = 0; i < 5; ++i) {
+            const float x = -2.55f + float(i) * 1.28f;
+            hull.wheelZ(zc - 0.34f, zc + 0.34f, x, 0.46f, 0.44f, kRubber);
+        }
+        // 主动轮 / 诱导轮
+        hull.wheelZ(zc - 0.34f, zc + 0.34f, 3.15f, 0.54f, 0.52f, kRubber);
+        hull.wheelZ(zc - 0.34f, zc + 0.34f, -3.16f, 0.54f, 0.50f, kRubber);
+        // 挡泥板
+        hull.plate(-3.60f, 3.62f, 0.98f, 1.06f, zc - 0.38f, zc + 0.38f, kPaintDark);
+        // 侧裙
+        hull.plate(-3.10f, 2.95f, 0.30f, 0.96f, zc + zs * 0.36f, zc + zs * 0.40f, kPaintDark);
+        // 车侧储物箱
+        hull.plate(-1.60f, 0.30f, 1.06f, 1.30f, zc - 0.26f, zc + 0.26f, kPaintDark);
+    }
+    // 车体
+    {
+        const QVector3D c[8] = {
+            {-3.00f, 0.55f, -1.30f}, {2.98f, 0.55f, -1.30f}, {2.98f, 0.55f, 1.30f}, {-3.00f, 0.55f, 1.30f},
+            {-2.90f, 1.74f, -1.18f}, {2.42f, 1.74f, -1.18f}, {2.42f, 1.74f, 1.18f}, {-2.90f, 1.74f, 1.18f},
+        };
+        hull.hexa(c, kPaint);
+    }
+    // 首上装甲贴片 + 驾驶员舱口
+    hull.plate(2.18f, 2.66f, 1.66f, 1.78f, -0.50f, 0.50f, kPaintDark);
+    // 发动机舱盖 + 散热格栅
+    hull.chamfer(-2.95f, -1.05f, 1.74f, 2.06f, -1.12f, 1.12f, 0.10f, kPaint);
+    for (int i = 0; i < 4; ++i) {
+        const float x = -2.75f + float(i) * 0.44f;
+        hull.plate(x, x + 0.30f, 2.06f, 2.08f, -0.90f, 0.90f, kDark);
+    }
+    // 车前灯
+    for (float zs : {-1.0f, 1.0f}) {
+        hull.plate(2.86f, 2.98f, 1.10f, 1.30f, zs * 1.10f - 0.12f, zs * 1.10f + 0.12f, kLamp);
+    }
+    // 牵引钩
+    hull.plate(3.30f, 3.62f, 0.42f, 0.62f, 0.95f, 1.15f, kGunMetal);
+    hull.plate(3.30f, 3.62f, 0.42f, 0.62f, -1.15f, -0.95f, kGunMetal);
+
+    // ---- 炮塔（以转轴为原点）----
+    rig.hasTurret = true;
+    rig.pivotX = -0.30f;
+    rig.pivotY = 1.74f;
+    turret.chamfer(-1.45f, 1.15f, 0.02f, 0.74f, -0.98f, 0.98f, 0.24f, kPaint);
+    // 炮盾
+    turret.plate(1.02f, 1.52f, 0.14f, 0.66f, -0.34f, 0.34f, kPaintDark);
+    // 炮管 + 制退器
+    turret.cyl(QVector3D(1.44f, 0.40f, 0.0f), QVector3D(3.86f, 0.40f, 0.0f), 0.105f, 10, kGunMetal);
+    turret.plate(3.86f, 4.10f, 0.27f, 0.53f, -0.16f, 0.16f, kGunMetal);
+    turret.plate(4.10f, 4.26f, 0.30f, 0.50f, -0.13f, 0.13f, kGunMetal);
+    // 车长指挥塔 + 舱盖
+    turret.cyl(QVector3D(-0.62f, 0.74f, 0.18f), QVector3D(-0.62f, 0.98f, 0.18f), 0.34f, 12,
+               kPaintDark);
+    turret.cyl(QVector3D(-0.62f, 0.98f, 0.18f), QVector3D(-0.62f, 1.03f, 0.18f), 0.27f, 12, kPaint);
+    // 高射机枪
+    turret.plate(-0.90f, -0.48f, 1.03f, 1.15f, 0.02f, 0.34f, kDark);
+    turret.cyl(QVector3D(-0.50f, 1.12f, 0.18f), QVector3D(0.24f, 1.12f, 0.18f), 0.032f, 6, kDark);
+    // 炮塔侧后部的烟幕发射器
+    for (float zs : {-1.0f, 1.0f}) {
+        for (int i = 0; i < 3; ++i) {
+            const float x = -0.30f + float(i) * 0.20f;
+            turret.cyl(QVector3D(x, 0.60f, zs * 1.02f), QVector3D(x + 0.16f, 0.74f, zs * 1.10f),
+                       0.052f, 6, kGunMetal);
+        }
+    }
+    // 天线
+    turret.cyl(QVector3D(-1.34f, 0.72f, -0.72f), QVector3D(-1.34f, 2.05f, -0.72f), 0.016f, 5,
+               kDark);
+    rig.muzzleX = 4.26f + 0.02f;
+    rig.muzzleY = 0.40f;
+}
+
+// 装甲输送车：车体更高更方，六轮，顶部一个小枪塔
+void buildApc(VBuild &hull, VBuild &turret, Rig &rig) {
+    const float zh = 1.52f;
+    {
+        const QVector3D c[8] = {
+            {-3.05f, 0.42f, -zh}, {3.02f, 0.42f, -zh}, {3.02f, 0.42f, zh}, {-3.05f, 0.42f, zh},
+            {-2.98f, 2.16f, -zh + 0.18f}, {2.32f, 2.16f, -zh + 0.18f}, {2.32f, 2.16f, zh - 0.18f},
+            {-2.98f, 2.16f, zh - 0.18f},
+        };
+        hull.hexa(c, kPaint2);
+    }
+    // 首下装甲 + 防浪板
+    hull.plate(2.72f, 3.06f, 0.62f, 1.02f, -zh + 0.18f, zh - 0.18f, kPaintDark);
+    // 侧门 / 射击孔
+    for (float zs : {-1.0f, 1.0f}) {
+        hull.plate(-0.55f, 0.75f, 0.78f, 1.72f, zs * zh - zs * 0.02f, zs * zh + zs * 0.02f,
+                   kPaintDark);
+        hull.plate(-0.30f, 0.05f, 1.42f, 1.58f, zs * zh - zs * 0.04f, zs * zh + zs * 0.04f, kDark);
+    }
+    // 车顶舱盖
+    hull.plate(-2.20f, -1.30f, 2.16f, 2.22f, -0.55f, 0.35f, kPaintDark);
+    // 车轮（三对）
+    for (float xw : {-2.30f, -0.75f, 1.55f}) {
+        for (float zs : {-1.0f, 1.0f}) {
+            const float zc = zs * (zh + 0.10f);
+            hull.wheelZ(zc - 0.28f, zc + 0.28f, xw, 0.60f, 0.58f, kRubber);
+            // 轮拱
+            hull.plate(xw - 0.62f, xw + 0.62f, 1.28f, 1.38f, zs * (zh - 0.02f), zs * (zh + 0.16f),
+                       kPaintDark);
+        }
+    }
+    // 前灯
+    for (float zs : {-1.0f, 1.0f}) {
+        hull.plate(2.86f, 2.98f, 1.12f, 1.30f, zs * 1.00f - 0.11f, zs * 1.00f + 0.11f, kLamp);
+    }
+
+    // ---- 顶置枪塔 ----
+    rig.hasTurret = true;
+    rig.pivotX = 0.55f;
+    rig.pivotY = 2.16f;
+    turret.cyl(QVector3D(0.0f, 0.0f, 0.0f), QVector3D(0.0f, 0.16f, 0.0f), 0.62f, 12, kPaintDark);
+    turret.chamfer(-0.52f, 0.44f, 0.16f, 0.62f, -0.50f, 0.50f, 0.14f, kPaint2);
+    turret.cyl(QVector3D(0.30f, 0.42f, 0.0f), QVector3D(1.34f, 0.42f, 0.0f), 0.048f, 8, kDark);
+    turret.plate(1.34f, 1.48f, 0.38f, 0.46f, -0.05f, 0.05f, kDark);
+    rig.muzzleX = 1.50f;
+    rig.muzzleY = 0.42f;
+}
+
+// 自行火炮：加长车体，大仰角长身管
+void buildArtillery(VBuild &hull, VBuild &turret, Rig &rig) {
+    for (float zs : {-1.0f, 1.0f}) {
+        const float zc = zs * 2.02f;
+        hull.plate(-3.70f, 3.70f, 0.0f, 0.98f, zc - 0.34f, zc + 0.34f, kTrack);
+        for (int i = 0; i < 5; ++i) {
+            const float x = -2.70f + float(i) * 1.30f;
+            hull.wheelZ(zc - 0.34f, zc + 0.34f, x, 0.46f, 0.44f, kRubber);
+        }
+        hull.wheelZ(zc - 0.34f, zc + 0.34f, 3.30f, 0.54f, 0.52f, kRubber);
+        hull.wheelZ(zc - 0.34f, zc + 0.34f, -3.32f, 0.54f, 0.50f, kRubber);
+        hull.plate(-3.75f, 3.76f, 0.98f, 1.06f, zc - 0.38f, zc + 0.38f, kPaintDark);
+        hull.plate(-3.20f, 3.10f, 0.30f, 0.96f, zc + zs * 0.36f, zc + zs * 0.40f, kPaintDark);
+    }
+    hull.plate(-3.15f, 3.12f, 0.55f, 1.78f, -1.55f, 1.55f, kPaint);
+    hull.chamfer(-3.10f, 2.30f, 1.78f, 2.02f, -1.30f, 1.30f, 0.16f, kPaint);
+    // 前灯
+    for (float zs : {-1.0f, 1.0f}) {
+        hull.plate(3.00f, 3.12f, 1.05f, 1.24f, zs * 1.06f - 0.12f, zs * 1.06f + 0.12f, kLamp);
+    }
+
+    // ---- 后部大炮塔 ----
+    rig.hasTurret = true;
+    rig.pivotX = -1.05f;
+    rig.pivotY = 2.02f;
+    turret.chamfer(-1.85f, 1.15f, 0.02f, 0.86f, -1.05f, 1.05f, 0.26f, kPaint);
+    turret.plate(1.05f, 1.70f, 0.20f, 0.74f, -0.40f, 0.40f, kPaintDark);
+    // 长身管，脑子不抬仰角时也看得出是榴弹炮
+    turret.cyl(QVector3D(1.62f, 0.50f, 0.0f), QVector3D(4.90f, 0.50f, 0.0f), 0.098f, 10, kGunMetal);
+    turret.plate(4.90f, 5.20f, 0.36f, 0.64f, -0.15f, 0.15f, kGunMetal);
+    turret.cyl(QVector3D(-0.95f, 0.86f, 0.52f), QVector3D(-0.95f, 1.06f, 0.52f), 0.30f, 12,
+               kPaintDark);
+    turret.cyl(QVector3D(-1.30f, 0.86f, -0.60f), QVector3D(-1.30f, 1.90f, -0.60f), 0.015f, 5, kDark);
+    rig.muzzleX = 5.20f + 0.02f;
+    rig.muzzleY = 0.50f;
+}
+
+// 火箭炮：卡车底盘 + 后部可转向的箱式发射器
+void buildMlrs(VBuild &hull, VBuild &turret, Rig &rig) {
+    truckBase(hull, -3.30f, 3.30f, 1.55f, 1.55f, kPaint);
+    // 发射箱底座
+    hull.plate(-1.60f, 0.40f, 1.55f, 1.72f, -0.95f, 0.95f, kPaintDark);
+
+    rig.hasTurret = true;
+    rig.pivotX = -0.55f;
+    rig.pivotY = 1.72f;
+    turret.plate(-0.75f, 0.75f, 0.0f, 0.18f, -0.82f, 0.82f, kPaintDark);
+    // 发射箱（2 x 3 管），整体略微上仰
+    for (int row = 0; row < 2; ++row) {
+        for (int col = -1; col <= 1; ++col) {
+            const float zc = float(col) * 0.42f;
+            const float y0 = 0.18f + float(row) * 0.40f;
+            turret.cyl(QVector3D(-0.70f, y0 + 0.04f, zc), QVector3D(0.86f, y0 + 0.30f, zc), 0.175f,
+                       8, kPaintDark);
+            turret.cyl(QVector3D(0.86f, y0 + 0.30f, zc), QVector3D(0.90f, y0 + 0.31f, zc), 0.155f, 8,
+                       kDark);
+        }
+    }
+    // 箱体框架
+    turret.plate(-0.85f, -0.65f, 0.14f, 1.02f, -0.86f, 0.86f, kPaint);
+    turret.plate(0.72f, 0.92f, 0.40f, 1.14f, -0.86f, 0.86f, kPaint);
+    rig.muzzleX = 0.92f;
+    rig.muzzleY = 0.80f;
+}
+
+// 防空车：卡车底盘 + 四联装导弹发射箱
+void buildSam(VBuild &hull, VBuild &turret, Rig &rig) {
+    truckBase(hull, -3.20f, 3.30f, 1.52f, 1.52f, kPaint2);
+    hull.plate(-1.80f, 0.60f, 1.52f, 1.68f, -1.00f, 1.00f, kPaintDark);
+
+    rig.hasTurret = true;
+    rig.pivotX = -0.55f;
+    rig.pivotY = 1.68f;
+    turret.plate(-0.70f, 0.70f, 0.0f, 0.16f, -0.80f, 0.80f, kPaintDark);
+    // 四根发射筒，2 x 2，仰角约 30°
+    for (int row = 0; row < 2; ++row) {
+        for (float zs : {-1.0f, 1.0f}) {
+            const float zc = zs * 0.40f;
+            const float y0 = 0.20f + float(row) * 0.36f;
+            turret.cyl(QVector3D(-0.60f, y0, zc), QVector3D(1.05f, y0 + 0.52f, zc), 0.155f, 8,
+                       kPaintDark);
+            turret.cyl(QVector3D(1.05f, y0 + 0.52f, zc), QVector3D(1.10f, y0 + 0.54f, zc), 0.175f, 8,
+                       kGunMetal);
+        }
+    }
+    // 光电转塔
+    turret.cyl(QVector3D(0.35f, 0.90f, 0.0f), QVector3D(0.35f, 1.10f, 0.0f), 0.13f, 8, kGlass);
+    rig.muzzleX = 1.10f;
+    rig.muzzleY = 0.70f;
+}
+
+// 雷达车：卡车底盘 + 可旋转的相控阵天线
+void buildRadar(VBuild &hull, VBuild &turret, Rig &rig) {
+    truckBase(hull, -3.10f, 3.30f, 1.55f, 1.52f, kPaint2);
+    hull.plate(-1.90f, 0.50f, 1.52f, 1.68f, -1.05f, 1.05f, kPaintDark);
+
+    rig.hasTurret = true;
+    rig.pivotX = -0.70f;
+    rig.pivotY = 1.68f;
+    turret.cyl(QVector3D(0.0f, 0.0f, 0.0f), QVector3D(0.0f, 0.22f, 0.0f), 0.72f, 12, kPaintDark);
+    // 天线支架
+    turret.plate(-0.16f, 0.16f, 0.22f, 1.30f, -0.16f, 0.16f, kSteel);
+    // 相控阵面板，向后略后仰
+    {
+        const QVector3D a0(-0.30f, 1.05f, -0.95f), a1(-0.30f, 1.05f, 0.95f);
+        const QVector3D b0(-0.62f, 2.30f, -0.95f), b1(-0.62f, 2.30f, 0.95f);
+        turret.quad(a0, a1, b1, b0, QVector3D(0.20f, 0.24f, 0.22f));
+        turret.quad(b0, b1, a1, a0, QVector3D(0.10f, 0.12f, 0.11f));
+        // 面板上的格栅
+        for (int i = 0; i < 5; ++i) {
+            const float t = float(i + 1) / 6.0f;
+            const QVector3D p0 = a0 + (b0 - a0) * t;
+            const QVector3D p1 = a1 + (b1 - a1) * t;
+            turret.quad(p0 + QVector3D(-0.03f, 0.0f, 0.0f), p1 + QVector3D(-0.03f, 0.0f, 0.0f),
+                        p1 + QVector3D(-0.01f, 0.02f, 0.0f), p0 + QVector3D(-0.01f, 0.02f, 0.0f),
+                        QVector3D(0.34f, 0.36f, 0.33f));
+        }
+    }
+    rig.muzzleX = 0.0f;
+    rig.muzzleY = 1.40f;
+}
+
+// 步兵/工兵：头盔、躯干、背包、步枪，站姿短促，比原来的白模好认
+void buildSoldier(VBuild &b, const QVector3D &uniform, bool engineer) {
+    const QVector3D skin(0.46f, 0.33f, 0.24f);
+    const QVector3D boot(0.07f, 0.07f, 0.075f);
+    const QVector3D pack = engineer ? QVector3D(0.55f, 0.46f, 0.20f) : QVector3D(0.16f, 0.17f, 0.11f);
+    // 腿
+    for (float zs : {-1.0f, 1.0f}) {
+        const float zc = zs * 0.085f;
+        b.plate(-0.045f, 0.075f, 0.06f, 0.44f, zc - 0.065f, zc + 0.065f, uniform * 0.86f);
+        b.plate(-0.075f, 0.085f, 0.0f, 0.07f, zc - 0.075f, zc + 0.075f, boot);
+    }
+    // 躯干
+    b.chamfer(-0.10f, 0.11f, 0.44f, 0.86f, -0.14f, 0.14f, 0.025f, uniform);
+    // 背包
+    b.plate(-0.16f, -0.08f, 0.50f, 0.80f, -0.11f, 0.11f, pack);
+    // 手臂
+    b.plate(0.06f, 0.16f, 0.52f, 0.80f, 0.13f, 0.20f, uniform * 0.92f);
+    b.plate(0.10f, 0.22f, 0.58f, 0.84f, -0.20f, -0.13f, uniform * 0.92f);
+    // 步枪（横在胸前，枪口朝前）
+    b.plate(-0.10f, 0.30f, 0.60f, 0.66f, -0.11f, -0.05f, kDark);
+    b.cyl(QVector3D(0.30f, 0.63f, -0.08f), QVector3D(0.52f, 0.63f, -0.08f), 0.012f, 5, kDark);
+    // 脖子 + 头
+    b.plate(-0.02f, 0.04f, 0.86f, 0.90f, -0.045f, 0.045f, skin);
+    b.chamfer(-0.03f, 0.07f, 0.90f, 1.00f, -0.06f, 0.06f, 0.02f, skin);
+    // 头盔
+    b.cyl(QVector3D(0.02f, 0.98f, 0.0f), QVector3D(0.02f, 1.06f, 0.0f), 0.085f, 10,
+          uniform * 0.72f);
+}
+
+// 把车体/炮塔两块网格按同一套归一化参数打包成 MeshData。
+// 炮塔网格只缩不放：转轴在原点，实例位置里再补上转轴的偏移。
+void finishVehicle(VBuild &hull, VBuild &turret, const Rig &rigIn, Rig &rigOut,
+                   MeshData &hullOut, MeshData &turretOut) {
+    // 合并包围盒（炮塔是相对转轴的坐标，要先加回去）
+    float mnx = 1e9f, mny = 1e9f, mnz = 1e9f;
+    float mxx = -1e9f, mxy = -1e9f, mxz = -1e9f;
+    auto grow = [&](float x, float y, float z) {
+        mnx = qMin(mnx, x); mny = qMin(mny, y); mnz = qMin(mnz, z);
+        mxx = qMax(mxx, x); mxy = qMax(mxy, y); mxz = qMax(mxz, z);
+    };
+    for (size_t i = 0; i + 2 < hull.v.size(); i += kVertexFloats) {
+        grow(hull.v[i], hull.v[i + 1], hull.v[i + 2]);
+    }
+    for (size_t i = 0; i + 2 < turret.v.size(); i += kVertexFloats) {
+        grow(turret.v[i] + rigIn.pivotX, turret.v[i + 1] + rigIn.pivotY, turret.v[i + 2]);
+    }
+    const float maxDim = qMax(0.001f, qMax(mxx - mnx, qMax(mxy - mny, mxz - mnz)));
+    const float k = 1.0f / maxDim;
+    const float cx = (mnx + mxx) * 0.5f;
+    const float cz = (mnz + mxz) * 0.5f;
+
+    hullOut.verts = hull.v;
+    for (size_t i = 0; i + 2 < hullOut.verts.size(); i += kVertexFloats) {
+        hullOut.verts[i] = (hullOut.verts[i] - cx) * k;
+        hullOut.verts[i + 1] = (hullOut.verts[i + 1] - mny) * k;
+        hullOut.verts[i + 2] = (hullOut.verts[i + 2] - cz) * k;
+    }
+    hullOut.indices = hull.idx;
+    hullOut.vertexCount = int(hullOut.verts.size() / kVertexFloats);
+    hullOut.indexCount = int(hullOut.indices.size());
+
+    turretOut.verts = turret.v;
+    for (size_t i = 0; i + 2 < turretOut.verts.size(); i += kVertexFloats) {
+        turretOut.verts[i] *= k;
+        turretOut.verts[i + 1] *= k;
+        turretOut.verts[i + 2] *= k;
+    }
+    turretOut.indices = turret.idx;
+    turretOut.vertexCount = int(turretOut.verts.size() / kVertexFloats);
+    turretOut.indexCount = int(turretOut.indices.size());
+
+    rigOut = rigIn;
+    rigOut.pivotX = (rigIn.pivotX - cx) * k;
+    rigOut.pivotY = (rigIn.pivotY - mny) * k;
+    rigOut.muzzleX = rigIn.muzzleX * k;
+    rigOut.muzzleY = rigIn.muzzleY * k;
+    rigOut.hasTurret = rigIn.hasTurret && turretOut.vertexCount > 0;
+}
+
 void buildMesh(QOpenGLFunctions_3_3_Core *gl, MeshData &m) {
     if (m.ready || m.vertexCount == 0) {
         return;
@@ -465,6 +950,12 @@ struct RenderUnit {
     QVector3D goal;
     float yaw = 0.0f;
     float yawGoal = 0.0f;
+    // 炮塔按目标方向独立转向；开火时沿炮管后坐（0..1）
+    float turretYaw = 0.0f;
+    float turretYawGoal = 0.0f;
+    float recoil = 0.0f;
+    // 步兵行军相位：站着不动时归零
+    float walk = 0.0f;
     int model = 0;
     Side side = Side::Red;
     QString targetId;
@@ -510,8 +1001,10 @@ struct Wreck {
     QString id;
     QVector3D pos;
     float yaw = 0.0f;
+    float turretYaw = 0.0f;
     int model = 0;
     float life = 6.0f;
+    float smoke = 0.0f;   // 冒烟节拍
 };
 
 struct OrderMark {
@@ -521,8 +1014,8 @@ struct OrderMark {
 
 const float kUnitSize[10] = {20.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f};
 // 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
-// 已逐模型用 debug 单模型视图核对：坦克/装甲/火箭炮 -X，火炮/无人机 -Z，防空/雷达/步兵/工兵 +Z，飞机 +X。
-constexpr int kUnitForwardAxis[10] = {1, 1, 3, 1, 2, 2, 2, 2, 0, 3};
+// 程序化模型统一车头朝 +X（0）；飞机沿用导出时的 +X，无人机 -Z。
+constexpr int kUnitForwardAxis[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
 
 // 世界朝向 heading（0=+X，逆时针为正）换算为实例绕 Y 的旋转角 φ。
 inline float modelYawFor(int modelIdx, float headingDeg)
@@ -540,6 +1033,10 @@ inline float modelYawFor(int modelIdx, float headingDeg)
     return phi;
 }
 const bool kUnitAir[10] = {false, false, false, false, false, false, false, false, true, true};
+
+// 阴影贴图边长。2048 在 700 单位见方的光照包围盒里约为 0.35 单位/texel，
+// 配合 3x3 PCF 足够盖住坦克大小的投影，又不至于在集显上太贵。
+constexpr int kShadowSize = 2048;
 
 // ================= 主控件 =================
 
@@ -565,12 +1062,17 @@ public:
         m_billboardProg.removeAllShaders();
         m_skyProg.removeAllShaders();
         m_overlayProg.removeAllShaders();
+        m_shadowProg.removeAllShaders();
+        m_brightProg.removeAllShaders();
+        m_blurProg.removeAllShaders();
+        m_compositeProg.removeAllShaders();
         if (m_fxTex != 0) {
             glDeleteTextures(1, &m_fxTex);
         }
         if (m_visTex != 0) {
             glDeleteTextures(1, &m_visTex);
         }
+        destroyRenderTargets();
         doneCurrent();
     }
 
@@ -603,6 +1105,8 @@ public:
                 r.goal = r.pos;
                 r.yaw = u.heading;
                 r.yawGoal = u.heading;
+                r.turretYaw = u.heading;
+                r.turretYawGoal = u.heading;
                 r.model = u.model;
                 r.side = u.side;
                 r.hp = u.hp;
@@ -642,6 +1146,7 @@ public:
             w.id = id;
             w.pos = r.pos;
             w.yaw = r.yaw;
+            w.turretYaw = r.turretYaw;
             w.model = r.model;
             m_wrecks.push_back(w);
             m_ru.remove(id);
@@ -783,7 +1288,7 @@ layout(location=3) in vec4 iPosYaw;
 layout(location=4) in vec4 iScaleCol;
 uniform mat4 uVP;
 uniform float uScaleMul;
-out vec3 vN; out vec3 vC; out vec3 vW;
+out vec3 vN; out vec3 vC; out vec3 vW; out vec3 vObj;
 void main(){
   float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
   vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
@@ -792,16 +1297,20 @@ void main(){
   float instJitter = fract(sin(dot(iPosYaw.xz, vec2(12.9898, 78.233))) * 43758.5453);
   vC = aColor * iScaleCol.yzw * (0.92 + 0.16 * instJitter);
   vW = p;
+  vObj = aPos * (iScaleCol.x * uScaleMul);
   gl_Position = uVP * vec4(p, 1.0);
 }
 )");
         m_worldProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
 #version 330 core
-in vec3 vN; in vec3 vC; in vec3 vW;
+in vec3 vN; in vec3 vC; in vec3 vW; in vec3 vObj;
 uniform vec3 uSunDir; uniform vec3 uSunColor;
 uniform vec3 uSkyColor; uniform vec3 uGroundColor; uniform vec3 uHazeColor;
 uniform vec3 uCamPos;
 uniform sampler2D uVis;
+uniform sampler2DShadow uShadow;
+uniform mat4 uLightVP;
+uniform float uShadowTexel;
 uniform vec2 uMapMin; uniform vec2 uMapSize;
 uniform float uFogOn;
 uniform float uAlpha;
@@ -817,12 +1326,26 @@ float vnoise2(vec2 p){
   float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+float shadowAt(vec3 wp, vec3 n){
+  vec4 lp = uLightVP * vec4(wp + n * 0.85, 1.0);
+  vec3 sp = lp.xyz / lp.w * 0.5 + 0.5;
+  if (sp.x < 0.0 || sp.x > 1.0 || sp.y < 0.0 || sp.y > 1.0 || sp.z > 1.0) return 1.0;
+  float z = sp.z - 0.0009;
+  float s = 0.0;
+  for (int y = -1; y <= 1; ++y)
+    for (int x = -1; x <= 1; ++x)
+      s += texture(uShadow, vec3(sp.xy + vec2(x, y) * uShadowTexel, z));
+  return s / 9.0;
+}
 void main(){
   if (uOverride.a > 0.5) { FragColor = vec4(uOverride.rgb, 1.0); return; }
   vec3 n = normalize(vN);
   float ndl = max(dot(n, uSunDir), 0.0);
+  float sh = shadowAt(vW, n);
   vec3 amb = mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5);
-  vec3 col = vC * (amb + uSunColor * ndl);
+  vec3 col = vC * (amb + uSunColor * ndl * sh);
+  // 载具补一盏弱补光：背光面只剩环境光会黑成一整块，看不出形体
+  col += vC * (0.15 * (uVehicle > 0.5 ? 1.0 : 0.0));
   if (uDetail > 0.5) {
     float g = vnoise2(vW.xz * 0.85) * 0.55 + vnoise2(vW.xz * 3.1) * 0.30 + vnoise2(vW.xz * 7.3) * 0.15;
     col *= 0.87 + 0.26 * g;
@@ -831,28 +1354,29 @@ void main(){
   }
   vec3 viewDir = normalize(uCamPos - vW);
   float metal = uVehicle > 0.5 ? 1.0 : 0.0;
-  float grime = vnoise2(vW.xz * 2.3) * 0.55 + vnoise2(vW.xz * 7.1) * 0.45;
-  col *= mix(1.0, 0.86 + 0.28 * grime, metal);
-  float seam = smoothstep(0.045, 0.0, abs(fract(vW.y * 1.6 + vW.x * 0.02) - 0.5));
-  col *= 1.0 - 0.14 * metal * seam;
-  float camo = smoothstep(0.52, 0.68, vnoise2(vW.xz * 5.0 + vW.y * 1.7));
-  col = mix(col, col * vec3(0.68, 0.72, 0.60), camo * 0.35 * metal);
+  vec3 mat = mix(vW, vObj, metal);
+  float grime = vnoise2(mat.xz * 2.1) * 0.55 + vnoise2(mat.xz * 6.4) * 0.45;
+  col *= mix(1.0, 0.80 + 0.34 * grime, metal);
+  float seam = smoothstep(0.045, 0.0, abs(fract(mat.y * 2.4 + mat.x * 0.03) - 0.5));
+  col *= 1.0 - 0.16 * metal * seam;
+  float camo = smoothstep(0.52, 0.68, vnoise2(mat.xz * 3.6 + mat.y * 1.9));
+  col = mix(col, col * vec3(0.64, 0.69, 0.58), camo * 0.36 * metal);
   vec3 halfDir = normalize(viewDir + uSunDir);
-  float spec = pow(max(dot(n, halfDir), 0.0), 40.0) * 0.55 * metal;
+  float spec = pow(max(dot(n, halfDir), 0.0), 46.0) * 0.50 * metal * sh;
   float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
   float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-  col += uSunColor * spec + uSunColor * fres * (0.10 * metal);
-  col += uSunColor * rim * 0.10;
+  col += uSunColor * spec + uSunColor * fres * (0.07 * metal * sh);
+  col += uSunColor * rim * (0.05 + 0.05 * metal) * (0.35 + 0.65 * sh);
   if (uFogOn > 0.5) {
     vec2 uv = (vW.xz - uMapMin) / uMapSize;
     float vis = texture(uVis, uv).r;
-    vec3 unexplored = col * 0.16 + uHazeColor * 0.10;
-    vec3 explored = col * 0.52 + uHazeColor * 0.05;
+    vec3 unexplored = col * 0.14 + uHazeColor * 0.055;
+    vec3 explored = col * 0.48 + uHazeColor * 0.04;
     col = vis < 0.5 ? mix(unexplored, explored, vis * 2.0)
                     : mix(explored, col, (vis - 0.5) * 2.0);
   }
   float d = length(vW.xz - uCamPos.xz);
-  col = mix(col, uHazeColor, clamp((d - 430.0) / 720.0, 0.0, 0.42));
+  col = mix(col, uHazeColor * 0.85, clamp((d - 420.0) / 760.0, 0.0, 0.48));
   FragColor = vec4(col, uAlpha);
 }
 )");
@@ -995,6 +1519,121 @@ void main(){ FragColor = vC; }
 )");
         m_overlayProg.link();
 
+        // ---- 阴影与后期 ----
+        m_shadowProg.addShaderFromSourceCode(QOpenGLShader::Vertex, R"(
+#version 330 core
+layout(location=0) in vec3 aPos;
+layout(location=3) in vec4 iPosYaw;
+layout(location=4) in vec4 iScaleCol;
+uniform mat4 uLightVP;
+uniform float uScaleMul;
+void main(){
+  float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
+  vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
+  gl_Position = uLightVP * vec4(p, 1.0);
+}
+)");
+        m_shadowProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+void main(){}
+)");
+        m_shadowProg.link();
+
+        const char *postVert = R"(
+#version 330 core
+layout(location=0) in vec2 aPos;
+out vec2 vUV;
+void main(){ vUV = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+)";
+        m_brightProg.addShaderFromSourceCode(QOpenGLShader::Vertex, postVert);
+        m_brightProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform float uThreshold;
+out vec4 FragColor;
+void main(){
+  vec3 c = texture(uScene, vUV).rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float k = smoothstep(uThreshold, uThreshold + 0.55, l);
+  FragColor = vec4(c * k, 1.0);
+}
+)");
+        m_brightProg.link();
+
+        m_blurProg.addShaderFromSourceCode(QOpenGLShader::Vertex, postVert);
+        m_blurProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+uniform vec2 uDir;
+out vec4 FragColor;
+void main(){
+  vec2 d = uTexel * uDir;
+  vec3 c = texture(uTex, vUV).rgb * 0.227027;
+  c += (texture(uTex, vUV + d * 1.384615).rgb + texture(uTex, vUV - d * 1.384615).rgb) * 0.316216;
+  c += (texture(uTex, vUV + d * 3.230769).rgb + texture(uTex, vUV - d * 3.230769).rgb) * 0.070270;
+  FragColor = vec4(c, 1.0);
+}
+)");
+        m_blurProg.link();
+
+        m_compositeProg.addShaderFromSourceCode(QOpenGLShader::Vertex, postVert);
+        m_compositeProg.addShaderFromSourceCode(QOpenGLShader::Fragment, R"(
+#version 330 core
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform vec2 uTexel;
+uniform float uTime;
+uniform float uBloomStrength;
+uniform float uExposure;
+out vec4 FragColor;
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 graded(vec3 c){
+  c *= uExposure;
+  c = aces(c);
+  float l = dot(c, LUMA);
+  c = mix(vec3(l), c, 0.94);
+  c = (c - 0.5) * 1.05 + 0.5;
+  c += vec3(-0.010, 0.002, 0.016) * (1.0 - l);
+  c *= vec3(1.035, 1.0, 0.965);
+  return clamp(c, 0.0, 1.0);
+}
+vec3 fetch(vec2 uv){
+  vec3 c = texture(uScene, uv).rgb;
+  vec3 b = texture(uBloom, uv).rgb;
+  return graded(c + b * uBloomStrength);
+}
+float luma(vec3 c){ return dot(c, LUMA); }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main(){
+  vec2 uv = vUV;
+  vec3 c = fetch(uv);
+  float lM = luma(c);
+  float lN = luma(fetch(uv + vec2(0.0, uTexel.y)));
+  float lS = luma(fetch(uv - vec2(0.0, uTexel.y)));
+  float lE = luma(fetch(uv + vec2(uTexel.x, 0.0)));
+  float lW = luma(fetch(uv - vec2(uTexel.x, 0.0)));
+  float lMin = min(lM, min(min(lN, lS), min(lE, lW)));
+  float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
+  if (lMax - lMin > 0.055) {
+    vec2 dir = vec2(-((lN + lS) - 2.0 * lM), (lE + lW) - 2.0 * lM);
+    dir = clamp(dir * 4.0, vec2(-2.0), vec2(2.0)) * uTexel;
+    vec3 a = 0.5 * (fetch(uv + dir * 0.5) + fetch(uv - dir * 0.5));
+    vec3 b = 0.25 * (fetch(uv + dir) + fetch(uv - dir)) + 0.5 * a;
+    c = mix(a, b, 0.35);
+  }
+  vec2 q = uv - 0.5;
+  c *= 1.0 - dot(q, q) * 0.42;
+  c += (hash(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.018;
+  FragColor = vec4(c, 1.0);
+}
+)");
+        m_compositeProg.link();
+
         // ---- 纹理 ----
         m_fxTex = makeFxAtlas(this);
 
@@ -1024,33 +1663,40 @@ void main(){ FragColor = vC; }
             loadObj(asset(QString::fromLatin1(propDefs[i].path)), m_propModels[i]);
         }
 
-        const char *unitPaths[10] = {
-            "models/units2/tank.obj",      "models/units2/apc.obj",     "models/units2/artillery.obj",
-            "models/units2/mlrs.obj",      "models/units2/sam.obj",     "models/units2/radar.obj",
-            "models/units2/infantry2.obj", "models/units2/engineer2.obj",
-            "models/units2/jet2.obj",      "models/units2/drone.obj",
+        // 地面载具和步兵全用程序化模型：车体/炮塔分开，炮塔能独立转向。
+        // 飞机和无人机还是 OBJ（空中单位，暂时没有炮塔需求）。
+        auto buildUnitModel = [this](int model, void (*fn)(VBuild &, VBuild &, Rig &)) {
+            VBuild hull;
+            VBuild turret;
+            Rig rigIn;
+            fn(hull, turret, rigIn);
+            finishVehicle(hull, turret, rigIn, m_vehicleRig[size_t(model)],
+                          m_unitModels[size_t(model)], m_turretModels[size_t(model)]);
         };
-        for (int i = 0; i < 10; ++i) {
-            loadObj(asset(QString::fromLatin1(unitPaths[i])), m_unitModels[i]);
+        buildUnitModel(0, buildTank);
+        buildUnitModel(1, buildApc);
+        buildUnitModel(2, buildArtillery);
+        buildUnitModel(3, buildMlrs);
+        buildUnitModel(4, buildSam);
+        buildUnitModel(5, buildRadar);
+        // 步兵 / 工兵：只有一块身体网格，没有炮塔
+        {
+            VBuild body;
+            VBuild empty;
+            Rig none;
+            buildSoldier(body, QVector3D(0.20f, 0.23f, 0.14f), false);
+            finishVehicle(body, empty, none, m_vehicleRig[6], m_unitModels[6], m_turretModels[6]);
+            body.v.clear();
+            body.idx.clear();
+            buildSoldier(body, QVector3D(0.26f, 0.24f, 0.16f), true);
+            finishVehicle(body, empty, none, m_vehicleRig[7], m_unitModels[7], m_turretModels[7]);
         }
+        loadObj(asset("models/units2/jet2.obj"), m_unitModels[8]);
+        loadObj(asset("models/units2/drone.obj"), m_unitModels[9]);
         loadObj(asset("models/mtn/mountains.obj"), m_bigMtn);
         loadObj(asset("models/mtn/mountain.obj"), m_smallMtn);
 
-        // 地图外的地面裙边：避免镜头拉到边缘时露出天空。
-        {
-            const float y = -6.0f;
-            const float v[] = {
-                -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-                 900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-                 900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-                -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-                 900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-                -900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-            };
-            m_skirtMesh.verts.assign(v, v + sizeof(v) / sizeof(float));
-            m_skirtMesh.vertexCount = 6;
-            m_skirtInst = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
-        }
+        // 地图外的地面裙边在 buildTerrain() 之后按地形最低点生成，见 buildSkirt()。
 
         // 单位立方体
         {
@@ -1071,6 +1717,9 @@ void main(){ FragColor = vC; }
 
         // ---- 地形网格 ----
         buildTerrain();
+        // 裙边必须低于地形最低点，否则会在河谷上方切出一块平板、
+        // 在主画面里盖住水面，也会在阴影图里挡住整片谷地和植被。
+        buildSkirt();
 
         // ---- 水面 ----
         {
@@ -1100,6 +1749,9 @@ void main(){ FragColor = vC; }
             buildMesh(this, m);
         }
         for (MeshData &m : m_unitModels) {
+            buildMesh(this, m);
+        }
+        for (MeshData &m : m_turretModels) {
             buildMesh(this, m);
         }
         buildMesh(this, m_bigMtn);
@@ -1163,13 +1815,18 @@ void main(){ FragColor = vC; }
             m_visUpload = false;
         }
 
-        glViewport(0, 0, width(), height());
-        glClearColor(0.30f, 0.36f, 0.32f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
+        ensureRenderTargets();
         const QMatrix4x4 vp = computeViewProjection();
         m_lastVP = vp;
         m_hasVP = true;
+
+        // 先渲阴影贴图，世界着色时按光空间采样
+        drawShadowPass();
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
+        glViewport(0, 0, width(), height());
+        glClearColor(0.20f, 0.23f, 0.25f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         // 天空
         glDisable(GL_DEPTH_TEST);
@@ -1182,13 +1839,19 @@ void main(){ FragColor = vC; }
         glEnable(GL_DEPTH_TEST);
 
         // 世界
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_shadowTex);
+        glActiveTexture(GL_TEXTURE0);
         m_worldProg.bind();
         m_worldProg.setUniformValue("uVP", vp);
         m_worldProg.setUniformValue("uSunDir", m_sunDir);
-        m_worldProg.setUniformValue("uSunColor", QVector3D(1.15f, 1.08f, 0.92f));
-        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.40f, 0.46f, 0.40f));
-        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.22f, 0.24f, 0.18f));
-        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.30f, 0.36f, 0.30f));
+        m_worldProg.setUniformValue("uSunColor", QVector3D(3.10f, 2.78f, 2.24f));
+        m_worldProg.setUniformValue("uSkyColor", QVector3D(0.36f, 0.44f, 0.56f));
+        m_worldProg.setUniformValue("uGroundColor", QVector3D(0.15f, 0.14f, 0.12f));
+        m_worldProg.setUniformValue("uHazeColor", QVector3D(0.34f, 0.37f, 0.40f));
+        m_worldProg.setUniformValue("uLightVP", m_lightVP);
+        m_worldProg.setUniformValue("uShadow", 1);
+        m_worldProg.setUniformValue("uShadowTexel", 1.0f / float(kShadowSize));
         m_worldProg.setUniformValue("uCamPos", m_eye);
         m_worldProg.setUniformValue("uMapMin", QVector2D(terrain::kMinX, terrain::kMinZ));
         m_worldProg.setUniformValue("uMapSize", QVector2D(terrain::kMaxX - terrain::kMinX,
@@ -1216,9 +1879,9 @@ void main(){ FragColor = vC; }
         m_waterProg.setUniformValue("uVP", vp);
         m_waterProg.setUniformValue("uTime", m_time);
         m_waterProg.setUniformValue("uSunDir", m_sunDir);
-        m_waterProg.setUniformValue("uSunColor", QVector3D(1.0f, 0.92f, 0.78f));
-        m_waterProg.setUniformValue("uSkyColor", QVector3D(0.55f, 0.68f, 0.82f));
-        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.30f, 0.36f, 0.30f));
+        m_waterProg.setUniformValue("uSunColor", QVector3D(2.40f, 2.10f, 1.70f));
+        m_waterProg.setUniformValue("uSkyColor", QVector3D(0.45f, 0.56f, 0.70f));
+        m_waterProg.setUniformValue("uHazeColor", QVector3D(0.34f, 0.37f, 0.40f));
         m_waterProg.setUniformValue("uCamPos", m_eye);
         if (m_waterCount > 0 && !qEnvironmentVariableIsSet("HD_NOWATER")) {
             m_waterVao.bind();
@@ -1263,15 +1926,17 @@ void main(){ FragColor = vC; }
         drawMesh(this, m_smallMtn, m_smallMtnInst);
         drawMesh(this, m_box, m_boxInst);
 
-        // 单位
+        // 单位：车体 + 独立转向的炮塔
         {
             m_worldProg.setUniformValue("uVehicle", 1.0f);
             std::array<std::vector<float>, 10> inst;
+            std::array<std::vector<float>, 10> turrets;
             buildUnitInstances(inst, false);
+            buildTurretInstances(turrets, false);
             for (int i = 0; i < 10; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
+                drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
             }
-
         }
         // 部署预览
         if (m_deploy && m_hoverCellValid && m_previewModel >= 0) {
@@ -1292,16 +1957,33 @@ void main(){ FragColor = vC; }
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, m_visTex);
             drawMesh(this, m_unitModels[size_t(m)], inst);
+            if (m_vehicleRig[size_t(m)].hasTurret) {
+                const Rig &rig = m_vehicleRig[size_t(m)];
+                const float th = qDegreesToRadians(90.0f);
+                std::vector<float> tinst;
+                tinst.push_back(m_hoverCell.x() + std::cos(th) * rig.pivotX * kUnitSize[m]);
+                tinst.push_back(m_hoverCell.y() + rig.pivotY * kUnitSize[m]);
+                tinst.push_back(m_hoverCell.z() + std::sin(th) * rig.pivotX * kUnitSize[m]);
+                tinst.push_back(modelYawFor(m, 90.0f));
+                tinst.push_back(kUnitSize[m]);
+                tinst.push_back(0.55f);
+                tinst.push_back(1.0f);
+                tinst.push_back(0.62f);
+                drawMesh(this, m_turretModels[size_t(m)], tinst);
+            }
             m_worldProg.setUniformValue("uAlpha", 1.0f);
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
         }
-        // 残骸        // 残骸        // 残骸
+        // 残骸（车体 + 炮塔一起压暗）
         {
             std::array<std::vector<float>, 10> inst;
+            std::array<std::vector<float>, 10> turrets;
             buildUnitInstances(inst, true);
+            buildTurretInstances(turrets, true);
             for (int i = 0; i < 10; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
+                drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
             }
         }
 
@@ -1330,6 +2012,9 @@ void main(){ FragColor = vC; }
             glEnable(GL_DEPTH_TEST);
             glDisable(GL_BLEND);
         }
+
+        // ---- 后期：HDR 场景解析到默认帧缓冲，后面的 2D 叠层直接画在成品上 ----
+        drawPost();
 
         // 2D 叠层：部署格与选中标记。顶点直接给 NDC，画在 3D 之上。
         {
@@ -1502,31 +2187,6 @@ void main(){ FragColor = vC; }
                         uploadOverlay(tri, 6);
                         glDrawArrays(GL_TRIANGLES, 0, 3);
                     }
-                }
-                // 弹道：当前弹丸位置与拖尾，作战时清晰可见。
-                for (const Projectile &sh : m_shots) {
-                    const QVector3D head = shotPos(sh);
-                    Projectile tailShot = sh;
-                    tailShot.t = qMin(1.0f, sh.t + 0.10f);
-                    const QVector3D tail = shotPos(tailShot);
-                    float a[2], b[2];
-                    projectNd(head.x(), head.z(), a);
-                    projectNd(tail.x(), tail.z(), b);
-                    const float seg[4] = {a[0], a[1], b[0], b[1]};
-                    QVector4D col(sh.color.x(), sh.color.y(), sh.color.z(), 1.0f);
-                    if (sh.kind == 2) col = QVector4D(0.95f, 0.95f, 0.95f, 1.0f);
-                    m_overlayProg.setUniformValue("uColor", col);
-                    uploadOverlay(seg, 4);
-                    glLineWidth(5.0f);
-                    glDrawArrays(GL_LINES, 0, 2);
-                    // 弹丸亮点
-                    const float rr = 4.0f;
-                    const float dotv[6] = {a[0] + rr / float(qMax(1, width())), a[1],
-                                           a[0] - rr / float(qMax(1, width())), a[1] + rr / float(qMax(1, height())),
-                                           a[0] - rr / float(qMax(1, width())), a[1] - rr / float(qMax(1, height()))};
-                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.95f, 0.65f, 1.0f));
-                    uploadOverlay(dotv, 6);
-                    glDrawArrays(GL_TRIANGLES, 0, 3);
                 }
                 // 选中：金色大圈                // 选中：金色大圈
                 for (const QString &id : m_selection) {
@@ -1875,6 +2535,86 @@ private:
             while (d > 180.0f) d -= 360.0f;
             while (d < -180.0f) d += 360.0f;
             u.yaw += d * (1.0f - std::exp(-dt * 8.0f));
+
+            // 炮塔：有目标就瞄目标，没目标就跟着车头。
+            // 炮塔转速有限，转起来才像有人在里面摇手柄。
+            float aim = u.yawGoal;
+            if (!u.targetId.isEmpty() && m_ru.contains(u.targetId)) {
+                const RenderUnit &t = m_ru.value(u.targetId);
+                const QVector3D dv = t.pos - u.pos;
+                if (dv.lengthSquared() > 0.25f) {
+                    aim = float(qRadiansToDegrees(std::atan2(double(dv.z()), double(dv.x()))));
+                }
+            }
+            u.turretYawGoal = aim;
+            float td = aim - u.turretYaw;
+            while (td > 180.0f) td -= 360.0f;
+            while (td < -180.0f) td += 360.0f;
+            const float maxTurn = 150.0f * dt;
+            u.turretYaw += qBound(-maxTurn, td, maxTurn);
+            while (u.turretYaw < 0.0f) u.turretYaw += 360.0f;
+            while (u.turretYaw >= 360.0f) u.turretYaw -= 360.0f;
+
+            // 后坐：开火瞬间拉到 1，然后弹回
+            if (u.recoil > 0.0f) {
+                u.recoil = qMax(0.0f, u.recoil - dt * 3.2f);
+            }
+            // 行军相位：移动中的步兵才摆臂蹬腿
+            if (u.model == 6 || u.model == 7) {
+                if (u.speed > 0.35f) {
+                    u.walk += dt * (6.5f + 2.0f * qMin(3.0f, u.speed));
+                } else {
+                    u.walk += dt * 0.9f;   // 站岗时的轻微呼吸
+                }
+            }
+
+            // 行军扬尘：轮子后面拖一溜土，速度越快扬得越凶
+            if (!kUnitAir[u.model] && unitVisible(u)) {
+                u.dust -= dt;
+                if (u.speed > 0.12f && u.dust <= 0.0f) {
+                    u.dust = 0.085f;
+                    const float th = qDegreesToRadians(u.yaw);
+                    const QVector3D back(-std::cos(th), 0.0f, -std::sin(th));
+                    Particle p;
+                    p.pos = u.pos + back * (kUnitSize[u.model] * 0.32f) +
+                            QVector3D(float(std::rand() % 7 - 3), 0.6f, float(std::rand() % 7 - 3));
+                    p.vel = back * (2.0f + 3.0f * qMin(2.0f, u.speed)) +
+                            QVector3D(0.0f, 1.6f + float(std::rand() % 3), 0.0f);
+                    p.maxLife = 0.75f + 0.1f * float(std::rand() % 4);
+                    p.size0 = kUnitSize[u.model] * 0.16f;
+                    p.size1 = kUnitSize[u.model] * 0.46f;
+                    p.c0 = QVector3D(0.52f, 0.47f, 0.36f);
+                    p.c1 = QVector3D(0.62f, 0.58f, 0.47f);
+                    p.a0 = 0.34f;
+                    p.a1 = 0.0f;
+                    p.tile = 2;
+                    p.additive = false;
+                    m_parts.push_back(p);
+                }
+            }
+        }
+
+        // 残骸冒烟：刚炸完浓一些，快消失时只剩一缕
+        for (Wreck &w : m_wrecks) {
+            w.smoke -= dt;
+            if (w.smoke <= 0.0f) {
+                w.smoke = 0.13f;
+                const float k2 = qBound(0.0f, w.life / 6.0f, 1.0f);
+                Particle p;
+                p.pos = w.pos + QVector3D(float(std::rand() % 9 - 4) * 0.6f, 2.5f,
+                                          float(std::rand() % 9 - 4) * 0.6f);
+                p.vel = QVector3D(0.4f, 6.0f + float(std::rand() % 4), 0.2f);
+                p.maxLife = 1.4f + 0.5f * k2;
+                p.size0 = 4.0f + 3.0f * k2;
+                p.size1 = (12.0f + 10.0f * k2);
+                p.c0 = QVector3D(0.22f, 0.20f, 0.19f);
+                p.c1 = QVector3D(0.46f, 0.44f, 0.42f);
+                p.a0 = 0.18f + 0.30f * k2;
+                p.a1 = 0.0f;
+                p.tile = 2;
+                p.additive = false;
+                m_parts.push_back(p);
+            }
         }
 
         autoFire(dt);
@@ -1940,8 +2680,20 @@ private:
             cd = period * (0.85f + 0.3f * float(std::rand() % 100) / 100.0f);
 
             Projectile p;
-            const float h = kUnitSize[u.model] * 0.45f;
-            p.from = u.pos + QVector3D(0, h, 0);
+            const int m = qBound(0, u.model, 9);
+            if (m_vehicleRig[size_t(m)].hasTurret) {
+                // 从炮口打出，后坐跟着炮塔走
+                const Rig &rig = m_vehicleRig[size_t(m)];
+                const float tt = qDegreesToRadians(u.turretYaw);
+                const float size = kUnitSize[m];
+                p.from = turretOrigin(u, m) +
+                         QVector3D(std::cos(tt) * rig.muzzleX, rig.muzzleY, std::sin(tt) * rig.muzzleX) *
+                             size;
+                u.recoil = 1.0f;
+            } else {
+                const float h = kUnitSize[m] * 0.45f;
+                p.from = u.pos + QVector3D(0, h, 0);
+            }
             p.to = t.pos + QVector3D(0, kUnitSize[t.model] * 0.35f, 0);
             p.duration = duration;
             p.arc = arc;
@@ -2250,6 +3002,7 @@ private:
         const int nz = 217;
         m_terrainMesh.verts.clear();
         m_terrainMesh.verts.reserve(size_t(nx * nz * kVertexFloats));
+        m_terrainMinY = 1.0e9f;
         for (int j = 0; j < nz; ++j) {
             const float z = terrain::kMinZ + (terrain::kMaxZ - terrain::kMinZ) * float(j) / float(nz - 1);
             for (int i = 0; i < nx; ++i) {
@@ -2257,6 +3010,7 @@ private:
                 const QVector3D c = terrain::color(x, z);
                 const QVector3D n = terrain::normal(x, z);
                 const float y = terrain::height(x, z);
+                m_terrainMinY = qMin(m_terrainMinY, y);
                 m_terrainMesh.verts.push_back(x);
                 m_terrainMesh.verts.push_back(y);
                 m_terrainMesh.verts.push_back(z);
@@ -2286,6 +3040,25 @@ private:
             }
         }
         m_terrainInstance = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    }
+
+    // 地图外的地面裙边：避免镜头拉到边缘时露出天空。
+    // 高度取地形最低点再下压 3 个单位——曾经固定在 y=-6，
+    // 而河道与湖底比这更低，结果这块平板从上方把整条河谷切平，
+    // 既挡住水面，也在阴影图里盖住谷地和植被。
+    void buildSkirt() {
+        const float y = m_terrainMinY - 3.0f;
+        const float v[] = {
+            -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+             900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+             900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+            -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+             900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+            -900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+        };
+        m_skirtMesh.verts.assign(v, v + sizeof(v) / sizeof(float));
+        m_skirtMesh.vertexCount = 6;
+        m_skirtInst = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     }
 
     void buildStaticInstances() {
@@ -2423,21 +3196,23 @@ private:
                      QColor(120, 255, 160, int(200 * (1.0f - k))), 0.0f, 3);
         }
 
-        // 单位落地阴影
-        for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
-            const RenderUnit &u = it.value();
-            if (!u.alive || kUnitAir[u.model]) {
-                continue;
-            }
-            const QVector3D g = terrain::ground(u.pos.x(), u.pos.z());
-            const float s = kUnitSize[u.model] * 0.95f;
-            pushQuad(out, g + QVector3D(0, 0.10f, 0), s, s, QColor(0, 0, 0, 90), u.yaw, 0);
-        }
-        for (const Wreck &w : m_wrecks) {
-            const QVector3D g = terrain::ground(w.pos.x(), w.pos.z());
-            pushQuad(out, g + QVector3D(0, 0.12f, 0), kUnitSize[w.model] * 0.9f,
-                     kUnitSize[w.model] * 0.9f, QColor(0, 0, 0, 110), w.yaw, 0);
-        }
+        // 单位落地阴影已经由阴影贴图负责，这里不再铺黑色方块——
+        // 那块方块比车还大，斜插进地形里像一摊墨。
+    }
+
+    // 阵营色：只做轻微染色，车漆本色靠模型顶点色撑住，避免整片粉白/粉蓝。
+    QVector3D sideTint(Side s) const {
+        return s == Side::Red ? QVector3D(1.00f, 0.72f, 0.60f) : QVector3D(0.64f, 0.77f, 1.00f);
+    }
+
+    QVector3D turretOrigin(const RenderUnit &u, int m) const {
+        const Rig &rig = m_vehicleRig[size_t(m)];
+        const float th = qDegreesToRadians(u.yaw);
+        const QVector3D pivot = QVector3D(std::cos(th) * rig.pivotX, rig.pivotY,
+                                          std::sin(th) * rig.pivotX) * kUnitSize[m];
+        const float tt = qDegreesToRadians(u.turretYaw);
+        const QVector3D back(std::cos(tt), 0.0f, std::sin(tt));
+        return u.pos + pivot - back * (u.recoil * 0.05f * kUnitSize[m]);
     }
 
     void buildUnitInstances(std::array<std::vector<float>, 10> &inst, bool wrecks) {
@@ -2452,13 +3227,21 @@ private:
                 QVector3D pos = u.pos;
                 if (kUnitAir[m]) {
                     pos.setY(pos.y() + 24.0f + 1.6f * std::sin(m_time * 1.8f + float(u.id.size())));
+                } else if (m == 6 || m == 7) {
+                    // 步兵行军：上下起伏 + 轻微左右晃，静止时只留呼吸
+                    const float amp = qMin(1.0f, u.speed * 3.0f);
+                    pos.setY(pos.y() + amp * 0.55f * std::fabs(std::sin(u.walk)));
                 }
-                const QVector3D tint = u.side == Side::Red ? QVector3D(0.95f, 0.52f, 0.44f)
-                                                           : QVector3D(0.48f, 0.62f, 0.95f);
+                const QVector3D tint = sideTint(u.side);
                 inst[m].push_back(pos.x());
                 inst[m].push_back(pos.y());
                 inst[m].push_back(pos.z());
-                inst[m].push_back(modelYawFor(m, u.yaw));
+                float phi = modelYawFor(m, u.yaw);
+                if (m == 6 || m == 7) {
+                    const float amp = qMin(1.0f, u.speed * 3.0f);
+                    phi += amp * 3.5f * std::sin(u.walk);   // 行军时左右摆
+                }
+                inst[m].push_back(phi);
                 inst[m].push_back(size);
                 inst[m].push_back(tint.x());
                 inst[m].push_back(tint.y());
@@ -2469,15 +3252,281 @@ private:
                 const int m = qBound(0, w.model, 9);
                 const float k = qBound(0.0f, 1.0f, (6.0f - w.life) / 6.0f);
                 inst[m].push_back(w.pos.x());
-                inst[m].push_back(w.pos.y() - 1.8f * k);
+                inst[m].push_back(w.pos.y() - 1.2f * k);
                 inst[m].push_back(w.pos.z());
                 inst[m].push_back(modelYawFor(m, w.yaw));
                 inst[m].push_back(kUnitSize[m]);
-                inst[m].push_back(0.22f);
                 inst[m].push_back(0.20f);
                 inst[m].push_back(0.18f);
+                inst[m].push_back(0.16f);
             }
         }
+    }
+
+    // 炮塔单独一批实例：位置是转轴所在的点，朝向是炮塔自己的朝向。
+    void buildTurretInstances(std::array<std::vector<float>, 10> &inst, bool wrecks) {
+        if (!wrecks) {
+            for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                const RenderUnit &u = it.value();
+                if (!u.alive || !unitVisible(u)) {
+                    continue;
+                }
+                const int m = qBound(0, u.model, 9);
+                if (!m_vehicleRig[size_t(m)].hasTurret) {
+                    continue;
+                }
+                const QVector3D pos = turretOrigin(u, m);
+                const QVector3D tint = sideTint(u.side);
+                inst[m].push_back(pos.x());
+                inst[m].push_back(pos.y());
+                inst[m].push_back(pos.z());
+                inst[m].push_back(modelYawFor(m, u.turretYaw));
+                inst[m].push_back(kUnitSize[m]);
+                inst[m].push_back(tint.x());
+                inst[m].push_back(tint.y());
+                inst[m].push_back(tint.z());
+            }
+        } else {
+            for (const Wreck &w : m_wrecks) {
+                const int m = qBound(0, w.model, 9);
+                if (!m_vehicleRig[size_t(m)].hasTurret) {
+                    continue;
+                }
+                const float k = qBound(0.0f, 1.0f, (6.0f - w.life) / 6.0f);
+                const Rig &rig = m_vehicleRig[size_t(m)];
+                const float th = qDegreesToRadians(w.yaw);
+                QVector3D pos = w.pos;
+                pos.setY(pos.y() - 1.2f * k);
+                pos += QVector3D(std::cos(th) * rig.pivotX, rig.pivotY, std::sin(th) * rig.pivotX) *
+                       kUnitSize[m];
+                inst[m].push_back(pos.x());
+                inst[m].push_back(pos.y());
+                inst[m].push_back(pos.z());
+                inst[m].push_back(modelYawFor(m, w.turretYaw));
+                inst[m].push_back(kUnitSize[m]);
+                inst[m].push_back(0.20f);
+                inst[m].push_back(0.18f);
+                inst[m].push_back(0.16f);
+            }
+        }
+    }
+
+    // ---------- 离屏渲染目标 ----------
+
+    void destroyRenderTargets() {
+        for (GLuint *t : {&m_sceneTex, &m_brightTex, &m_bloomTex[0], &m_bloomTex[1],
+                          &m_shadowTex}) {
+            if (*t != 0) {
+                glDeleteTextures(1, t);
+                *t = 0;
+            }
+        }
+        // 场景深度是 renderbuffer，名字空间与 texture 不同，必须分开删
+        if (m_sceneDepth != 0) {
+            glDeleteRenderbuffers(1, &m_sceneDepth);
+            m_sceneDepth = 0;
+        }
+        for (GLuint *f : {&m_sceneFbo, &m_brightFbo, &m_bloomFbo[0], &m_bloomFbo[1], &m_shadowFbo}) {
+            if (*f != 0) {
+                glDeleteFramebuffers(1, f);
+                *f = 0;
+            }
+        }
+        m_rtW = m_rtH = m_bloomW = m_bloomH = 0;
+    }
+
+    void ensureRenderTargets() {
+        const int w = qMax(1, width());
+        const int h = qMax(1, height());
+        if (m_sceneFbo != 0 && m_rtW == w && m_rtH == h) {
+            return;
+        }
+        // 注意：m_sceneDepth 若是 renderbuffer，上面循环会先把它当纹理删一次；这里单独初始化。
+        destroyRenderTargets();
+        m_rtW = w;
+        m_rtH = h;
+        m_bloomW = qMax(1, w / 4);
+        m_bloomH = qMax(1, h / 4);
+
+        auto makeColorTex = [this](GLuint &tex, int tw, int th) {
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, tw, th, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        };
+        auto makeColorFbo = [this](GLuint &fbo, GLuint tex) {
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        };
+
+        // 场景：RGBA16F 颜色 + 24 位深度
+        makeColorTex(m_sceneTex, w, h);
+        glGenRenderbuffers(1, &m_sceneDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, m_sceneDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+        glGenFramebuffers(1, &m_sceneFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_sceneTex, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                  m_sceneDepth);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            qWarning("shadow/post: 场景 FBO 不完整");
+        }
+
+        // 辉光：亮部提取 + 两级模糊，(1/4) 分辨率
+        makeColorTex(m_brightTex, m_bloomW, m_bloomH);
+        makeColorFbo(m_brightFbo, m_brightTex);
+        for (int i = 0; i < 2; ++i) {
+            makeColorTex(m_bloomTex[i], m_bloomW, m_bloomH);
+            makeColorFbo(m_bloomFbo[i], m_bloomTex[i]);
+        }
+
+        // 阴影：深度纹理，比较采样 + 边界白（盒外视为受光）
+        glGenTextures(1, &m_shadowTex);
+        glBindTexture(GL_TEXTURE_2D, m_shadowTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kShadowSize, kShadowSize, 0,
+                     GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        const float borderWhite[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderWhite);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        glGenFramebuffers(1, &m_shadowFbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowTex, 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            qWarning("shadow/post: 阴影 FBO 不完整");
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+    }
+
+    // 方向光阴影：把相机可见的地面范围包进光源的正交盒里。
+    void drawShadowPass() {
+        const float yawRad = qDegreesToRadians(m_yaw);
+        const float pitchRad = qDegreesToRadians(m_pitch);
+        const QVector3D camDir(std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad),
+                               std::cos(pitchRad) * std::sin(yawRad));
+        const QVector3D fwd = QVector3D(-camDir.x(), 0.0f, -camDir.z()).normalized();
+        const float halfW = m_zoom * m_aspect;
+        const float depth = m_zoom / qMax(0.30f, std::sin(pitchRad)) + 60.0f;
+        const QVector3D center = m_target + fwd * (depth * 0.30f);
+        const float radius = std::sqrt(halfW * halfW + depth * depth) + 80.0f;
+        const QVector3D sun = m_sunDir.normalized();
+        const float back = radius + 700.0f;
+
+        QMatrix4x4 view;
+        // 光源相机放在“太阳那一侧”俯视战场：放在 -sun 一侧会跑到地面以下，
+        // 深度图里地面挡住一切植被和单位，阴影查询也随之全黑。
+        view.lookAt(center + sun * back, center, QVector3D(0.0f, 1.0f, 0.0f));
+        QMatrix4x4 proj;
+        proj.ortho(-radius, radius, -radius, radius, 1.0f, back * 2.0f + 400.0f);
+        m_lightVP = proj * view;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFbo);
+        glViewport(0, 0, kShadowSize, kShadowSize);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glEnable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        // 把投影体沿光方向推远一点，抵消自阴影条纹
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.8f, 6.0f);
+
+        m_shadowProg.bind();
+        m_shadowProg.setUniformValue("uLightVP", m_lightVP);
+        m_shadowProg.setUniformValue("uScaleMul", 1.0f);
+        drawMesh(this, m_skirtMesh, m_skirtInst);
+        drawMesh(this, m_terrainMesh, m_terrainInstance);
+        for (int i = 0; i < 10; ++i) {
+            drawMesh(this, m_propModels[size_t(i)], m_propInst[size_t(i)]);
+        }
+        drawMesh(this, m_bigMtn, m_bigMtnInst);
+        drawMesh(this, m_smallMtn, m_smallMtnInst);
+        drawMesh(this, m_box, m_boxInst);
+        {
+            std::array<std::vector<float>, 10> inst;
+            std::array<std::vector<float>, 10> turrets;
+            buildUnitInstances(inst, false);
+            buildTurretInstances(turrets, false);
+            for (int i = 0; i < 10; ++i) {
+                drawMesh(this, m_unitModels[size_t(i)], inst[i]);
+                drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
+            }
+            std::array<std::vector<float>, 10> wrecks;
+            std::array<std::vector<float>, 10> wreckTurrets;
+            buildUnitInstances(wrecks, true);
+            buildTurretInstances(wreckTurrets, true);
+            for (int i = 0; i < 10; ++i) {
+                drawMesh(this, m_unitModels[size_t(i)], wrecks[i]);
+                drawMesh(this, m_turretModels[size_t(i)], wreckTurrets[i]);
+            }
+        }
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+    }
+
+    // 后期：亮部 → 模糊 → 色调映射合成到默认帧缓冲。
+    void drawPost() {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        const float quad[8] = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f};
+        uploadOverlay(quad, 8);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_brightFbo);
+        glViewport(0, 0, m_bloomW, m_bloomH);
+        m_brightProg.bind();
+        m_brightProg.setUniformValue("uScene", 0);
+        m_brightProg.setUniformValue("uThreshold", 0.95f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_sceneTex);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+        m_blurProg.bind();
+        m_blurProg.setUniformValue("uTex", 0);
+        m_blurProg.setUniformValue("uTexel", QVector2D(1.0f / float(m_bloomW),
+                                                      1.0f / float(m_bloomH)));
+        glBindFramebuffer(GL_FRAMEBUFFER, m_bloomFbo[1]);
+        glBindTexture(GL_TEXTURE_2D, m_brightTex);
+        m_blurProg.setUniformValue("uDir", QVector2D(2.2f, 0.0f));
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, m_bloomFbo[0]);
+        glBindTexture(GL_TEXTURE_2D, m_bloomTex[1]);
+        m_blurProg.setUniformValue("uDir", QVector2D(0.0f, 2.2f));
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
+        glViewport(0, 0, width(), height());
+        m_compositeProg.bind();
+        m_compositeProg.setUniformValue("uScene", 0);
+        m_compositeProg.setUniformValue("uBloom", 1);
+        m_compositeProg.setUniformValue("uTexel", QVector2D(1.0f / float(qMax(1, width())),
+                                                            1.0f / float(qMax(1, height()))));
+        m_compositeProg.setUniformValue("uTime", m_time);
+        m_compositeProg.setUniformValue("uBloomStrength", 0.85f);
+        m_compositeProg.setUniformValue("uExposure", 1.12f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, m_sceneTex);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_bloomTex[0]);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glActiveTexture(GL_TEXTURE0);
+
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
     }
 
     void drawParticles(const QMatrix4x4 &vp) {
@@ -2500,6 +3549,29 @@ private:
                 pushBillboard(dst, p.pos, size, size, col, m_time * 2.0f, p.tile);
             } else {
                 pushBillboard(dst, p.pos, size, size, col, m_time * 0.7f, p.tile);
+            }
+        }
+
+        // 弹道：世界空间曳光，沿速度方向拉长，能被地形和建筑挡住
+        for (const Projectile &sh : m_shots) {
+            const QVector3D head = shotPos(sh);
+            Projectile backShot = sh;
+            backShot.t = qBound(0.0f, sh.t - 0.16f, 1.0f);
+            const QVector3D tail = shotPos(backShot);
+            const QVector3D v = head - tail;
+            const float len = qMax(6.0f, v.length());
+            const float ang = std::atan2(QVector3D::dotProduct(v, m_up),
+                                         QVector3D::dotProduct(v, m_right));
+            const bool missile = sh.kind == 2;
+            const QColor trail(missile ? 224 : 255, missile ? 222 : 206, missile ? 214 : 118,
+                               missile ? 56 : 140);
+            pushBillboard(additive, (head + tail) * 0.5f, len, missile ? 5.0f : 3.0f, trail, ang, 1);
+            // 弹头：两层叠加，HDR 里才有“亮点”而不是贴纸
+            pushBillboard(additive, head, 9.0f, 9.0f, QColor(255, 208, 120, 220), 0.0f, 1);
+            pushBillboard(additive, head, 4.2f, 4.2f, QColor(255, 252, 230, 255), 0.0f, 1);
+            if (missile) {
+                pushBillboard(alpha, head - v.normalized() * 7.0f, 17.0f, 17.0f,
+                              QColor(150, 150, 140, 70), m_time * 1.6f, 2);
             }
         }
 
@@ -2572,7 +3644,10 @@ private:
 
     std::array<MeshData, 10> m_propModels;
     std::array<MeshData, 10> m_unitModels;
+    std::array<MeshData, 10> m_turretModels;   // 炮塔网格：没有炮塔的型号为空
+    std::array<Rig, 10> m_vehicleRig;          // 转轴、炮口位置（归一化空间）
     MeshData m_bigMtn, m_smallMtn, m_box, m_boxUnit, m_terrainMesh, m_skirtMesh;
+    float m_terrainMinY = 0.0f;
     std::vector<float> m_skirtInst;
 
     std::vector<float> m_propInst[10];
@@ -2606,10 +3681,10 @@ private:
     QVector3D m_eye{0, 200, 400};
     QVector3D m_right{1, 0, 0};
     QVector3D m_up{0, 1, 0};
-    QVector3D m_sunDir{-0.42f, 0.82f, -0.38f};
-    float m_zoom = 190.0f, m_zoomGoal = 190.0f;
+    QVector3D m_sunDir{-0.62f, 0.50f, -0.60f};
+    float m_zoom = 150.0f, m_zoomGoal = 150.0f;
     float m_yaw = 90.0f, m_yawGoal = 90.0f;
-    float m_pitch = 38.0f;
+    float m_pitch = 33.0f;
     float m_aspect = 16.0f / 9.0f;
 
     QMatrix4x4 m_lastVP;
@@ -2635,12 +3710,21 @@ private:
     // GL
     QOpenGLShaderProgram m_worldProg, m_waterProg, m_quadProg, m_billboardProg, m_skyProg,
         m_overlayProg;
+    QOpenGLShaderProgram m_shadowProg, m_brightProg, m_blurProg, m_compositeProg;
     QuadBatch m_quadBatch, m_billboardBatch;
     QOpenGLVertexArrayObject m_skyVao, m_waterVao, m_overlayVao;
     QOpenGLBuffer m_skyVbo{QOpenGLBuffer::VertexBuffer}, m_waterVbo{QOpenGLBuffer::VertexBuffer},
         m_waterIbo{QOpenGLBuffer::IndexBuffer}, m_overlayVbo{QOpenGLBuffer::VertexBuffer};
     int m_waterCount = 0;
     GLuint m_fxTex = 0, m_visTex = 0;
+    // HDR 场景 / 辉光 / 阴影贴图
+    GLuint m_sceneFbo = 0, m_sceneTex = 0, m_sceneDepth = 0;
+    GLuint m_brightFbo = 0, m_brightTex = 0;
+    GLuint m_bloomFbo[2] = {0, 0};
+    GLuint m_bloomTex[2] = {0, 0};
+    GLuint m_shadowFbo = 0, m_shadowTex = 0;
+    int m_rtW = 0, m_rtH = 0, m_bloomW = 0, m_bloomH = 0;
+    QMatrix4x4 m_lightVP;
     int m_visW = 0, m_visH = 0;
     std::vector<float> m_vis;
     std::vector<unsigned char> m_seen;

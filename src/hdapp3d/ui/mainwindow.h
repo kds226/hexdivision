@@ -69,6 +69,7 @@ public:
     void debugDumpUnits(const char *tag);
 
     void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
+    void debugCamera(double domainX, double domainY, float zoom);  // 截图用：指定镜头位置与缩放
 private:
     void loadScript(const QString &path);
     void toggleDeploy();

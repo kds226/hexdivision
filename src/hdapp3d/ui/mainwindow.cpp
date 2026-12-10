@@ -883,6 +883,12 @@ void MainWindow::debugDumpUnits(const char *tag) {
     hdTrace(QString("events: %1").arg(m_eventLog.join(QString(" | "))));
 }
 
+void MainWindow::debugCamera(double domainX, double domainY, float zoom) {
+    if (!m_gl) return;
+    m_gl->focusAt(domainToWorld(domainX, domainY));
+    m_gl->setCameraZoom(zoom);
+}
+
 void MainWindow::debugEnterReinforce() {
     m_sideChosen = true;
     m_depSide = Side::Red;

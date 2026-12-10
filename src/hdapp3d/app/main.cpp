@@ -14,13 +14,14 @@ int main(int argc,char**argv){
     QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-Bold.ttf"));
     QFontDatabase::addApplicationFont(asset("/fonts/ZCOOLQingKeHuangYou-Regular.ttf"));
 
-    QString shotPath, hudPath, coverShot, menuShot;
+    QString shotPath, hudPath, coverShot, menuShot, cameraSpec;
     const QStringList args = app.arguments();
     for (int i=0;i+1<args.size();++i) {
         if (args[i]=="--shot") shotPath=args[i+1];
         if (args[i]=="--hud") hudPath=args[i+1];
         if (args[i]=="--menushot") { shotPath.clear(); menuShot=args[i+1]; }
         if (args[i]=="--covershot") coverShot=args[i+1];
+        if (args[i]=="--camera") cameraSpec=args[i+1];
     }
 
     // 封面先出来：三种模式里只有「单人模拟」接进战场，其余两项目前给提示。
@@ -29,7 +30,8 @@ int main(int argc,char**argv){
     for (int i=1;i<args.size();++i) {
         if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
-            || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest") skipCover = true;
+            || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
+            || args[i]=="--camera") skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -113,6 +115,14 @@ int main(int argc,char**argv){
             QTimer::singleShot(600, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
         }
     }
+    // --camera x,y,zoom：截图/调试用，放在最后应用，避免被部署对焦覆盖。
+    if (!cameraSpec.isEmpty()) {
+        const QStringList p = cameraSpec.split(',');
+        if (p.size() == 3) {
+            w->debugCamera(p[0].toDouble(), p[1].toDouble(), p[2].toFloat());
+        }
+    }
+
     if (!hudPath.isEmpty()) {
         QTimer::singleShot(3000,[w, hudPath, &app]{ w->grab().save(hudPath); app.quit(); });
     } else if (!shotPath.isEmpty()) {

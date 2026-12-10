@@ -85,6 +85,27 @@ public:
     // 消耗一发弹药。无弹药时返回 false。
     bool consumeAmmo();
 
+    // ---- 射速与补给 ----
+    // 两步之间至少间隔的射击步数：同一时刻开了火，下一发要等够间隔。
+    bool canFireAt(int step) const { return isAlive() && m_ammo > 0 && step >= m_nextFireStep; }
+    void noteFired(int step, int intervalSteps) {
+        m_nextFireStep = step + (intervalSteps > 0 ? intervalSteps : 1);
+    }
+    // 累计开火次数。渲染层据此判断「这一步真的打了一发」，而不是靠轮询目标猜。
+    int shotsFired() const { return m_shotsFired; }
+    // 打空后按补给周期补满；周期小于等于 0 表示不补给。
+    void tickResupply(int step, int resupplySteps) {
+        if (resupplySteps <= 0 || !isAlive() || m_ammo > 0) {
+            return;
+        }
+        if (m_resupplyAtStep < 0) {
+            m_resupplyAtStep = step + resupplySteps;
+        } else if (step >= m_resupplyAtStep) {
+            m_ammo = maxAmmo();
+            m_resupplyAtStep = -1;
+        }
+    }
+
     // ---- 目标 ----
     const QString &targetId() const { return m_targetId; }
     void setTargetId(const QString &id) { m_targetId = id; }
@@ -143,4 +164,7 @@ private:
     std::size_t m_pathIndex = 0;
     bool m_hasPath = false;
     int m_enduranceSteps = -1;
+    int m_nextFireStep = 0;
+    int m_resupplyAtStep = -1;
+    int m_shotsFired = 0;
 };

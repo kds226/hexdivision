@@ -26,6 +26,7 @@ struct UnitSnapshot {
     UnitState state = UnitState::Waiting;
     DeathCause deathCause = DeathCause::None;
     int spawnStep = 0;
+    int shotsFired = 0;      // 累计开火次数，渲染层据此触发开火特效
 };
 
 // 一步的完整快照。units 按单元编号升序排列，保证渲染与序列化顺序确定。

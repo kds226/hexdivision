@@ -14,7 +14,8 @@ int main(int argc,char**argv){
     QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-Bold.ttf"));
     QFontDatabase::addApplicationFont(asset("/fonts/ZCOOLQingKeHuangYou-Regular.ttf"));
 
-    QString shotPath, hudPath, coverShot, menuShot, cameraSpec;
+    QString shotPath, hudPath, coverShot, menuShot, cameraSpec, seqPrefix;
+    int seqCount = 0;
     const QStringList args = app.arguments();
     for (int i=0;i+1<args.size();++i) {
         if (args[i]=="--shot") shotPath=args[i+1];
@@ -22,6 +23,7 @@ int main(int argc,char**argv){
         if (args[i]=="--menushot") { shotPath.clear(); menuShot=args[i+1]; }
         if (args[i]=="--covershot") coverShot=args[i+1];
         if (args[i]=="--camera") cameraSpec=args[i+1];
+        if (args[i]=="--seq") { seqPrefix=args[i+1]; seqCount=40; }
     }
 
     // 封面先出来：三种模式里只有「单人模拟」接进战场，其余两项目前给提示。
@@ -31,7 +33,7 @@ int main(int argc,char**argv){
         if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
-            || args[i]=="--camera") skipCover = true;
+            || args[i]=="--camera" || args[i].startsWith("--seq")) skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -82,6 +84,17 @@ int main(int argc,char**argv){
         if (args[i]=="--combatdemo") w->combatDemo();
         if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
         if (args[i]=="--menushot") w->debugShowDeployMenu(menuShot);
+        if (args[i]=="--seq" && i+1<args.size()) {
+            // 连拍：交火特效只存在零点几秒，单张截图几乎必然拍空，留一组帧给验收看。
+            const int n = qMax(1, seqCount);
+            for (int k=0; k<n; ++k) {
+                QTimer::singleShot(2600 + k*90, w, [w, seqPrefix, k]{
+                    w->grabScene().save(QString("%1_%2.png").arg(seqPrefix).arg(k));
+                });
+            }
+            QTimer::singleShot(6000, w, [w]{ w->printReport(); });
+            QTimer::singleShot(2600 + n*90 + 400, &app, &QApplication::quit);
+        }
         if (args[i]=="--pausetest") {
             QTimer::singleShot(700, w, [w]{ w->debugPlayState("A"); w->debugClickPlay(); });
             QTimer::singleShot(1600, w, [w]{ w->debugPlayState("B"); w->debugClickPlay(); });

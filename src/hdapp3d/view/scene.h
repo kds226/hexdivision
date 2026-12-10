@@ -23,6 +23,7 @@ struct SimUnit {
     int maxAmmo = 0;
     QString type;               // 领域类型标识，用于弹道种类
     QString modelName;
+    int shotsFired = 0;         // 累计开火次数：增量就是「这一步真的打了几发」
 };
 
 class QWidget;

@@ -234,6 +234,10 @@ bool loadObj(const QString &path, MeshData &out) {
     return out.vertexCount > 0;
 }
 
+// 道具模型槽：0 阔叶树、1 石、2/5/6 房、3 草、4 灌木、7 桶、8 箱、9 栅栏、
+// 10 针叶树、11 枯树、12 阔叶树变体。地面植被和树全用程序化件。
+constexpr int kPropModelCount = 13;
+
 // ================= 程序化载具 =================
 //
 // 原来的载具是网上找的碎面 OBJ：几百个互不相连的小面片，炮塔和车体焊死在一块，
@@ -327,6 +331,46 @@ struct VBuild {
             quad(a + d0 * r, a + d1 * r, b + d1 * r, b + d0 * r, col);
             tri(a, a + d1 * r, a + d0 * r, col);
             tri(b, b + d0 * r, b + d1 * r, col);
+        }
+    }
+    // 低面球：树冠、灌木用，棱面在斜光下能分出体积
+    void blob(const QVector3D &c, const QVector3D &r, int seg, int rings, const QVector3D &col,
+              unsigned seed) {
+        auto jitter = [&](int i, int j) {
+            const float h = std::sin(float(i * 37 + j * 91 + int(seed) * 13) * 12.9898f) * 43758.5453f;
+            return 1.0f + (h - std::floor(h) - 0.5f) * 0.22f;
+        };
+        auto at = [&](float th, float ph, float s) {
+            return c + QVector3D(std::sin(th) * std::cos(ph) * r.x() * s,
+                                 std::cos(th) * r.y() * s,
+                                 std::sin(th) * std::sin(ph) * r.z() * s);
+        };
+        for (int i = 0; i < rings; ++i) {
+            const float t0 = kPiF * float(i) / float(rings);
+            const float t1 = kPiF * float(i + 1) / float(rings);
+            for (int j = 0; j < seg; ++j) {
+                const float p0 = kPiF * 2.0f * float(j) / float(seg);
+                const float p1 = kPiF * 2.0f * float(j + 1) / float(seg);
+                const QVector3D a = at(t0, p0, jitter(i, j));
+                const QVector3D b = at(t0, p1, jitter(i, j + 1));
+                const QVector3D cc = at(t1, p1, jitter(i + 1, j + 1));
+                const QVector3D d = at(t1, p0, jitter(i + 1, j));
+                const QVector3D shade = col * (0.86f + 0.28f * float((i * 7 + j) % 5) / 5.0f);
+                tri(a, b, cc, shade);
+                tri(a, cc, d, shade);
+            }
+        }
+    }
+    // 圆锥：针叶树分层
+    void cone(const QVector3D &base, float height, float r, int seg, const QVector3D &col) {
+        const QVector3D top = base + QVector3D(0.0f, height, 0.0f);
+        for (int i = 0; i < seg; ++i) {
+            const float a0 = kPiF * 2.0f * float(i) / float(seg);
+            const float a1 = kPiF * 2.0f * float(i + 1) / float(seg);
+            const QVector3D p0 = base + QVector3D(std::cos(a0) * r, 0.0f, std::sin(a0) * r);
+            const QVector3D p1 = base + QVector3D(std::cos(a1) * r, 0.0f, std::sin(a1) * r);
+            tri(p0, p1, top, col);
+            tri(base, p1, p0, col * 0.72f);
         }
     }
     // 轮子：轮毂比轮胎颜色亮一点，一圈看出来是轮子
@@ -669,6 +713,54 @@ void buildSoldier(VBuild &b, const QVector3D &uniform, bool engineer) {
           uniform * 0.72f);
 }
 
+// 阔叶树：分叉树干 + 几团错落的树冠
+void buildBroadleaf(VBuild &b, unsigned seed) {
+    const QVector3D bark(0.150f, 0.112f, 0.075f);
+    const QVector3D leafA(0.135f, 0.240f, 0.075f);
+    const QVector3D leafB(0.185f, 0.310f, 0.090f);
+    const float h = 0.94f;
+    b.cyl(QVector3D(0, 0, 0), QVector3D(0.02f, h * 0.52f, 0.01f), 0.085f, 7, bark);
+    b.cyl(QVector3D(0.02f, h * 0.50f, 0.01f), QVector3D(-0.02f, h * 0.80f, 0.0f), 0.055f, 6, bark);
+    b.cyl(QVector3D(0.0f, h * 0.58f, 0.0f), QVector3D(0.26f, h * 0.76f, 0.10f), 0.032f, 5, bark);
+    b.cyl(QVector3D(0.0f, h * 0.62f, 0.0f), QVector3D(-0.22f, h * 0.80f, -0.12f), 0.030f, 5, bark);
+    const float rx = 0.30f + 0.05f * float(seed % 3);
+    b.blob(QVector3D(0.00f, h * 0.90f, 0.00f), QVector3D(rx, 0.22f, rx * 0.95f), 7, 4, leafA, seed);
+    b.blob(QVector3D(0.24f, h * 0.80f, 0.08f), QVector3D(rx * 0.72f, 0.16f, rx * 0.70f), 6, 3,
+           leafB, seed + 7);
+    b.blob(QVector3D(-0.20f, h * 0.82f, -0.10f), QVector3D(rx * 0.66f, 0.15f, rx * 0.66f), 6, 3,
+           leafA, seed + 13);
+    b.blob(QVector3D(0.02f, h * 1.02f, 0.02f), QVector3D(rx * 0.58f, 0.14f, rx * 0.56f), 6, 3,
+           leafB, seed + 21);
+}
+
+// 针叶树：细高主干 + 三层锥形树冠
+void buildConifer(VBuild &b, unsigned seed) {
+    const QVector3D bark(0.130f, 0.098f, 0.068f);
+    const QVector3D needleA(0.075f, 0.165f, 0.075f);
+    const QVector3D needleB(0.100f, 0.205f, 0.088f);
+    const float h = 1.0f;
+    b.cyl(QVector3D(0, 0, 0), QVector3D(0, h * 0.98f, 0), 0.052f, 6, bark);
+    const float wob = 0.02f * float(int(seed % 5) - 2);
+    b.cone(QVector3D(wob, h * 0.28f, 0.0f), h * 0.36f, 0.30f, 8, needleA);
+    b.cone(QVector3D(wob * 1.4f, h * 0.50f, 0.0f), h * 0.30f, 0.235f, 8, needleB);
+    b.cone(QVector3D(wob * 1.8f, h * 0.70f, 0.0f), h * 0.28f, 0.16f, 7, needleA);
+}
+
+// 枯树：只剩主干和几根秃枝
+void buildDeadTree(VBuild &b, unsigned seed) {
+    const QVector3D bark(0.118f, 0.098f, 0.080f);
+    const float h = 1.0f;
+    const float lean = 0.04f * float(int(seed % 5) - 2);
+    b.cyl(QVector3D(0, 0, 0), QVector3D(lean, h * 0.55f, lean * 0.5f), 0.062f, 6, bark);
+    b.cyl(QVector3D(lean, h * 0.50f, lean * 0.5f), QVector3D(lean * 2.2f, h * 0.96f, lean),
+          0.030f, 5, bark);
+    b.cyl(QVector3D(lean, h * 0.56f, 0.0f), QVector3D(0.30f, h * 0.74f, 0.16f), 0.022f, 5, bark);
+    b.cyl(QVector3D(lean * 1.4f, h * 0.68f, 0.0f), QVector3D(-0.26f, h * 0.86f, -0.14f), 0.020f,
+          5, bark);
+    b.cyl(QVector3D(lean * 1.8f, h * 0.80f, 0.0f), QVector3D(0.10f, h * 0.98f, -0.22f), 0.016f, 5,
+          bark);
+}
+
 // 把车体/炮塔两块网格按同一套归一化参数打包成 MeshData。
 // 炮塔网格只缩不放：转轴在原点，实例位置里再补上转轴的偏移。
 void finishVehicle(VBuild &hull, VBuild &turret, const Rig &rigIn, Rig &rigOut,
@@ -875,6 +967,79 @@ inline void pushBillboard(std::vector<float> &out, const QVector3D &center, floa
 
 // ================= 纹理 =================
 
+// 地面细节贴图：R 大块明暗、G 细草纹、B 土粒。全部用可平铺的整数格噪声生成，
+// 不依赖外部贴图文件；世界着色器按三平面采样，坡面上也不会拉花。
+GLuint makeGroundTex(QOpenGLFunctions_3_3_Core *gl) {
+    const int S = 256;
+    QImage img(S, S, QImage::Format_RGBA8888);
+
+    auto hash2 = [](int x, int y) {
+        uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        h ^= h >> 16;
+        return float(h & 0xFFFFFFu) / float(0xFFFFFF);
+    };
+    auto smooth = [](float t) { return t * t * (3.0f - 2.0f * t); };
+    // 周期为 period 的可平铺 value noise，u/v ∈ [0,1)
+    auto noise = [&](float u, float v, int period) {
+        const float x = u * float(period), y = v * float(period);
+        int xi = int(std::floor(x)), yi = int(std::floor(y));
+        const float fx = smooth(x - float(xi)), fy = smooth(y - float(yi));
+        auto w = [&](int i, int j) {
+            i = ((i % period) + period) % period;
+            j = ((j % period) + period) % period;
+            return hash2(i, j);
+        };
+        const float a = w(xi, yi), b = w(xi + 1, yi);
+        const float c = w(xi, yi + 1), d = w(xi + 1, yi + 1);
+        return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy;
+    };
+    auto fbm = [&](float u, float v, int base, int octaves) {
+        float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+        int period = base;
+        for (int o = 0; o < octaves; ++o) {
+            sum += noise(u, v, period) * amp;
+            norm += amp;
+            amp *= 0.5f;
+            period *= 2;
+        }
+        return sum / norm;
+    };
+
+    for (int y = 0; y < S; ++y) {
+        for (int x = 0; x < S; ++x) {
+            const float u = (float(x) + 0.5f) / float(S);
+            const float v = (float(y) + 0.5f) / float(S);
+            // 大块明暗
+            const float macro = fbm(u, v, 4, 4);
+            // 草纹：沿 v 方向拉长的细噪声，像一撮撮草叶
+            const float streak = fbm(u * 6.0f, v * 0.55f, 8, 3);
+            const float fine = fbm(u, v, 32, 3);
+            const float blade = std::pow(streak, 2.2f);
+            // 土粒：稀疏亮点
+            const float speck = hash2(x, y) > 0.965f ? 1.0f : 0.0f;
+            const float speckN = smooth(std::min(1.0f, fbm(u, v, 16, 2) * 1.4f));
+
+            const float r = 0.35f + 0.65f * macro;
+            const float g = 0.30f + 0.55f * blade + 0.15f * fine;
+            const float b = 0.25f * speck + 0.75f * speckN * speck;
+            img.setPixelColor(x, y, QColor::fromRgbF(std::min(1.0f, r), std::min(1.0f, g),
+                                                     std::min(1.0f, b), 1.0f));
+        }
+    }
+
+    GLuint tex = 0;
+    gl->glGenTextures(1, &tex);
+    gl->glBindTexture(GL_TEXTURE_2D, tex);
+    gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, S, S, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.constBits());
+    gl->glGenerateMipmap(GL_TEXTURE_2D);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    return tex;
+}
+
 GLuint makeFxAtlas(QOpenGLFunctions_3_3_Core *gl) {
     const int tile = 64;
     const int size = tile * 3;
@@ -966,6 +1131,12 @@ struct RenderUnit {
     float speed = 0.0f;
     float dust = 0.0f;
     bool alive = true;
+    // 开火事件：sim 的累计开火次数一旦增加，就排一次齐射特效。
+    // 原先是按冷却时间轮询目标——开火窗口只有一两步，绝大多数炮弹都没被画出来。
+    int shotsFired = 0;
+    int pendingShots = 0;
+    QVector3D aimPoint;         // 最近一次开火时的目标位置，目标当场被毁也还有地方可打
+    bool hasAim = false;
 };
 
 struct Particle {
@@ -981,6 +1152,10 @@ struct Particle {
     float a1 = 0.0f;
     float gravity = 0.0f;
     float drag = 0.0f;
+    // 沿某一方向拉长（炮口焰锥）以及固定角度；useAngle=false 时仍靠时间旋转
+    float stretch = 1.0f;
+    float angle = 0.0f;
+    bool useAngle = false;
     int tile = 0;
     bool additive = true;
 };
@@ -990,11 +1165,192 @@ struct Projectile {
     QVector3D to;
     float t = 0.0f;
     float duration = 0.4f;
-    float arc = 0.0f;
-    int kind = 0;  // 0 曳光，1 炮弹，2 导弹
+    float peak = 0.0f;   // 抛物线弧顶高度（世界单位），0 表示直射
+    float arc = 0.0f;    // 兼容旧字段，等价于 peak/34
+    int kind = 0;        // 0 曳光，1 炮弹，2 导弹
+    float width = 3.0f;  // 曳光宽度
+    float head = 9.0f;   // 弹头光点大小
+    float impact = 1.0f; // 命中爆炸规模
+    float shake = 0.0f;  // 命中时的屏幕震动
     QVector3D color;
     float trail = 0.0f;
     bool impactDone = false;
+};
+
+// 点射/齐射里还没打出去的后续弹丸。开火瞬间一次性排好，
+// 由 updateShots 按 delay 依次放出去，枪口焰和后坐也跟着每一发走，
+// 这样才有一串子弹出去的感觉，而不是一次打出一整串。
+struct PendingShot {
+    QVector3D from;
+    QVector3D to;
+    float delay = 0.0f;
+    float flight = 0.25f;
+    float peak = 0.0f;
+    float width = 3.0f;
+    float head = 9.0f;
+    float impact = 1.0f;
+    float muzzle = 1.0f;
+    float shake = 0.0f;
+    int kind = 0;
+    QVector3D color;
+};
+
+// 每种兵器的表现参数。这里不是物理量，是手感量：
+// 连发节奏、弹丸速度、曳光粗细、抛物线高度、命中威力都在这张表里定。
+struct WeaponFx {
+    int burst = 1;
+    float gap = 0.0f;      // 点射内两发的间隔
+    float period = 1.0f;   // 两轮之间的间隔
+    float speed = 420.0f;  // 弹丸速度（世界单位/秒）
+    float minFlight = 0.10f;
+    float maxFlight = 0.55f;
+    float arcFactor = 0.0f;  // 弧顶高度 = 距离 * arcFactor + arcBase
+    float arcBase = 0.0f;
+    int kind = 0;
+    float width = 3.0f;
+    float head = 9.0f;
+    float spread = 0.0f;   // 落点散布半径
+    float muzzle = 1.0f;   // 炮口焰大小
+    float impact = 1.0f;   // 命中爆炸规模
+    float shake = 0.0f;    // 命中时的屏幕震动
+    QVector3D color = QVector3D(1.0f, 0.88f, 0.45f);
+};
+
+inline WeaponFx weaponFxFor(int model)
+{
+    WeaponFx w;
+    switch (model) {
+    case 0:  // 坦克：单发炮弹，快而重的曳光，命中炸一小片
+        w.burst = 1;
+        w.period = 2.5f;
+        w.speed = 620.0f;
+        w.minFlight = 0.16f;
+        w.maxFlight = 0.40f;
+        w.kind = 1;
+        w.width = 5.4f;
+        w.head = 12.0f;
+        w.muzzle = 1.7f;
+        w.impact = 0.62f;
+        w.shake = 0.5f;
+        w.color = QVector3D(1.0f, 0.80f, 0.34f);
+        break;
+    case 1:  // 装甲车：连发机枪
+        w.burst = 6;
+        w.gap = 0.075f;
+        w.period = 1.7f;
+        w.speed = 560.0f;
+        w.minFlight = 0.09f;
+        w.maxFlight = 0.26f;
+        w.kind = 0;
+        w.width = 2.3f;
+        w.head = 7.0f;
+        w.spread = 2.2f;
+        w.muzzle = 0.85f;
+        w.impact = 0.10f;
+        w.color = QVector3D(1.0f, 0.86f, 0.40f);
+        break;
+    case 2:  // 自行火炮：单发高抛物线榴弹
+        w.burst = 1;
+        w.period = 3.4f;
+        w.speed = 260.0f;
+        w.minFlight = 1.1f;
+        w.maxFlight = 2.1f;
+        w.arcFactor = 0.30f;
+        w.arcBase = 26.0f;
+        w.kind = 2;
+        w.width = 4.0f;
+        w.head = 9.0f;
+        w.impact = 1.15f;
+        w.shake = 0.8f;
+        w.color = QVector3D(1.0f, 0.72f, 0.30f);
+        break;
+    case 3:  // 火箭车：全屏都能看到的抛物线齐射，这是最要紧的一档
+        w.burst = 6;
+        w.gap = 0.13f;
+        w.period = 4.6f;
+        w.speed = 300.0f;
+        w.minFlight = 1.3f;
+        w.maxFlight = 2.4f;
+        w.arcFactor = 0.34f;
+        w.arcBase = 30.0f;
+        w.kind = 2;
+        w.width = 5.0f;
+        w.head = 10.0f;
+        w.spread = 6.0f;
+        w.muzzle = 1.25f;
+        w.impact = 1.45f;
+        w.shake = 1.25f;
+        w.color = QVector3D(1.0f, 0.66f, 0.26f);
+        break;
+    case 4:  // 反坦克导弹：两发，低弧线
+        w.burst = 2;
+        w.gap = 0.35f;
+        w.period = 2.6f;
+        w.speed = 300.0f;
+        w.minFlight = 0.55f;
+        w.maxFlight = 1.2f;
+        w.arcFactor = 0.12f;
+        w.arcBase = 8.0f;
+        w.kind = 2;
+        w.width = 3.6f;
+        w.head = 8.0f;
+        w.impact = 0.85f;
+        w.shake = 0.55f;
+        w.color = QVector3D(1.0f, 0.78f, 0.36f);
+        break;
+    case 6:  // 步兵：三连发步枪
+        w.burst = 3;
+        w.gap = 0.085f;
+        w.period = 1.45f;
+        w.speed = 470.0f;
+        w.minFlight = 0.10f;
+        w.maxFlight = 0.34f;
+        w.kind = 0;
+        w.width = 1.8f;
+        w.head = 5.5f;
+        w.spread = 1.6f;
+        w.muzzle = 0.55f;
+        w.impact = 0.08f;
+        w.color = QVector3D(1.0f, 0.90f, 0.52f);
+        break;
+    case 8:
+    case 9:  // 飞机/无人机：短点射
+        w.burst = 3;
+        w.gap = 0.07f;
+        w.period = 1.1f;
+        w.speed = 640.0f;
+        w.minFlight = 0.08f;
+        w.maxFlight = 0.20f;
+        w.width = 2.6f;
+        w.head = 8.0f;
+        w.spread = 2.6f;
+        w.muzzle = 0.7f;
+        w.impact = 0.12f;
+        w.color = QVector3D(1.0f, 0.84f, 0.42f);
+        break;
+    default:  // 工兵、雷达、矿车等：不打
+        w.burst = 0;
+        break;
+    }
+    return w;
+}
+
+// 地面烧灼痕迹：爆炸和炮弹落点在地面留一块焦黑，十几秒里慢慢淡掉。
+struct Scorch {
+    QVector3D pos;
+    float size = 10.0f;
+    float life = 0.0f;
+    float maxLife = 14.0f;
+};
+
+// 瞬时点光源：炮口焰和爆炸在地上、车体上投下的那一闪
+struct FlashPulse {
+    QVector3D pos;
+    QVector3D color;
+    float life = 0.0f;
+    float maxLife = 0.11f;
+    float power = 1.0f;
+    float range = 40.0f;
 };
 
 struct Wreck {
@@ -1070,6 +1426,10 @@ public:
         if (m_fxTex != 0) {
             glDeleteTextures(1, &m_fxTex);
         }
+        if (m_groundTex != 0) {
+            glDeleteTextures(1, &m_groundTex);
+            m_groundTex = 0;
+        }
         if (m_visTex != 0) {
             glDeleteTextures(1, &m_visTex);
         }
@@ -1116,6 +1476,7 @@ public:
                 r.type = u.type;
                 r.targetId = u.targetId;
                 r.speed = 0.0f;
+                r.shotsFired = u.shotsFired;   // 新出场的单位不用补画之前的开火
                 it = m_ru.insert(u.id, r);
             } else {
                 RenderUnit &r = it.value();
@@ -1130,6 +1491,11 @@ public:
                 r.ammo = u.ammo;
                 r.type = u.type;
                 r.targetId = u.targetId;
+                // 快照里累计开火次数增加了，就排上一轮齐射特效
+                if (u.shotsFired > r.shotsFired) {
+                    r.pendingShots = qMin(2, r.pendingShots + (u.shotsFired - r.shotsFired));
+                    r.shotsFired = u.shotsFired;
+                }
                 r.alive = true;
             }
         }
@@ -1153,6 +1519,21 @@ public:
             m_wrecks.push_back(w);
             m_ru.remove(id);
             m_fireCd.remove(id);
+        }
+        // 记下每个射手的瞄准点：目标可能在同一刷新里被打掉，特效仍要打向它最后的位置。
+        for (const SimUnit &u : units) {
+            const auto it = m_ru.find(u.id);
+            if (it == m_ru.end() || u.targetId.isEmpty()) {
+                continue;
+            }
+            const auto tit = m_ru.constFind(u.targetId);
+            if (tit == m_ru.constEnd()) {
+                continue;
+            }
+            RenderUnit &r = it.value();
+            const int tm = qBound(0, tit.value().model, 9);
+            r.aimPoint = tit.value().pos + QVector3D(0, kUnitSize[tm] * 0.35f, 0);
+            r.hasAim = true;
         }
         for (const QString &id : m_selection) {
             if (!m_ru.contains(id)) {
@@ -1207,9 +1588,11 @@ public:
         p.to = to;
         p.duration = 0.32f;
         p.kind = 0;
+        p.width = 2.2f;
+        p.head = 7.0f;
         p.color = QVector3D(1.0f, 0.86f, 0.42f);
         m_shots.push_back(p);
-        spawnMuzzle(from, p.color);
+        spawnMuzzle(from, (to - from).normalized(), 0.7f, false);
     }
 
     void addExplosion(const QVector3D &pos) override { spawnExplosion(pos, 1.0f); }
@@ -1341,15 +1724,21 @@ uniform vec3 uSunDir; uniform vec3 uSunColor;
 uniform vec3 uSkyColor; uniform vec3 uGroundColor; uniform vec3 uHazeColor;
 uniform vec3 uCamPos;
 uniform sampler2D uVis;
+uniform sampler2D uGround;
 uniform sampler2DShadow uShadow;
 uniform mat4 uLightVP;
 uniform float uShadowTexel;
 uniform vec2 uMapMin; uniform vec2 uMapSize;
 uniform float uFogOn;
+uniform float uTime;
 uniform float uAlpha;
 uniform float uDetail;
 uniform float uVehicle;
 uniform vec4 uOverride;
+uniform vec3 uFlashPos;
+uniform vec3 uFlashColor;
+uniform float uFlashPower;
+uniform float uFlashRange;
 out vec4 FragColor;
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise2(vec2 p){
@@ -1379,9 +1768,31 @@ void main(){
   vec3 col = vC * (amb + uSunColor * ndl * sh);
   // 载具补一盏弱补光：背光面只剩环境光会黑成一整块，看不出形体
   col += vC * (0.15 * (uVehicle > 0.5 ? 1.0 : 0.0));
+  // 植被/建筑也给一点环境补光，树干和树冠背光面不至于纯黑
+  col += vC * (0.10 * (uDetail < 0.5 && uVehicle < 0.5 ? 1.0 : 0.0));
+  // 炮口焰/爆炸的瞬时点光：车体、地面和植被被照亮一瞬，是战斗质感的一半
+  if (uFlashPower > 0.001) {
+    vec3 fd = uFlashPos - vW;
+    float fdist = length(fd);
+    float att = clamp(1.0 - fdist / max(1.0, uFlashRange), 0.0, 1.0);
+    att *= att;
+    float fnl = max(dot(n, fd / max(fdist, 0.001)), 0.0) * 0.7 + 0.3;
+    col += vC * uFlashColor * (uFlashPower * att * fnl);
+  }
   if (uDetail > 0.5) {
     float g = vnoise2(vW.xz * 0.85) * 0.55 + vnoise2(vW.xz * 3.1) * 0.30 + vnoise2(vW.xz * 7.3) * 0.15;
     col *= 0.87 + 0.26 * g;
+    // 三平面细节贴图：坡面上按法线权重混三个投影，避免拉伸
+    vec3 tw = abs(n);
+    tw /= (tw.x + tw.y + tw.z + 0.0001);
+    const float scale = 0.055;
+    vec3 gt = texture(uGround, vW.zy * scale).rgb * tw.x
+            + texture(uGround, vW.xz * scale).rgb * tw.y
+            + texture(uGround, vW.xy * scale).rgb * tw.z;
+    vec3 gf = texture(uGround, vW.xz * 0.23 + vec2(0.37, 0.61)).rgb;
+    col *= 0.80 + 0.34 * gt.r;
+    col *= 1.0 + (gt.g - 0.45) * 0.30 + (gf.g - 0.45) * 0.16;
+    col += vec3(0.020, 0.026, 0.010) * smoothstep(0.55, 1.0, gt.b) * 0.9;
     float speck = smoothstep(0.80, 0.96, vnoise2(vW.xz * 5.5));
     col += vec3(0.018, 0.032, 0.006) * speck;
   }
@@ -1403,10 +1814,20 @@ void main(){
   if (uFogOn > 0.5) {
     vec2 uv = (vW.xz - uMapMin) / uMapSize;
     float vis = texture(uVis, uv).r;
-    vec3 unexplored = col * 0.14 + uHazeColor * 0.055;
-    vec3 explored = col * 0.48 + uHazeColor * 0.04;
-    col = vis < 0.5 ? mix(unexplored, explored, vis * 2.0)
-                    : mix(explored, col, (vis - 0.5) * 2.0);
+    // 三条边界都用低频噪声抖开，避免迷雾边缘露出规则的圆形插值带
+    float n = vnoise2(vW.xz * 0.052 + vec2(uTime * 0.040, 0.0)) * 0.62
+            + vnoise2(vW.xz * 0.163) * 0.38;
+    float lit = smoothstep(0.34, 0.68, vis + (n - 0.5) * 0.40);
+    float mem = smoothstep(0.08, 0.38, vis + (n - 0.5) * 0.30);
+    // 记忆区（看过但当前没视野）：压暗、去饱和、偏冷蓝
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 memory = mix(vec3(lum), col, 0.55) * 0.50 + vec3(0.028, 0.040, 0.050);
+    // 未探索：冷灰蓝雾幕，慢速流动的云层，地面只透一点点轮廓
+    float drift = vnoise2(vW.xz * 0.011 + vec2(uTime * 0.013, uTime * 0.008)) * 0.7
+                + vnoise2(vW.xz * 0.031 - vec2(uTime * 0.020, 0.0)) * 0.3;
+    vec3 shroud = vec3(0.040, 0.049, 0.062) + vec3(0.030, 0.036, 0.048) * drift;
+    shroud += col * 0.055;
+    col = mix(mix(shroud, memory, mem), col, lit);
   }
   float d = length(vW.xz - uCamPos.xz);
   col = mix(col, uHazeColor * 0.85, clamp((d - 420.0) / 760.0, 0.0, 0.48));
@@ -1669,6 +2090,7 @@ void main(){
 
         // ---- 纹理 ----
         m_fxTex = makeFxAtlas(this);
+        m_groundTex = makeGroundTex(this);
 
         m_visW = 160;
         m_visH = 96;
@@ -1687,13 +2109,42 @@ void main(){
             const char *path;
         };
         const PropDef propDefs[10] = {
-            {"models/props/v_tree.obj"},  {"models/props/v_rock.obj"},  {"models/props/v_house.obj"},
+            {nullptr},                    {"models/props/v_rock.obj"},  {"models/props/v_house.obj"},
             {"models/props/v_grass.obj"}, {"models/props/v_bush.obj"},  {"models/props/house2.obj"},
             {"models/props/house3.obj"},  {"models/props/barrel.obj"},  {"models/props/crate.obj"},
             {"models/props/fence.obj"},
         };
         for (int i = 0; i < 10; ++i) {
+            if (!propDefs[i].path) {
+                continue;
+            }
             loadObj(asset(QString::fromLatin1(propDefs[i].path)), m_propModels[i]);
+        }
+        // 三种树：阔叶两种姿态、针叶、枯树。原来的 v_tree.obj 是一整团糊在一起的
+        // 低模，换成分叉树干 + 分离树冠之后，顺光逆光都能看出层次。
+        {
+            struct TreeSpec {
+                int model;
+                int kind;   // 0 阔叶 1 针叶 2 枯树
+                unsigned seed;
+            };
+            const TreeSpec trees[] = {
+                {0, 0, 3u}, {10, 1, 7u}, {11, 2, 11u}, {12, 0, 19u},
+            };
+            for (const TreeSpec &t : trees) {
+                VBuild b;
+                if (t.kind == 0) {
+                    buildBroadleaf(b, t.seed);
+                } else if (t.kind == 1) {
+                    buildConifer(b, t.seed);
+                } else {
+                    buildDeadTree(b, t.seed);
+                }
+                VBuild empty;
+                Rig none;
+                MeshData unused;
+                finishVehicle(b, empty, none, none, m_propModels[size_t(t.model)], unused);
+            }
         }
 
         // 地面载具和步兵全用程序化模型：车体/炮塔分开，炮塔能独立转向。
@@ -1890,10 +2341,34 @@ void main(){
         m_worldProg.setUniformValue("uMapSize", QVector2D(terrain::kMaxX - terrain::kMinX,
                                                           terrain::kMaxZ - terrain::kMinZ));
         m_worldProg.setUniformValue("uFogOn", m_fog ? 1.0f : 0.0f);
+        // 炮口焰/爆炸的瞬时点光：取此刻最强的一盏
+        {
+            QVector3D flashPos(0.0f, 0.0f, 0.0f), flashColor(1.0f, 1.0f, 1.0f);
+            float flashPower = 0.0f, flashRange = 1.0f;
+            for (const FlashPulse &f : m_flashes) {
+                const float k = 1.0f - qBound(0.0f, f.life / std::max(0.01f, f.maxLife), 1.0f);
+                const float p = f.power * k * k;
+                if (p > flashPower) {
+                    flashPower = p;
+                    flashPos = f.pos;
+                    flashColor = f.color;
+                    flashRange = f.range;
+                }
+            }
+            m_worldProg.setUniformValue("uFlashPos", flashPos);
+            m_worldProg.setUniformValue("uFlashColor", flashColor);
+            m_worldProg.setUniformValue("uFlashPower", flashPower);
+            m_worldProg.setUniformValue("uFlashRange", flashRange);
+        }
+        m_worldProg.setUniformValue("uTime", m_time);
         m_worldProg.setUniformValue("uAlpha", 1.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
         m_worldProg.setUniformValue("uVis", 0);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, m_groundTex);
+        m_worldProg.setUniformValue("uGround", 2);
+        glActiveTexture(GL_TEXTURE0);
         m_worldProg.setUniformValue("uDetail", 0.0f);
         m_worldProg.setUniformValue("uVehicle", 0.0f);
         m_worldProg.setUniformValue("uScaleMul", 1.0f);
@@ -1948,6 +2423,7 @@ void main(){
         m_worldProg.bind();
         m_worldProg.setUniformValue("uVP", vp);
         m_worldProg.setUniformValue("uFogOn", m_fog ? 1.0f : 0.0f);
+        m_worldProg.setUniformValue("uFlashPower", 0.0f);
         m_worldProg.setUniformValue("uAlpha", 1.0f);
         m_worldProg.setUniformValue("uDetail", 0.0f);
         m_worldProg.setUniformValue("uInfantry", 0.0f);
@@ -1958,7 +2434,7 @@ void main(){
         m_worldProg.setUniformValue("uRecoilInf", 0.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < kPropModelCount; ++i) {
             drawMesh(this, m_propModels[size_t(i)], m_propInst[size_t(i)]);
         }
         drawMesh(this, m_bigMtn, m_bigMtnInst);
@@ -2484,14 +2960,27 @@ private:
         const float pitchRad = qDegreesToRadians(m_pitch);
         const QVector3D dir(std::cos(pitchRad) * std::cos(yawRad), std::sin(pitchRad),
                             std::cos(pitchRad) * std::sin(yawRad));
-        m_eye = m_target + dir * 900.0f;
+        QVector3D eye = m_target + dir * 900.0f;
+        QVector3D look = m_target;
+        // 屏幕震动：眼和视线同向平移，画面整体抖，透视不变。
+        // 用几条不同频率的正弦叠加，比纯随机更顺，也不会一帧一跳。
+        if (m_shake > 0.001f) {
+            const float t = m_time;
+            const float s = m_shake;
+            const QVector3D off((std::sin(t * 47.0f) + 0.6f * std::sin(t * 89.0f)) * s,
+                                (std::sin(t * 61.0f + 1.3f) + 0.6f * std::sin(t * 41.0f)) * s * 0.55f,
+                                (std::sin(t * 53.0f + 2.1f) + 0.6f * std::sin(t * 73.0f)) * s);
+            eye += off;
+            look += off;
+        }
+        m_eye = eye;
 
         QMatrix4x4 proj;
         const float halfH = m_zoom;
         const float halfW = m_zoom * m_aspect;
         proj.ortho(-halfW, halfW, -halfH, halfH, 1.0f, 2600.0f);
         QMatrix4x4 view;
-        view.lookAt(m_eye, m_target, QVector3D(0, 1, 0));
+        view.lookAt(eye, look, QVector3D(0, 1, 0));
 
         const QVector3D fwd = (m_target - m_eye).normalized();
         m_right = QVector3D::crossProduct(fwd, QVector3D(0, 1, 0)).normalized();
@@ -2697,6 +3186,28 @@ private:
         updateShots(dt);
         updateParticles(dt);
 
+        // 震动与动光衰减：指数收敛，最后几帧直接归零，免得一直抖
+        m_shake *= std::exp(-dt * 6.5f);
+        if (m_shake < 0.02f) {
+            m_shake = 0.0f;
+        }
+        for (size_t i = 0; i < m_flashes.size();) {
+            m_flashes[i].life += dt;
+            if (m_flashes[i].life >= m_flashes[i].maxLife) {
+                m_flashes.erase(m_flashes.begin() + long(i));
+            } else {
+                ++i;
+            }
+        }
+        for (size_t i = 0; i < m_scorches.size();) {
+            m_scorches[i].life += dt;
+            if (m_scorches[i].life >= m_scorches[i].maxLife) {
+                m_scorches.erase(m_scorches.begin() + long(i));
+            } else {
+                ++i;
+            }
+        }
+
         for (size_t i = 0; i < m_wrecks.size();) {
             if (m_wrecks[i].model == 6 || m_wrecks[i].model == 7) {
                 m_wrecks[i].fall = qMin(1.0f, m_wrecks[i].fall + dt / 0.65f);
@@ -2719,90 +3230,124 @@ private:
     }
 
     void autoFire(float dt) {
+        Q_UNUSED(dt);
         for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
             RenderUnit &u = it.value();
-            if (u.targetId.isEmpty() || !u.alive) {
+            // 开火由 sim 的射击事件驱动：这一步真的打了几发，就画几次齐射。
+            // 之前按冷却时间轮询目标，而交火窗口常常只有一两步，绝大多数炮弹都没被画出来。
+            if (u.pendingShots <= 0 || !u.alive) {
                 continue;
             }
-            if (!m_ru.contains(u.targetId)) {
+            --u.pendingShots;
+            const bool targetVisible =
+                m_ru.contains(u.targetId) && unitVisible(m_ru.value(u.targetId));
+            if (!unitVisible(u) && !targetVisible) {
                 continue;
             }
-            const RenderUnit &t = m_ru.value(u.targetId);
-            if (!t.alive || !unitVisible(u)) {
-                continue;
-            }
-            float &cd = m_fireCd[u.id];
-            cd -= dt;
-            if (cd > 0.0f) {
-                continue;
-            }
-            float period = 0.75f;
-            float duration = 0.28f;
-            float arc = 0.0f;
-            int kind = 0;
-            QVector3D color(1.0f, 0.88f, 0.45f);
-            switch (u.model) {
-            case 0: period = 0.85f; duration = 0.26f; break;                       // 坦克
-            case 1: period = 0.42f; duration = 0.20f; break;                       // 装甲
-            case 2: period = 2.4f; duration = 1.35f; arc = 0.55f; kind = 2;        // 火炮：导弹 + 尾迹
-                break;
-            case 3: period = 2.8f; duration = 1.55f; arc = 0.45f; kind = 2;        // 火箭炮
-                break;
-            case 4: period = 1.8f; duration = 0.95f; kind = 2;                     // 反坦克/防空
-                break;
-            case 6: period = 0.45f; duration = 0.22f; break;                        // 步兵
-            case 7: continue;                                                        // 工兵
-            case 8:
-            case 9: period = 0.9f; duration = 0.35f; break;                          // 飞机
-            default: break;
-            }
-            cd = period * (0.85f + 0.3f * float(std::rand() % 100) / 100.0f);
-
-            Projectile p;
             const int m = qBound(0, u.model, 9);
+            const WeaponFx w = weaponFxFor(m);
+            if (w.burst <= 0) {
+                continue;
+            }
+
+            // 炮口位置：有炮塔的从炮管口出，步兵从身体高度出
+            QVector3D muzzle;
             if (m_vehicleRig[size_t(m)].hasTurret) {
-                // 从炮口打出，后坐跟着炮塔走
                 const Rig &rig = m_vehicleRig[size_t(m)];
                 const float tt = qDegreesToRadians(u.turretYaw);
                 const float size = kUnitSize[m];
-                p.from = turretOrigin(u, m) +
-                         QVector3D(std::cos(tt) * rig.muzzleX, rig.muzzleY, std::sin(tt) * rig.muzzleX) *
-                             size;
-                u.recoil = 1.0f;
+                muzzle = turretOrigin(u, m) +
+                         QVector3D(std::cos(tt) * rig.muzzleX, rig.muzzleY, std::sin(tt) * rig.muzzleX) * size;
             } else {
-                if (u.model == 6) { u.recoil = 1.0f; }
-                const float h = kUnitSize[m] * 0.45f;
-                p.from = u.pos + QVector3D(0, h, 0);
+                muzzle = u.pos + QVector3D(0, kUnitSize[m] * 0.45f, 0);
             }
-            p.to = t.pos + QVector3D(0, kUnitSize[t.model] * 0.35f, 0);
-            p.duration = duration;
-            p.arc = arc;
-            p.kind = kind;
-            p.color = color;
-            m_shots.push_back(p);
-            spawnMuzzle(p.from, color);
+            u.recoil = 1.0f;
+
+            // 瞄准点：目标还在就打目标；同一步里被击毁的话，打它最后所在的位置。
+            QVector3D aim;
+            if (m_ru.contains(u.targetId) && m_ru.value(u.targetId).alive) {
+                const RenderUnit &t = m_ru.value(u.targetId);
+                aim = t.pos + QVector3D(0, kUnitSize[qBound(0, t.model, 9)] * 0.35f, 0);
+            } else if (u.hasAim) {
+                aim = u.aimPoint;
+            } else {
+                continue;
+            }
+            const float dist = (aim - muzzle).length();
+            const float flight = qBound(w.minFlight, dist / std::max(1.0f, w.speed), w.maxFlight);
+            // 抛物线弧顶按距离算：近距离是淡淡一条弧线，远距离才会抛得又高又好看
+            const float peak = w.arcFactor * dist + w.arcBase;
+
+            // 整个点射一次排好，按间隔依次出膛；枪口焰、后坐、音效跟着每一发
+            for (int b = 0; b < w.burst; ++b) {
+                PendingShot ps;
+                ps.from = muzzle;
+                ps.delay = float(b) * w.gap;
+                const float sp = w.spread;
+                ps.to = aim + QVector3D(float(std::rand() % 2001 - 1000) / 1000.0f * sp,
+                                        float(std::rand() % 2001 - 1000) / 1000.0f * sp * 0.35f,
+                                        float(std::rand() % 2001 - 1000) / 1000.0f * sp);
+                ps.flight = flight * (0.92f + 0.16f * float(std::rand() % 100) / 100.0f);
+                ps.peak = peak;
+                ps.width = w.width;
+                ps.head = w.head;
+                ps.impact = w.impact;
+                ps.muzzle = w.muzzle;
+                ps.shake = w.shake;
+                ps.kind = w.kind;
+                ps.color = w.color;
+                m_pending.push_back(ps);
+            }
         }
     }
 
     void updateShots(float dt) {
+        // 点射排队：到点才真正出膛，枪口焰和后坐都跟着这一发走
+        for (size_t i = 0; i < m_pending.size();) {
+            PendingShot &ps = m_pending[i];
+            ps.delay -= dt;
+            if (ps.delay > 0.0f) {
+                ++i;
+                continue;
+            }
+            Projectile s;
+            s.from = ps.from;
+            s.to = ps.to;
+            s.duration = std::max(0.05f, ps.flight);
+            s.peak = ps.peak;
+            s.arc = ps.peak / 34.0f;
+            s.kind = ps.kind;
+            s.width = ps.width;
+            s.head = ps.head;
+            s.impact = ps.impact;
+            s.shake = ps.shake;
+            s.color = ps.color;
+            m_shots.push_back(s);
+            const QVector3D dir = (ps.to - ps.from).normalized();
+            spawnMuzzle(ps.from, dir, ps.muzzle, ps.kind >= 1);
+            m_pending.erase(m_pending.begin() + long(i));
+        }
+
         for (size_t i = 0; i < m_shots.size();) {
             Projectile &s = m_shots[i];
             s.t += dt / std::max(0.05f, s.duration);
             if (s.kind == 2) {
+                // 导弹尾迹：一团团排开的灰烟，比点状拖尾更像“飞过去了一条线”
                 s.trail -= dt;
                 if (s.trail <= 0.0f) {
-                    s.trail = 0.035f;
+                    s.trail = 0.028f;
                     const QVector3D pos = shotPos(s);
                     Particle p;
                     p.pos = pos;
-                    p.vel = QVector3D(0, 1.5f, 0);
-                    p.maxLife = 0.55f;
+                    p.vel = QVector3D(float(std::rand() % 7 - 3) * 0.35f, 1.2f,
+                                      float(std::rand() % 7 - 3) * 0.35f);
+                    p.maxLife = 0.9f;
                     p.life = 0.0f;
-                    p.size0 = 1.0f;
-                    p.size1 = 3.6f;
-                    p.c0 = QVector3D(0.72f, 0.72f, 0.72f);
-                    p.c1 = QVector3D(0.55f, 0.55f, 0.55f);
-                    p.a0 = 0.45f;
+                    p.size0 = 2.6f;
+                    p.size1 = 8.5f;
+                    p.c0 = QVector3D(0.80f, 0.78f, 0.74f);
+                    p.c1 = QVector3D(0.52f, 0.51f, 0.49f);
+                    p.a0 = 0.55f;
                     p.a1 = 0.0f;
                     p.tile = 2;
                     p.additive = false;
@@ -2810,7 +3355,7 @@ private:
                 }
             }
             if (s.t >= 1.0f) {
-                spawnImpact(s.to, s.kind, s.color);
+                spawnImpact(s.to, s.kind, s.impact, s.shake);
                 m_shots.erase(m_shots.begin() + long(i));
             } else {
                 ++i;
@@ -2821,7 +3366,7 @@ private:
     QVector3D shotPos(const Projectile &s) const {
         const float t = qBound(0.0f, s.t, 1.0f);
         QVector3D p = s.from + (s.to - s.from) * t;
-        p.setY(p.y() + s.arc * 4.0f * t * (1.0f - t) * 34.0f);
+        p.setY(p.y() + s.peak * 4.0f * t * (1.0f - t));
         return p;
     }
 
@@ -2840,39 +3385,104 @@ private:
         }
     }
 
-    void spawnMuzzle(const QVector3D &pos, const QVector3D &color) {
+    // 炮口焰：核心闪光 + 沿枪管拉长的一层 + 前喷的烟 + 火花，再补一盏瞬时点光，
+    // 让炮塔、车体和脚下的地面真的被照亮一瞬——这一下比单纯的贴片亮光值钱。
+    void spawnMuzzle(const QVector3D &pos, const QVector3D &dir, float scale, bool heavy) {
+        const float s = qMax(0.4f, scale);
         Particle f;
         f.pos = pos;
-        f.maxLife = 0.09f;
-        f.size0 = 8.5f;
-        f.size1 = 2.5f;
-        f.c0 = QVector3D(1.0f, 0.95f, 0.65f);
-        f.c1 = color;
+        f.maxLife = 0.075f;
+        f.size0 = 9.0f * s;
+        f.size1 = 2.8f * s;
+        f.c0 = QVector3D(1.0f, 0.95f, 0.68f);
+        f.c1 = QVector3D(1.0f, 0.72f, 0.30f);
         f.a0 = 1.0f;
         f.a1 = 0.0f;
         f.tile = 1;
         f.additive = true;
         m_parts.push_back(f);
 
-        Particle s;
-        s.pos = pos;
-        s.vel = QVector3D(0, 2.0f, 0);
-        s.maxLife = 0.45f;
-        s.size0 = 2.0f;
-        s.size1 = 6.0f;
-        s.c0 = QVector3D(0.62f, 0.62f, 0.60f);
-        s.c1 = QVector3D(0.48f, 0.48f, 0.46f);
-        s.a0 = 0.32f;
-        s.a1 = 0.0f;
-        s.tile = 2;
-        s.additive = false;
-        m_parts.push_back(s);
+        // 顺着枪管方向拉长的一束焰
+        Particle cone;
+        cone.pos = pos + dir * (4.0f * s);
+        cone.maxLife = 0.09f;
+        cone.size0 = 4.5f * s;
+        cone.size1 = 15.0f * s;
+        cone.stretch = 2.6f;
+        cone.angle =
+            std::atan2(QVector3D::dotProduct(dir, m_up), QVector3D::dotProduct(dir, m_right));
+        cone.useAngle = true;
+        cone.c0 = QVector3D(1.0f, 0.90f, 0.55f);
+        cone.c1 = QVector3D(1.0f, 0.58f, 0.16f);
+        cone.a0 = 0.80f;
+        cone.a1 = 0.0f;
+        cone.tile = 1;
+        cone.additive = true;
+        m_parts.push_back(cone);
+
+        // 前喷的烟
+        Particle sm;
+        sm.pos = pos + dir * (2.0f * s);
+        sm.vel = dir * (9.0f * s) + QVector3D(0, 1.6f, 0);
+        sm.maxLife = 0.55f + 0.2f * s;
+        sm.size0 = 2.0f * s;
+        sm.size1 = 8.0f * s;
+        sm.c0 = QVector3D(0.68f, 0.66f, 0.62f);
+        sm.c1 = QVector3D(0.46f, 0.45f, 0.43f);
+        sm.a0 = 0.34f;
+        sm.a1 = 0.0f;
+        sm.tile = 2;
+        sm.additive = false;
+        m_parts.push_back(sm);
+
+        // 火花
+        for (int i = 0; i < 3; ++i) {
+            Particle p;
+            p.pos = pos;
+            const float a = float(std::rand() % 628) * 0.01f;
+            p.vel = dir * (12.0f + float(std::rand() % 14)) +
+                    QVector3D(std::cos(a) * 3.0f, 2.0f + float(std::rand() % 4), std::sin(a) * 3.0f);
+            p.gravity = 22.0f;
+            p.maxLife = 0.18f + float(std::rand() % 12) * 0.01f;
+            p.size0 = 1.5f * s;
+            p.size1 = 0.3f;
+            p.c0 = QVector3D(1.0f, 0.92f, 0.55f);
+            p.c1 = QVector3D(1.0f, 0.42f, 0.08f);
+            p.tile = 1;
+            p.additive = true;
+            m_parts.push_back(p);
+        }
+
+        // 动光：枪弹只照亮枪口一圈，炮弹能把整台车和脚下的地映亮
+        addFlash(pos, heavy ? 2.6f * s : 0.55f * s, (heavy ? 46.0f : 16.0f) * s,
+                 heavy ? QVector3D(1.0f, 0.78f, 0.45f) : QVector3D(1.0f, 0.85f, 0.55f));
     }
 
-    void spawnImpact(const QVector3D &pos, int kind, const QVector3D &color) {
-        (void)color;
+    void addFlash(const QVector3D &pos, float power, float range, const QVector3D &color) {
+        FlashPulse f;
+        f.pos = pos;
+        f.color = color;
+        f.life = 0.0f;
+        f.maxLife = 0.11f;
+        f.power = power;
+        f.range = range;
+        m_flashes.push_back(f);
+        if (m_flashes.size() > 32) {
+            m_flashes.erase(m_flashes.begin());
+        }
+    }
+
+    // 屏幕震动按离镜头中心的距离衰减：远处炸开只是轻轻一颤，近处才晃得厉害
+    void addShake(const QVector3D &pos, float amount) {
+        const float d = (pos - m_target).length();
+        const float fall = qBound(0.0f, 1.0f - d / 420.0f, 1.0f);
+        m_shake = qMax(m_shake, amount * fall);
+    }
+
+    void spawnImpact(const QVector3D &pos, int kind, float scale, float shake) {
         if (kind == 0) {
-            for (int i = 0; i < 4; ++i) {
+            // 枪弹：几颗火花 + 一小团土，不炸
+            for (int i = 0; i < 3; ++i) {
                 Particle p;
                 p.pos = pos;
                 const float a = float(std::rand() % 628) * 0.01f;
@@ -2901,7 +3511,8 @@ private:
             m_parts.push_back(s);
             return;
         }
-        spawnExplosion(pos, kind == 1 ? 1.0f : 0.7f);
+        spawnExplosion(pos, scale);
+        addShake(pos, shake);
     }
 
     void spawnExplosion(const QVector3D &pos, float scale) {
@@ -2982,6 +3593,39 @@ private:
         ring.tile = 3;
         ring.additive = true;
         m_parts.push_back(ring);
+
+        // 动光：爆炸把整片地面和车体点亮一下
+        addFlash(pos, 3.2f * scale, 70.0f * scale, QVector3D(1.0f, 0.72f, 0.34f));
+
+        // 碎块：几块带重力的暗色碎片，爆炸才有“有东西被炸开了”的实感
+        for (int i = 0; i < 7; ++i) {
+            Particle p;
+            p.pos = pos + QVector3D(float(std::rand() % 5 - 2), 1.0f, float(std::rand() % 5 - 2));
+            const float a = float(std::rand() % 628) * 0.01f;
+            const float r = 9.0f + float(std::rand() % 14);
+            p.vel = QVector3D(std::cos(a) * r, 9.0f + float(std::rand() % 12), std::sin(a) * r);
+            p.gravity = 30.0f;
+            p.maxLife = 0.55f + float(std::rand() % 25) * 0.01f;
+            p.size0 = (1.6f + float(std::rand() % 10) * 0.1f) * scale;
+            p.size1 = p.size0 * 0.55f;
+            p.c0 = QVector3D(0.16f, 0.14f, 0.12f);
+            p.c1 = QVector3D(0.09f, 0.08f, 0.07f);
+            p.tile = 2;
+            p.additive = false;
+            m_parts.push_back(p);
+        }
+
+        // 地面焦痕：炸过的地方留下一块焦黑，十几秒里慢慢淡掉
+        const QVector3D g = terrain::ground(pos.x(), pos.z());
+        Scorch sc;
+        sc.pos = QVector3D(pos.x(), g.y() + 0.06f, pos.z());
+        sc.size = (7.0f + float(std::rand() % 5)) * scale;
+        sc.life = 0.0f;
+        sc.maxLife = 12.0f + float(std::rand() % 6);
+        m_scorches.push_back(sc);
+        if (m_scorches.size() > 24) {
+            m_scorches.erase(m_scorches.begin());
+        }
     }
 
     // ---------- 可见性 ----------
@@ -2996,8 +3640,8 @@ private:
         case 5: return 120.0f;   // 雷达
         case 8:
         case 9: return 110.0f;   // 飞机
-        case 2:
-        case 3: return 95.0f;    // 炮兵
+        case 3: return 200.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
+        case 2: return 130.0f;   // 自行火炮
         case 6:
         case 7: return 62.0f;    // 步兵
         default: return 78.0f;
@@ -3126,30 +3770,200 @@ private:
     // 高度取地形最低点再下压 3 个单位——曾经固定在 y=-6，
     // 而河道与湖底比这更低，结果这块平板从上方把整条河谷切平，
     // 既挡住水面，也在阴影图里盖住谷地和植被。
+    // 地图外的那一圈：不是一块平板，而是一圈崖壁斜坡接上外围荒地。
+    // 崖顶贴着地形边缘的实际高度，往下两级台阶落到最低点，颜色越远越暗，
+    // 配合雾气把视线自然地挡在地图边界上。
     void buildSkirt() {
-        const float y = m_terrainMinY - 3.0f;
-        const float v[] = {
-            -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-             900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-             900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-            -900.0f, y, -900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-             900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
-            -900.0f, y,  900.0f, 0, 1, 0, 0.150f, 0.200f, 0.110f,
+        const float baseY = m_terrainMinY - 3.0f;
+        std::vector<float> &V = m_skirtMesh.verts;
+        V.clear();
+        auto vtx = [&](float x, float y, float z, const QVector3D &n, const QVector3D &c) {
+            V.push_back(x);
+            V.push_back(y);
+            V.push_back(z);
+            V.push_back(n.x());
+            V.push_back(n.y());
+            V.push_back(n.z());
+            V.push_back(c.x());
+            V.push_back(c.y());
+            V.push_back(c.z());
         };
-        m_skirtMesh.verts.assign(v, v + sizeof(v) / sizeof(float));
-        m_skirtMesh.vertexCount = 6;
+        auto tri = [&](const QVector3D &a, const QVector3D &b, const QVector3D &c,
+                       const QVector3D &outward, const QVector3D &col) {
+            QVector3D n = QVector3D::crossProduct(b - a, c - a);
+            if (n.lengthSquared() < 1e-9f) {
+                return;
+            }
+            n.normalize();
+            if (QVector3D::dotProduct(n, outward) < 0.0f) {
+                n = -n;
+            }
+            vtx(a.x(), a.y(), a.z(), n, col);
+            vtx(b.x(), b.y(), b.z(), n, col);
+            vtx(c.x(), c.y(), c.z(), n, col);
+        };
+
+        // 地图外的荒地是一整块平板时最出戏：用低频噪声给它起伏和斑驳，
+        // 频率压低，远看才不会碎成噪点。
+        auto hash2 = [](float x, float z) {
+            const float s = std::sin(x * 127.1f + z * 311.7f) * 43758.5453f;
+            return s - std::floor(s);
+        };
+        auto noise2 = [&](float x, float z) {
+            const float xi = std::floor(x), zi = std::floor(z);
+            const float fx = x - xi, fz = z - zi;
+            const float u = fx * fx * (3.0f - 2.0f * fx);
+            const float v = fz * fz * (3.0f - 2.0f * fz);
+            const float a = hash2(xi, zi), b = hash2(xi + 1.0f, zi);
+            const float c = hash2(xi, zi + 1.0f), d = hash2(xi + 1.0f, zi + 1.0f);
+            const float ab = a + (b - a) * u, cd = c + (d - c) * u;
+            return ab + (cd - ab) * v;
+        };
+        auto distOut = [](float x, float z) {
+            const float dx = qMax(0.0f, qMax(float(terrain::kMinX) - x, x - float(terrain::kMaxX)));
+            const float dz = qMax(0.0f, qMax(float(terrain::kMinZ) - z, z - float(terrain::kMaxZ)));
+            return std::sqrt(dx * dx + dz * dz);
+        };
+
+        // ---- 崖壁：沿四条边把地形边缘垂下去，分三层做出岩层 ----
+        const QVector3D rockTop(0.152f, 0.146f, 0.126f);
+        const QVector3D rockMid(0.104f, 0.101f, 0.089f);
+        const QVector3D rockLow(0.072f, 0.075f, 0.068f);
+        const float e = float(terrain::kMaxX);      // 300
+        const float step = 7.5f;
+        auto edgePoint = [&](float along, int side, float outward) {
+            // side 0=-Z 1=+Z 2=-X 3=+X
+            switch (side) {
+            case 0: return QVector2D(along, -e - outward);
+            case 1: return QVector2D(along, e + outward);
+            case 2: return QVector2D(-e - outward, along);
+            default: return QVector2D(e + outward, along);
+            }
+        };
+        auto edgeHeight = [&](float along, int side) {
+            switch (side) {
+            case 0: return terrain::height(along, -e + 0.5f);
+            case 1: return terrain::height(along, e - 0.5f);
+            case 2: return terrain::height(-e + 0.5f, along);
+            default: return terrain::height(e - 0.5f, along);
+            }
+        };
+        auto outwardOf = [&](int side) {
+            switch (side) {
+            case 0: return QVector3D(0, 0, -1);
+            case 1: return QVector3D(0, 0, 1);
+            case 2: return QVector3D(-1, 0, 0);
+            default: return QVector3D(1, 0, 0);
+            }
+        };
+        // 崖线外扩量随位置抖动，整条边界才不会像一刀切出来的直边
+        auto wobAt = [&](float along, int side) {
+            return noise2(along * 0.017f, float(side) * 13.7f) * 0.68f
+                 + noise2(along * 0.061f, float(side) * 3.1f + 4.0f) * 0.32f;
+        };
+        for (int side = 0; side < 4; ++side) {
+            const QVector3D out = outwardOf(side);
+            for (float a = -e; a < e - 0.01f; a += step) {
+                const float a1 = qMin(e, a + step);
+                const float h0 = edgeHeight(a, side);
+                const float h1 = edgeHeight(a1, side);
+                const float w0 = wobAt(a, side);
+                const float w1 = wobAt(a1, side);
+                // 每一层的水平外扩距离
+                const float d1 = 6.0f + w0 * 7.0f, d1b = 6.0f + w1 * 7.0f;
+                const float d2 = 20.0f + w0 * 15.0f, d2b = 20.0f + w1 * 15.0f;
+                const float d3 = 38.0f + w0 * 20.0f, d3b = 38.0f + w1 * 20.0f;
+                const QVector2D p0 = edgePoint(a, side, 0.0f);
+                const QVector2D p1 = edgePoint(a1, side, 0.0f);
+                const QVector3D A0(p0.x(), h0 - 0.15f, p0.y());
+                const QVector3D A1(p1.x(), h1 - 0.15f, p1.y());
+                const QVector2D m0 = edgePoint(a, side, d1), m1 = edgePoint(a1, side, d1b);
+                const QVector2D n0 = edgePoint(a, side, d2), n1 = edgePoint(a1, side, d2b);
+                const QVector2D r0 = edgePoint(a, side, d3), r1 = edgePoint(a1, side, d3b);
+                const float yM0 = baseY + (h0 - baseY) * 0.56f;
+                const float yM1 = baseY + (h1 - baseY) * 0.56f;
+                const float yN0 = baseY + (h0 - baseY) * 0.17f;
+                const float yN1 = baseY + (h1 - baseY) * 0.17f;
+                const QVector3D B0(m0.x(), yM0, m0.y());
+                const QVector3D B1(m1.x(), yM1, m1.y());
+                const QVector3D C0(n0.x(), yN0, n0.y());
+                const QVector3D C1(n1.x(), yN1, n1.y());
+                const QVector3D D0(r0.x(), baseY, r0.y());
+                const QVector3D D1(r1.x(), baseY, r1.y());
+                // 逐段微调明度，岩壁上有深浅变化才不像一块刷平的灰墙
+                const float shade = 0.80f + 0.40f * noise2(a * 0.09f, float(side) * 5.3f);
+                const QVector3D cTop = rockTop * shade;
+                const QVector3D cMid = rockMid * (0.86f + 0.28f * shade);
+                const QVector3D cLow = rockLow * (0.90f + 0.20f * shade);
+                tri(A0, A1, B1, out, cTop);
+                tri(A0, B1, B0, out, cTop);
+                tri(B0, B1, C1, out, cMid);
+                tri(B0, C1, C0, out, cMid);
+                tri(C0, C1, D1, out, cLow);
+                tri(C0, D1, D0, out, cLow);
+            }
+        }
+
+        // ---- 外围荒地：低频起伏 + 斑驳色，远处交给大气雾 ----
+        const float xs[] = {-900.0f, -620.0f, -430.0f, -350.0f, -300.0f, 300.0f,
+                            350.0f, 430.0f, 620.0f, 900.0f};
+        const int nxs = int(sizeof(xs) / sizeof(xs[0]));
+        // 越往外抬得越高，和远山的山脚接上，地平线不再是刀切一样的一条
+        auto groundY = [&](float x, float z) {
+            const float d = distOut(x, z);
+            const float t = qBound(0.0f, (d - 210.0f) / 430.0f, 1.0f);
+            return baseY + 22.0f * t * t
+                 + (noise2(x * 0.0065f + 11.0f, z * 0.0065f + 5.0f) - 0.5f) * 9.0f * t;
+        };
+        auto groundCol = [&](float x, float z) {
+            const float d = distOut(x, z);
+            const float k = qBound(0.0f, d / 340.0f, 1.0f);
+            const float n = noise2(x * 0.013f, z * 0.013f) * 0.62f
+                          + noise2(x * 0.049f + 3.0f, z * 0.049f + 7.0f) * 0.38f;
+            QVector3D c(0.060f, 0.066f, 0.050f);
+            c *= 0.72f + 0.56f * n;
+            c *= 1.0f - 0.45f * k;
+            c += QVector3D(0.016f, 0.020f, 0.026f) * (0.50f + 0.50f * k);
+            return c;
+        };
+        for (int i = 0; i + 1 < nxs; ++i) {
+            for (int j = 0; j + 1 < nxs; ++j) {
+                const float x0 = xs[i], x1 = xs[i + 1];
+                const float z0 = xs[j], z1 = xs[j + 1];
+                const bool insideX = x0 >= -300.0f && x1 <= 300.0f;
+                const bool insideZ = z0 >= -300.0f && z1 <= 300.0f;
+                if (insideX && insideZ) {
+                    continue;
+                }
+                const QVector3D a(x0, groundY(x0, z0), z0), b(x1, groundY(x1, z0), z0);
+                const QVector3D c(x1, groundY(x1, z1), z1), d(x0, groundY(x0, z1), z1);
+                const QVector3D n(0, 1, 0);
+                // 一个格子拆成两个三角，四个角各自取色，边界处才有渐变
+                const QVector3D ca = groundCol(x0, z0), cb = groundCol(x1, z0);
+                const QVector3D cc = groundCol(x1, z1), cd = groundCol(x0, z1);
+                vtx(a.x(), a.y(), a.z(), n, ca);
+                vtx(b.x(), b.y(), b.z(), n, cb);
+                vtx(c.x(), c.y(), c.z(), n, cc);
+                vtx(a.x(), a.y(), a.z(), n, ca);
+                vtx(c.x(), c.y(), c.z(), n, cc);
+                vtx(d.x(), d.y(), d.z(), n, cd);
+            }
+        }
+        m_skirtMesh.vertexCount = int(V.size() / kVertexFloats);
+        m_skirtMesh.indices.clear();
+        m_skirtMesh.indexCount = 0;
         m_skirtInst = {0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     }
 
     void buildStaticInstances() {
         const std::vector<terrain::Plant> &plants = terrain::plants();
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < kPropModelCount; ++i) {
             m_propInst[size_t(i)].clear();
         }
         // 道具 OBJ 的顶点色是导素材时烘进去的近似色（树是黄绿、草与房子接近白色），
         // 逐型号再乘一层基色，才能得到正确的植被与建材色调。
-        static const QVector3D kPropTint[10] = {
-            QVector3D(0.30f, 0.44f, 0.16f),  // 树
+        static const QVector3D kPropTint[kPropModelCount] = {
+            QVector3D(1.00f, 1.00f, 1.00f),  // 阔叶树（顶点色已经是树色，不再上色）
             QVector3D(0.58f, 0.57f, 0.53f),  // 石
             QVector3D(0.78f, 0.68f, 0.53f),  // 房
             QVector3D(0.31f, 0.46f, 0.17f),  // 草
@@ -3159,10 +3973,13 @@ private:
             QVector3D(0.82f, 0.68f, 0.48f),  // 木桶
             QVector3D(0.80f, 0.66f, 0.45f),  // 木箱
             QVector3D(0.78f, 0.65f, 0.46f),  // 栅栏
+            QVector3D(1.00f, 1.00f, 1.00f),  // 针叶树
+            QVector3D(1.00f, 1.00f, 1.00f),  // 枯树
+            QVector3D(1.00f, 1.00f, 1.00f),  // 阔叶树变体
         };
         m_propShadowInst.clear();
         for (const terrain::Plant &p : plants) {
-            if (p.model < 0 || p.model >= 10) {
+            if (p.model < 0 || p.model >= kPropModelCount) {
                 continue;
             }
             const float tint = qBound(0.6f, p.tint, 1.25f);
@@ -3178,7 +3995,9 @@ private:
 
             // 静态接触阴影：树、房、石，草与灌木不投
             if (p.model != 3 && p.model != 4) {
-                const float s = p.scale * (p.model == 0 ? 0.72f : (p.model == 2 ? 0.9f : 0.6f));
+                const bool tree = p.model == 0 || p.model == 10 || p.model == 11 || p.model == 12;
+                const float s = p.scale * (tree ? (p.model == 10 ? 0.52f : 0.66f)
+                                                : (p.model == 2 ? 0.9f : 0.6f));
                 pushQuad(m_propShadowInst, p.pos + QVector3D(0.0f, 0.08f, 0.0f), s, s,
                          QColor(0, 0, 0, 64), p.yaw, 0);
             }
@@ -3528,7 +4347,7 @@ private:
         m_shadowProg.setUniformValue("uScaleMul", 1.0f);
         drawMesh(this, m_skirtMesh, m_skirtInst);
         drawMesh(this, m_terrainMesh, m_terrainInstance);
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < kPropModelCount; ++i) {
             drawMesh(this, m_propModels[size_t(i)], m_propInst[size_t(i)]);
         }
         drawMesh(this, m_bigMtn, m_bigMtnInst);
@@ -3611,7 +4430,7 @@ private:
     }
 
     void drawParticles(const QMatrix4x4 &vp) {
-        if (m_parts.empty()) {
+        if (m_parts.empty() && m_shots.empty() && m_scorches.empty()) {
             return;
         }
         std::vector<float> additive;
@@ -3626,34 +4445,36 @@ private:
             const QColor col(int(c.x() * 255.0f), int(c.y() * 255.0f), int(c.z() * 255.0f),
                              int(qBound(0.0f, a, 1.0f) * 255.0f));
             std::vector<float> &dst = p.additive ? additive : alpha;
-            if (p.additive) {
-                pushBillboard(dst, p.pos, size, size, col, m_time * 2.0f, p.tile);
-            } else {
-                pushBillboard(dst, p.pos, size, size, col, m_time * 0.7f, p.tile);
-            }
+            const float rot = p.useAngle ? p.angle : (p.additive ? m_time * 2.0f : m_time * 0.7f);
+            pushBillboard(dst, p.pos, size, size * p.stretch, col, rot, p.tile);
         }
 
         // 弹道：世界空间曳光，沿速度方向拉长，能被地形和建筑挡住
         for (const Projectile &sh : m_shots) {
             const QVector3D head = shotPos(sh);
             Projectile backShot = sh;
-            backShot.t = qBound(0.0f, sh.t - 0.16f, 1.0f);
+            backShot.t = qBound(0.0f, sh.t - (sh.kind == 2 ? 0.16f : 0.26f), 1.0f);
             const QVector3D tail = shotPos(backShot);
             const QVector3D v = head - tail;
-            const float len = qMax(6.0f, v.length());
+            const float len = qMax(5.0f, v.length());
             const float ang = std::atan2(QVector3D::dotProduct(v, m_up),
                                          QVector3D::dotProduct(v, m_right));
-            const bool missile = sh.kind == 2;
-            const QColor trail(missile ? 224 : 255, missile ? 222 : 206, missile ? 214 : 118,
-                               missile ? 56 : 140);
-            pushBillboard(additive, (head + tail) * 0.5f, len, missile ? 5.0f : 3.0f, trail, ang, 1);
-            // 弹头：两层叠加，HDR 里才有“亮点”而不是贴纸
-            pushBillboard(additive, head, 9.0f, 9.0f, QColor(255, 208, 120, 220), 0.0f, 1);
-            pushBillboard(additive, head, 4.2f, 4.2f, QColor(255, 252, 230, 255), 0.0f, 1);
-            if (missile) {
-                pushBillboard(alpha, head - v.normalized() * 7.0f, 17.0f, 17.0f,
-                              QColor(150, 150, 140, 70), m_time * 1.6f, 2);
+            const float W = sh.width;
+            const float H = sh.head;
+            if (sh.kind == 2) {
+                // 导弹：一条灰烟尾 + 中间一条橙色尾焰 + 尾端喷口
+                pushBillboard(alpha, (head + tail) * 0.5f, len, W * 0.95f,
+                              QColor(226, 222, 214, 80), ang, 2);
+                pushBillboard(additive, (head + tail) * 0.5f, len, W * 0.42f,
+                              QColor(255, 186, 96, 150), ang, 1);
+                pushBillboard(additive, tail, W * 1.5f, W * 1.5f, QColor(255, 160, 64, 200), 0.0f, 1);
+            } else {
+                pushBillboard(additive, (head + tail) * 0.5f, len, W,
+                              QColor(255, 214, 128, 150), ang, 1);
             }
+            // 弹头：两层叠加，HDR 里才有“亮点”而不是贴纸
+            pushBillboard(additive, head, H, H, QColor(255, 208, 120, 220), 0.0f, 1);
+            pushBillboard(additive, head, H * 0.46f, H * 0.46f, QColor(255, 252, 230, 255), 0.0f, 1);
         }
 
         m_billboardProg.bind();
@@ -3673,6 +4494,28 @@ private:
         if (!additive.empty()) {
             glBlendFunc(GL_SRC_ALPHA, GL_ONE);
             m_billboardBatch.draw(this, additive);
+        }
+        // 焦痕：把公告板换成地面基底，贴在地上而不是永远朝向镜头
+        if (!m_scorches.empty()) {
+            std::vector<float> decals;
+            decals.reserve(m_scorches.size() * 4);
+            for (const Scorch &sc : m_scorches) {
+                const float k = 1.0f - qBound(0.0f, sc.life / std::max(0.1f, sc.maxLife), 1.0f);
+                if (k <= 0.0f) {
+                    continue;
+                }
+                const int alpha = int(130.0f * k * k);
+                const float rot = float(int(sc.pos.x() * 7.0f + sc.pos.z() * 13.0f) % 100) * 0.0628f;
+                pushBillboard(decals, sc.pos, sc.size, sc.size, QColor(16, 13, 11, alpha), rot, 0);
+            }
+            if (!decals.empty()) {
+                m_billboardProg.setUniformValue("uRight", QVector3D(1, 0, 0));
+                m_billboardProg.setUniformValue("uUp", QVector3D(0, 0, 1));
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                m_billboardBatch.draw(this, decals);
+                m_billboardProg.setUniformValue("uRight", m_right);
+                m_billboardProg.setUniformValue("uUp", m_up);
+            }
         }
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
@@ -3723,7 +4566,7 @@ private:
 
     // ---------- 状态 ----------
 
-    std::array<MeshData, 10> m_propModels;
+    std::array<MeshData, kPropModelCount> m_propModels;
     std::array<MeshData, 10> m_unitModels;
     std::array<MeshData, 10> m_turretModels;   // 炮塔网格：没有炮塔的型号为空
     std::array<Rig, 10> m_vehicleRig;          // 转轴、炮口位置（归一化空间）
@@ -3731,7 +4574,7 @@ private:
     float m_terrainMinY = 0.0f;
     std::vector<float> m_skirtInst;
 
-    std::vector<float> m_propInst[10];
+    std::vector<float> m_propInst[kPropModelCount];
     std::vector<float> m_propShadowInst;
     std::vector<float> m_bigMtnInst, m_smallMtnInst, m_boxInst;
     std::vector<float> m_terrainInstance;
@@ -3741,6 +4584,10 @@ private:
     QStringList m_selection;
     std::vector<Particle> m_parts;
     std::vector<Projectile> m_shots;
+    std::vector<PendingShot> m_pending;
+    std::vector<Scorch> m_scorches;
+    std::vector<FlashPulse> m_flashes;
+    float m_shake = 0.0f;
     std::vector<Wreck> m_wrecks;
     bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
@@ -3797,7 +4644,7 @@ private:
     QOpenGLBuffer m_skyVbo{QOpenGLBuffer::VertexBuffer}, m_waterVbo{QOpenGLBuffer::VertexBuffer},
         m_waterIbo{QOpenGLBuffer::IndexBuffer}, m_overlayVbo{QOpenGLBuffer::VertexBuffer};
     int m_waterCount = 0;
-    GLuint m_fxTex = 0, m_visTex = 0;
+    GLuint m_fxTex = 0, m_visTex = 0, m_groundTex = 0;
     // HDR 场景 / 辉光 / 阴影贴图
     GLuint m_sceneFbo = 0, m_sceneTex = 0, m_sceneDepth = 0;
     GLuint m_brightFbo = 0, m_brightTex = 0;

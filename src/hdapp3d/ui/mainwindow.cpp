@@ -378,8 +378,9 @@ void MainWindow::demoDeploy() {
             if (cells.empty()) return;
             // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
             static const struct { const char *type; const char *model; } kShowcase[] = {
-                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"atgm","portable"},
-                {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"}, {"miner","standard"}
+                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"missile","medium"},
+                {"atgm","portable"}, {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
+                {"miner","standard"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
             for (int i=0; i<n; ++i) {
@@ -767,6 +768,7 @@ void MainWindow::autoDeploy() {
     static const P ps[] = {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"},
+        {"missile","medium"},
         {"infantry","rifle"}, {"atgm","portable"}
     };
     std::vector<QVector3D> cells;
@@ -1264,6 +1266,7 @@ void MainWindow::refresh() {
             su.hp=u.hp; su.maxHp=u.maxHp;
             su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
             su.type=u.type; su.modelName=u.model;
+            su.shotsFired=u.shotsFired;
             units.push_back(su);
         }
         if (m_silentSwap && m_gl != nullptr) {

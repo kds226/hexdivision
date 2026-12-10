@@ -249,6 +249,7 @@ QJsonObject snapshotToJson(const Snapshot &snapshot) {
         o.insert(QStringLiteral("state"), stateToText(u.state));
         o.insert(QStringLiteral("deathCause"), causeToText(u.deathCause));
         o.insert(QStringLiteral("spawnStep"), u.spawnStep);
+        o.insert(QStringLiteral("shotsFired"), u.shotsFired);
         units.append(o);
     }
 
@@ -305,6 +306,7 @@ bool jsonToSnapshot(const QJsonObject &object, Snapshot *snapshot) {
         u.state = stateFromText(o.value(QStringLiteral("state")).toString());
         u.deathCause = causeFromText(o.value(QStringLiteral("deathCause")).toString());
         u.spawnStep = o.value(QStringLiteral("spawnStep")).toInt();
+        u.shotsFired = o.value(QStringLiteral("shotsFired")).toInt();
         s.units.append(u);
     }
 

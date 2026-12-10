@@ -64,6 +64,7 @@ bool Unit::consumeAmmo() {
         return false;
     }
     --m_ammo;
+    ++m_shotsFired;
     return true;
 }
 
@@ -241,5 +242,6 @@ UnitSnapshot Unit::snapshot() const {
     s.state = m_state;
     s.deathCause = m_deathCause;
     s.spawnStep = m_spawnStep;
+    s.shotsFired = m_shotsFired;
     return s;
 }

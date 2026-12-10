@@ -853,6 +853,19 @@ void build() {
     };
     const int forestCount = int(sizeof(forests) / sizeof(forests[0]));
 
+    // 树种：高处和北侧偏针叶，低处偏阔叶，偶尔插一棵枯树。
+    auto treeModel = [&](float x, float z) {
+        const float n = fbm(x * 0.017f + 41.0f, z * 0.017f + 17.0f);
+        const float dead = fbm(x * 0.09f + 5.0f, z * 0.09f + 61.0f);
+        if (dead > 0.78f) {
+            return 11;
+        }
+        if (n > 0.55f + height(x, z) * 0.004f) {
+            return 10;
+        }
+        return (n < 0.30f) ? 12 : 0;
+    };
+
     auto forestMask = [&](float x, float z) {
         float m = 0.0f;
         for (int i = 0; i < forestCount; ++i) {
@@ -877,8 +890,8 @@ void build() {
         if (!spotFree(x, z, size * 0.22f)) {
             continue;
         }
-        gPlants.push_back(Plant{0, QVector3D(x, height(x, z) - 0.25f, z), rng.range(0.0f, 6.28f),
-                                size, 0.8f + rng.range(0.0f, 0.4f)});
+        gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.25f, z),
+                                rng.range(0.0f, 6.28f), size, 0.8f + rng.range(0.0f, 0.4f)});
         occupy(x, z, size * 0.22f);
     }
 
@@ -899,9 +912,44 @@ void build() {
         if (!spotFree(x, z, size * 0.24f)) {
             continue;
         }
-        gPlants.push_back(Plant{0, QVector3D(x, height(x, z) - 0.25f, z), rng.range(0.0f, 6.28f),
-                                size, 0.75f + rng.range(0.0f, 0.4f)});
+        gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.25f, z),
+                                rng.range(0.0f, 6.28f), size, 0.75f + rng.range(0.0f, 0.4f)});
         occupy(x, z, size * 0.24f);
+    }
+
+    // 成簇的小树林：开阔地上几棵挤在一起，比均匀撒点更像自然生长的林子
+    for (int c = 0; c < 260; ++c) {
+        const float cx = rng.range(kMinX + 18.0f, kMaxX - 18.0f);
+        const float cz = rng.range(kMinZ + 18.0f, kMaxZ - 18.0f);
+        if (forestMask(cx, cz) > 0.32f || !terrainUsable(cx, cz, 0.46f) ||
+            inVillageRect(cx, cz, 14.0f)) {
+            continue;
+        }
+        if (std::fabs(cx) < 130.0f && std::fabs(cz) < 80.0f) {
+            continue;   // 中央交战区留空
+        }
+        const int n = 3 + int(rng.range(0.0f, 4.99f));
+        for (int k = 0; k < n; ++k) {
+            const float ang = rng.range(0.0f, 6.28f);
+            const float rad = rng.range(2.0f, 9.0f);
+            const float x = cx + std::cos(ang) * rad;
+            const float z = cz + std::sin(ang) * rad;
+            if (x < kMinX + 6.0f || x > kMaxX - 6.0f || z < kMinZ + 6.0f ||
+                z > kMaxZ - 6.0f) {
+                continue;
+            }
+            if (!terrainUsable(x, z, 0.44f) || inVillageRect(x, z, 8.0f)) {
+                continue;
+            }
+            const float size = rng.range(5.4f, 9.6f);
+            if (!spotFree(x, z, size * 0.2f)) {
+                continue;
+            }
+            gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.25f, z),
+                                    rng.range(0.0f, 6.28f), size,
+                                    0.82f + rng.range(0.0f, 0.34f)});
+            occupy(x, z, size * 0.2f);
+        }
     }
 
     // 河岸芦苇与灌木
@@ -931,8 +979,8 @@ void build() {
             continue;
         }
         const float size = rng.range(6.0f, 10.0f);
-        gPlants.push_back(Plant{0, QVector3D(x, height(x, z) - 0.25f, z), rng.range(0.0f, 6.28f),
-                                size, 0.75f + rng.range(0.0f, 0.35f)});
+        gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.25f, z),
+                                rng.range(0.0f, 6.28f), size, 0.75f + rng.range(0.0f, 0.35f)});
         occupy(x, z, size * 0.22f);
     }
 
@@ -974,20 +1022,29 @@ void build() {
         occupy(x, z, size * 0.3f);
     }
 
-    // 远山：边界环
-    for (float x = -300.0f; x <= 300.0f; x += 26.0f) {
+    // 远山：边界环。两圈——近坡矮而密，远峰高而疏，中间留一段荒地，
+    // 从地图里看出去才有纵深，而不是一堵贴着边界的纸山。
+    for (float x = -320.0f; x <= 320.0f; x += 24.0f) {
         for (int side = -1; side <= 1; side += 2) {
-            const float z = side * (318.0f + rng.range(0.0f, 44.0f));
-            gMountains.push_back(Mountain{QVector3D(x + rng.range(-9.0f, 9.0f), -4.0f, z),
-                                          rng.range(0.0f, 6.28f), rng.range(44.0f, 78.0f),
+            const float z1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            gMountains.push_back(Mountain{QVector3D(x + rng.range(-11.0f, 11.0f), -4.0f, z1),
+                                          rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+            const float z2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            gMountains.push_back(Mountain{QVector3D(x + rng.range(-26.0f, 26.0f), -4.0f, z2),
+                                          rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
                                           int(rng.range(0.0f, 1.99f))});
         }
     }
-    for (float z = -300.0f; z <= 300.0f; z += 28.0f) {
+    for (float z = -320.0f; z <= 320.0f; z += 26.0f) {
         for (int side = -1; side <= 1; side += 2) {
-            const float x = side * (318.0f + rng.range(0.0f, 44.0f));
-            gMountains.push_back(Mountain{QVector3D(x, -4.0f, z + rng.range(-9.0f, 9.0f)),
-                                          rng.range(0.0f, 6.28f), rng.range(42.0f, 74.0f),
+            const float x1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            gMountains.push_back(Mountain{QVector3D(x1, -4.0f, z + rng.range(-11.0f, 11.0f)),
+                                          rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+            const float x2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            gMountains.push_back(Mountain{QVector3D(x2, -4.0f, z + rng.range(-26.0f, 26.0f)),
+                                          rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
                                           int(rng.range(0.0f, 1.99f))});
         }
     }

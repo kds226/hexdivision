@@ -944,7 +944,13 @@ void StepRunner::phaseTarget() {
         if (!u->isAlive()) {
             continue;
         }
-        if (!u->weapon()->isCombatant() || u->ammo() <= 0) {
+        if (!u->weapon()->isCombatant()) {
+            u->setTargetId(QString());
+            continue;
+        }
+        // 打空一个基数后按补给周期补满，否则部队几秒哑火，后半场再无交火。
+        u->tickResupply(m_stepNo, u->weapon()->spec().resupplySteps());
+        if (u->ammo() <= 0) {
             u->setTargetId(QString());
             continue;
         }
@@ -999,6 +1005,10 @@ void StepRunner::phaseResolve() {
             u->setTargetId(QString());
             continue;
         }
+        // 射速：同一波交火不必每步都打一发，按型号的射击间隔出手。
+        if (!u->canFireAt(m_stepNo)) {
+            continue;
+        }
 
         CombatContext ctx;
         ctx.attackerType = u->spec().type;
@@ -1050,6 +1060,7 @@ void StepRunner::phaseResolve() {
         }
 
         const Damage damage = CombatResolver::resolve(*u, *target, m_chain, ctx);
+        u->noteFired(m_stepNo, u->spec().fireInterval());
 
         if (m_log != nullptr) {
             m_log->debug(QStringLiteral("combat"),

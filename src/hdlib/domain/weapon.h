@@ -40,6 +40,12 @@ struct ModelSpec {
     double sight = 0.0;
     AttackKind kind = AttackKind::None;
     UnitDomain domain = UnitDomain::Ground;
+
+    // 射击间隔与补给周期，单位都是步。表里的弹药是「一个基数」：打空后等补给周期
+    // 补满再打下一轮。不加这两项的话，每个单元每步都开火，几秒就把弹药打光，
+    // 之后整场再无交火——观感上就是「战斗轻飘飘」。
+    int fireInterval() const;
+    int resupplySteps() const;
 };
 
 // 一次攻击请求。只含裁决需要的事实，避免领域层反向依赖推演层与单元。

@@ -362,3 +362,26 @@ QStringList WeaponRegistry::modelsOf(const QString &type) const {
 int WeaponRegistry::modelCount() const {
     return m_impl->indexByKey.size();
 }
+
+// 射速：一步 250 毫秒。步兵连发最密，导弹车一轮齐射之后要长时间再装填。
+int ModelSpec::fireInterval() const {
+    if (type == QLatin1String("infantry")) return 2;   // 0.5 秒一响，读作连发
+    if (type == QLatin1String("armor")) return 3;      // 车载机枪
+    if (type == QLatin1String("aircraft")) return 6;
+    if (type == QLatin1String("tank")) return 8;       // 2 秒一发
+    if (type == QLatin1String("atgm")) return 8;
+    if (type == QLatin1String("artillery")) return 12;
+    if (type == QLatin1String("missile")) return 16;   // 4 秒一轮
+    return 4;
+}
+
+// 补给周期：一个基数打空后等这么久补满。飞机打完就撤，不补给。
+int ModelSpec::resupplySteps() const {
+    if (type == QLatin1String("infantry")) return 40;
+    if (type == QLatin1String("armor")) return 32;
+    if (type == QLatin1String("atgm")) return 36;
+    if (type == QLatin1String("artillery")) return 36;
+    if (type == QLatin1String("tank")) return 45;
+    if (type == QLatin1String("missile")) return 56;
+    return 0;
+}

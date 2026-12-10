@@ -1005,6 +1005,7 @@ struct Wreck {
     int model = 0;
     float life = 6.0f;
     float smoke = 0.0f;   // 冒烟节拍
+    float fall = 0.0f;    // 步兵倒地进度
 };
 
 struct OrderMark {
@@ -1148,6 +1149,7 @@ public:
             w.yaw = r.yaw;
             w.turretYaw = r.turretYaw;
             w.model = r.model;
+            if (r.model == 6 || r.model == 7) { w.life = 2.2f; }
             m_wrecks.push_back(w);
             m_ru.remove(id);
             m_fireCd.remove(id);
@@ -1291,11 +1293,22 @@ uniform float uScaleMul;
 uniform float uInfantry;
 uniform float uWalk;
 uniform float uWalkAmp;
+uniform float uDeath;
 out vec3 vN; out vec3 vC; out vec3 vW; out vec3 vObj;
 void main(){
   float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
   vec3 ap = aPos;
   if (uInfantry > 0.5) {
+    // 死亡：绕脚底前倾倒地，0.65 秒完成。
+    if (uDeath > 0.001) {
+      float ang = uDeath * 1.55;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      float x0 = ap.x;
+      float y0 = ap.y;
+      ap.x = ca * x0 - sa * y0;
+      ap.y = max(0.015, sa * x0 + ca * y0);
+    }
     // 归一化模型空间：腿在 y<0.45，手臂在 y 0.5~0.85 且 |z|>0.12。
     float leg = 1.0 - smoothstep(0.34, 0.46, aPos.y);
     float arm = smoothstep(0.48, 0.56, aPos.y) * (1.0 - smoothstep(0.80, 0.90, aPos.y))
@@ -1303,7 +1316,7 @@ void main(){
     float side = aPos.z >= 0.0 ? 0.0 : 3.14159265;
     float legPhase = uWalk + side;
     float armPhase = legPhase + 3.14159265;
-    ap.x += (sin(legPhase) * 0.095 * leg + sin(armPhase) * 0.065 * arm) * uWalkAmp;
+    ap.x += (sin(legPhase) * 0.095 * leg + sin(armPhase) * 0.065 * arm) * uWalkAmp * (1.0 - uDeath);
   }
   vec3 p = vec3(c*ap.x + s*ap.z, ap.y, -s*ap.x + c*ap.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
   vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
@@ -1934,6 +1947,7 @@ void main(){
         m_worldProg.setUniformValue("uInfantry", 0.0f);
         m_worldProg.setUniformValue("uWalk", 0.0f);
         m_worldProg.setUniformValue("uWalkAmp", 0.0f);
+        m_worldProg.setUniformValue("uDeath", 0.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
         for (int i = 0; i < 10; ++i) {
@@ -2019,6 +2033,21 @@ void main(){
             for (int i = 0; i < 10; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
                 drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
+            }
+            // 步兵尸体：单独绘制，顶点着色器按 fall 进度做倒地。
+            for (const Wreck &w : m_wrecks) {
+                if (w.model != 6 && w.model != 7) { continue; }
+                std::vector<float> one;
+                one.push_back(w.pos.x()); one.push_back(w.pos.y()); one.push_back(w.pos.z());
+                one.push_back(modelYawFor(w.model, w.yaw)); one.push_back(kUnitSize[w.model]);
+                one.push_back(0.55f); one.push_back(0.48f); one.push_back(0.42f);
+                m_worldProg.setUniformValue("uInfantry", 1.0f);
+                m_worldProg.setUniformValue("uWalk", 0.0f);
+                m_worldProg.setUniformValue("uWalkAmp", 0.0f);
+                m_worldProg.setUniformValue("uDeath", w.fall);
+                drawMesh(this, m_unitModels[size_t(w.model)], one);
+                m_worldProg.setUniformValue("uInfantry", 0.0f);
+                m_worldProg.setUniformValue("uDeath", 0.0f);
             }
         }
 
@@ -2657,6 +2686,9 @@ private:
         updateParticles(dt);
 
         for (size_t i = 0; i < m_wrecks.size();) {
+            if (m_wrecks[i].model == 6 || m_wrecks[i].model == 7) {
+                m_wrecks[i].fall = qMin(1.0f, m_wrecks[i].fall + dt / 0.65f);
+            }
             m_wrecks[i].life -= dt;
             if (m_wrecks[i].life <= 0.0f) {
                 m_wrecks.erase(m_wrecks.begin() + long(i));
@@ -3285,6 +3317,7 @@ private:
         } else {
             for (const Wreck &w : m_wrecks) {
                 const int m = qBound(0, w.model, 9);
+                if (m == 6 || m == 7) { continue; }   // 步兵尸体单独绘制，带倒地
                 const float k = qBound(0.0f, 1.0f, (6.0f - w.life) / 6.0f);
                 inst[m].push_back(w.pos.x());
                 inst[m].push_back(w.pos.y() - 1.2f * k);

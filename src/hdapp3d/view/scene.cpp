@@ -1294,6 +1294,8 @@ uniform float uInfantry;
 uniform float uWalk;
 uniform float uWalkAmp;
 uniform float uDeath;
+uniform float uAim;
+uniform float uRecoilInf;
 out vec3 vN; out vec3 vC; out vec3 vW; out vec3 vObj;
 void main(){
   float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
@@ -1317,6 +1319,10 @@ void main(){
     float legPhase = uWalk + side;
     float armPhase = legPhase + 3.14159265;
     ap.x += (sin(legPhase) * 0.095 * leg + sin(armPhase) * 0.065 * arm) * uWalkAmp * (1.0 - uDeath);
+    // 瞄准时身体略前倾、后坐时上身向后顿一下。
+    float upper = smoothstep(0.42, 0.58, aPos.y) * (1.0 - uDeath);
+    ap.x += (0.012 * uAim - 0.030 * uRecoilInf) * upper;
+    ap.y += 0.006 * uAim * upper;
   }
   vec3 p = vec3(c*ap.x + s*ap.z, ap.y, -s*ap.x + c*ap.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
   vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
@@ -1948,6 +1954,8 @@ void main(){
         m_worldProg.setUniformValue("uWalk", 0.0f);
         m_worldProg.setUniformValue("uWalkAmp", 0.0f);
         m_worldProg.setUniformValue("uDeath", 0.0f);
+        m_worldProg.setUniformValue("uAim", 0.0f);
+        m_worldProg.setUniformValue("uRecoilInf", 0.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
         for (int i = 0; i < 10; ++i) {
@@ -1982,9 +1990,13 @@ void main(){
                 m_worldProg.setUniformValue("uInfantry", 1.0f);
                 m_worldProg.setUniformValue("uWalk", u.walk);
                 m_worldProg.setUniformValue("uWalkAmp", qBound(0.15f, 0.15f + u.speed * 6.0f, 1.0f));
+                m_worldProg.setUniformValue("uAim", u.targetId.isEmpty() ? 0.0f : 1.0f);
+                m_worldProg.setUniformValue("uRecoilInf", u.recoil);
                 drawMesh(this, m_unitModels[size_t(m)], one);
                 m_worldProg.setUniformValue("uInfantry", 0.0f);
                 m_worldProg.setUniformValue("uWalkAmp", 0.0f);
+                m_worldProg.setUniformValue("uAim", 0.0f);
+                m_worldProg.setUniformValue("uRecoilInf", 0.0f);
             }
         }
         // 部署预览
@@ -2758,6 +2770,7 @@ private:
                              size;
                 u.recoil = 1.0f;
             } else {
+                if (u.model == 6) { u.recoil = 1.0f; }
                 const float h = kUnitSize[m] * 0.45f;
                 p.from = u.pos + QVector3D(0, h, 0);
             }

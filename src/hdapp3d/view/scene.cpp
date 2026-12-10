@@ -1263,7 +1263,7 @@ public:
         m_targetGoal = QVector3D(world.x(), 0.0f, world.z());
     }
 
-    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(24.0f, zoom, 170.0f); }
+    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(10.0f, zoom, 170.0f); }
 
     QVector3D cameraCenter() const override { return m_target; }
     float cameraHalfHeight() const override { return m_zoom; }
@@ -1288,16 +1288,30 @@ layout(location=3) in vec4 iPosYaw;
 layout(location=4) in vec4 iScaleCol;
 uniform mat4 uVP;
 uniform float uScaleMul;
+uniform float uInfantry;
+uniform float uWalk;
+uniform float uWalkAmp;
 out vec3 vN; out vec3 vC; out vec3 vW; out vec3 vObj;
 void main(){
   float c=cos(radians(iPosYaw.w)), s=sin(radians(iPosYaw.w));
-  vec3 p = vec3(c*aPos.x + s*aPos.z, aPos.y, -s*aPos.x + c*aPos.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
+  vec3 ap = aPos;
+  if (uInfantry > 0.5) {
+    // 归一化模型空间：腿在 y<0.45，手臂在 y 0.5~0.85 且 |z|>0.12。
+    float leg = 1.0 - smoothstep(0.34, 0.46, aPos.y);
+    float arm = smoothstep(0.48, 0.56, aPos.y) * (1.0 - smoothstep(0.80, 0.90, aPos.y))
+              * smoothstep(0.10, 0.16, abs(aPos.z));
+    float side = aPos.z >= 0.0 ? 0.0 : 3.14159265;
+    float legPhase = uWalk + side;
+    float armPhase = legPhase + 3.14159265;
+    ap.x += (sin(legPhase) * 0.095 * leg + sin(armPhase) * 0.065 * arm) * uWalkAmp;
+  }
+  vec3 p = vec3(c*ap.x + s*ap.z, ap.y, -s*ap.x + c*ap.z) * (iScaleCol.x * uScaleMul) + iPosYaw.xyz;
   vec3 n = vec3(c*aNormal.x + s*aNormal.z, aNormal.y, -s*aNormal.x + c*aNormal.z);
   vN = n;
   float instJitter = fract(sin(dot(iPosYaw.xz, vec2(12.9898, 78.233))) * 43758.5453);
   vC = aColor * iScaleCol.yzw * (0.92 + 0.16 * instJitter);
   vW = p;
-  vObj = aPos * (iScaleCol.x * uScaleMul);
+  vObj = ap * (iScaleCol.x * uScaleMul);
   gl_Position = uVP * vec4(p, 1.0);
 }
 )");
@@ -1917,6 +1931,9 @@ void main(){
         m_worldProg.setUniformValue("uFogOn", m_fog ? 1.0f : 0.0f);
         m_worldProg.setUniformValue("uAlpha", 1.0f);
         m_worldProg.setUniformValue("uDetail", 0.0f);
+        m_worldProg.setUniformValue("uInfantry", 0.0f);
+        m_worldProg.setUniformValue("uWalk", 0.0f);
+        m_worldProg.setUniformValue("uWalkAmp", 0.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
         for (int i = 0; i < 10; ++i) {
@@ -1934,8 +1951,26 @@ void main(){
             buildUnitInstances(inst, false);
             buildTurretInstances(turrets, false);
             for (int i = 0; i < 10; ++i) {
+                if (i == 6 || i == 7) { continue; }   // 步兵单独画，按人传入步态
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
                 drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
+            }
+            // 步兵：每个单位单独一个实例，把 walk 相位传给顶点着色器做摆臂/迈腿。
+            for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
+                const RenderUnit &u = it.value();
+                if (!u.alive || (u.model != 6 && u.model != 7) || !unitVisible(u)) { continue; }
+                const int m = u.model;
+                const QVector3D tint = sideTint(u.side);
+                std::vector<float> one;
+                one.push_back(u.pos.x()); one.push_back(u.pos.y()); one.push_back(u.pos.z());
+                one.push_back(modelYawFor(m, u.yaw)); one.push_back(kUnitSize[m]);
+                one.push_back(tint.x()); one.push_back(tint.y()); one.push_back(tint.z());
+                m_worldProg.setUniformValue("uInfantry", 1.0f);
+                m_worldProg.setUniformValue("uWalk", u.walk);
+                m_worldProg.setUniformValue("uWalkAmp", qBound(0.15f, 0.15f + u.speed * 6.0f, 1.0f));
+                drawMesh(this, m_unitModels[size_t(m)], one);
+                m_worldProg.setUniformValue("uInfantry", 0.0f);
+                m_worldProg.setUniformValue("uWalkAmp", 0.0f);
             }
         }
         // 部署预览
@@ -2323,7 +2358,7 @@ void main(){
         const QPoint cursor = e->position().toPoint();
         const bool hasBefore = screenToGround(cursor, before);
         const float f = std::pow(0.88f, float(delta) / 120.0f);
-        m_zoomGoal = qBound(24.0f, m_zoomGoal * f, 170.0f);
+        m_zoomGoal = qBound(10.0f, m_zoomGoal * f, 170.0f);
         if (hasBefore) {
             QVector3D after;
             if (groundAt(cursor, m_zoomGoal, m_targetGoal, after)) {
@@ -2561,8 +2596,8 @@ private:
             }
             // 行军相位：移动中的步兵才摆臂蹬腿
             if (u.model == 6 || u.model == 7) {
-                if (u.speed > 0.35f) {
-                    u.walk += dt * (6.5f + 2.0f * qMin(3.0f, u.speed));
+                if (u.speed > 0.05f) {
+                    u.walk += dt * (6.5f + 8.0f * qMin(3.0f, u.speed));
                 } else {
                     u.walk += dt * 0.9f;   // 站岗时的轻微呼吸
                 }

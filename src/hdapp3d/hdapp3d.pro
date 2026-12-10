@@ -19,22 +19,26 @@ INCLUDEPATH += $$PWD $$PWD/../hdlib
 # qmake 生成的绝对路径在链接阶段会被按 ANSI 解释而找不到库。
 CONFIG(debug, debug|release) {
     LIBS += -L../hdlib/debug -lhdlib
+    PRE_TARGETDEPS += ../hdlib/debug/libhdlib.a
 } else {
     LIBS += -L../hdlib/release -lhdlib
+    PRE_TARGETDEPS += ../hdlib/release/libhdlib.a
 }
 
 HEADERS += \
     core/assets.h \
     view/scene.h \
     ui/widgets.h \
-    ui/mainwindow.h
+    ui/mainwindow.h \
+    ui/cover.h
 
 SOURCES += \
     app/main.cpp \
     view/scene.cpp \
     core/assets.cpp \
     ui/widgets.cpp \
-    ui/mainwindow.cpp
+    ui/mainwindow.cpp \
+    ui/cover.cpp
 
 HEADERS += view/terrain.h
 SOURCES += view/terrain.cpp

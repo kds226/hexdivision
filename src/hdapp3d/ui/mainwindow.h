@@ -35,6 +35,11 @@ public:
     QImage grabScene();
     void advance(int n);
     void setGodView();
+    // 经济系统开关：关掉后不结算矿场收入、不接受增援、AI 不争矿不采买。
+    void setEconomyEnabled(bool on);
+    bool economyEnabled() const { return m_economy; }
+    void printReport() const;
+    void printUnits() const;
     void combatDemo();
     void hostGame();
     void hostAt(int port);
@@ -52,17 +57,35 @@ public:
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
+    void buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce);
+    void debugShowDeployMenu(const QString &shotPath);
+    int m_deployCellsCount = 0;
+    QString m_autoPickType, m_autoPickModel;
+    void debugSetAutoPick(const QString &type, const QString &model);
+    void debugClickDeploy();
+    void debugClickPlay();
+    void debugPlayState(const char *tag);
+    void debugPlaceAt(double x, double y);
+    void debugDumpUnits(const char *tag);
+
+    void debugEnterReinforce();   // 展示用：直接进入增援模式并对准半场
 private:
-    bool eventFilter(QObject *watched, QEvent *event) override;
     void loadScript(const QString &path);
     void toggleDeploy();
+    // 战斗中开/关增援模式：在本方部署区花钱投送新单位
+    void toggleReinforce();   // 展示用：直接进入增援模式并把镜头对准自己半场
     void rebuildDeployView();
     void onGroundClick(const QVector3D &g);
     void onGroundRightClick(const QVector3D &g);
     void onGroundOrder(const QVector3D &world);
     void clearDeploy();
-    void refreshTypeButtons();
+    // 顶栏两个入口：选择阵容 / 部署（大类 → 型号两级菜单）
+    void openSideMenu();
+    void openDeployMenu(bool reinforce = false);
+
+    void refreshDeployButtons();
     void refreshDeployCells();
+    void updateDeployHint();
     void exportDeploy();
     void refresh();
     void updateInfo();
@@ -70,10 +93,10 @@ private:
     void togglePlay();
     void resetRun();
     void sendCommand(CmdType type, double heading=0.0);
-    BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr; QWidget *m_scan=nullptr;
+    BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
     StatChip *m_chipStep=nullptr,*m_chipRed=nullptr,*m_chipBlue=nullptr;
-    IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr;
+    IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr,*m_btnEcon=nullptr;
     QTimer *m_timer=nullptr;
     Battlefield m_field{2000.0,1200.0};
     LoadResult m_script;
@@ -89,13 +112,34 @@ private:
     RecordStore *m_store=nullptr; int m_runId=-1;
     Snapshot m_viewSnap; bool m_externalSnapshot=false;
     QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;
-    struct Dep { QString type, model; double x, y, speed; int cost; };
+    struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;
+    // 战斗中的增援模式：复用部署的网格与选兵，但花钱走 StepRunner 的现金
+    bool m_reinforce=false;
+    bool m_economy=true;
+    bool m_scriptEconomy=true;
     QString m_selType="tank", m_selModel="medium";
-    int m_selCost=160, m_budgetLeft=1200;
+    int m_selCost=160;
+    // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。
+    Side m_depSide=Side::Red;
+    int m_budgetCap=2000;
+    int m_budgetRedLeft=2000, m_budgetBlueLeft=2000;
+    int &budgetLeft() { return m_depSide==Side::Red ? m_budgetRedLeft : m_budgetBlueLeft; }
+    int spentOn(Side s) const;
+    void setDeploySide(Side s);
+    void focusDeployZone();
+    void refreshSideButtons();
     IconButton *m_btnDeploy=nullptr;
+    IconButton *m_btnSide=nullptr, *m_btnAuto=nullptr, *m_btnClearDep=nullptr, *m_btnExport=nullptr;
+    // 阵营是玩家先要交代的事：没选阵容之前，部署相关的按钮一律不可点
+    bool m_sideChosen=false;
+    bool m_silentSwap=false;   // 下一次 setUnits 视为换一拨兵，不要爆炸特效
+    // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
+    bool m_battleStarted=false;
+    int m_lastLoggedUnits=-1;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;
-    std::vector<IconButton*> m_typeBtns;
+    void selectType(const QString &type);
+    void selectModel(const QString &model);
 };

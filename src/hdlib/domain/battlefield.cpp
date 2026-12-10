@@ -70,3 +70,12 @@ int Battlefield::fortificationBonus(Side side, const Vec2 &p) const {
     }
     return 0;
 }
+
+bool Battlefield::isInMineField(const Vec2 &p) const {
+    for (const MineField &mine : m_mineFields) {
+        if (geometry::withinRange(mine.center, p, mine.radius)) {
+            return true;
+        }
+    }
+    return false;
+}

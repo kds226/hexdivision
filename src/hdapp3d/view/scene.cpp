@@ -430,17 +430,17 @@ GLuint makeFxAtlas(QOpenGLFunctions_3_3_Core *gl) {
             // 3：圆环
             const float ring = std::fabs(r - 0.72f);
             float ringA = std::max(0.0f, 1.0f - ring * 11.0f);
-            put(3, 0, x, y, 1.0f, 1.0f, 1.0f, ringA);
+            put(0, 1, x, y, 1.0f, 1.0f, 1.0f, ringA);
 
             // 4：实心方块
             const bool inside = (x > 1 && x < tile - 2 && y > 1 && y < tile - 2);
-            put(4, 0, x, y, 1.0f, 1.0f, 1.0f, inside ? 1.0f : 0.0f);
+            put(1, 1, x, y, 1.0f, 1.0f, 1.0f, inside ? 1.0f : 0.0f);
 
             // 5：方框
             const bool edge = (x >= 1 && x <= 3) || (x >= tile - 4 && x <= tile - 2) ||
                               (y >= 1 && y <= 3) || (y >= tile - 4 && y <= tile - 2);
             const bool inBox = (x >= 1 && x <= tile - 2 && y >= 1 && y <= tile - 2);
-            put(5, 0, x, y, 1.0f, 1.0f, 1.0f, (edge && inBox) ? 1.0f : 0.0f);
+            put(2, 1, x, y, 1.0f, 1.0f, 1.0f, (edge && inBox) ? 1.0f : 0.0f);
         }
     }
 
@@ -507,6 +507,7 @@ struct Projectile {
 };
 
 struct Wreck {
+    QString id;
     QVector3D pos;
     float yaw = 0.0f;
     int model = 0;
@@ -577,8 +578,20 @@ public:
 
     QWidget *widget() override { return this; }
 
+    void setUnitsSilent() override { m_silentUnits = true; }
+
     void setUnits(const std::vector<SimUnit> &units) override {
         QSet<QString> seen;
+        for (const SimUnit &u : units) seen.insert(u.id);
+        const bool silent = m_silentUnits;
+        m_silentUnits = false;
+        if (silent) {
+            m_ru.clear();
+            for (size_t i = 0; i < m_wrecks.size();) {
+                if (!seen.contains(m_wrecks[i].id)) m_wrecks.erase(m_wrecks.begin() + long(i));
+                else ++i;
+            }
+        }
         m_ru.reserve(int(units.size()) * 2);
         for (const SimUnit &u : units) {
             seen.insert(u.id);
@@ -624,8 +637,9 @@ public:
         }
         for (const QString &id : gone) {
             const RenderUnit r = m_ru.value(id);
-            spawnExplosion(r.pos + QVector3D(0, 2.0f, 0), 1.25f);
+            if (!silent) spawnExplosion(r.pos + QVector3D(0, 2.0f, 0), 1.25f);
             Wreck w;
+            w.id = id;
             w.pos = r.pos;
             w.yaw = r.yaw;
             w.model = r.model;
@@ -653,10 +667,7 @@ public:
     bool fogEnabled() const override { return m_fog; }
 
     void setDeployMode(bool on) override {
-        m_deploy = on;
-        if (on) {
-            m_fog = false;
-        }
+        m_deploy = on;   // 视野不在这里动：是否开迷雾由主窗口按按钮状态决定
         m_dirty = true;
     }
 
@@ -714,6 +725,12 @@ public:
         for (const QVector3D &c : freeCells) {
             m_deployKeys.insert(cellKey(c.x(), c.z()));
         }
+        m_dirty = true;
+    }
+
+    void setMineFields(const std::vector<QVector3D> &centers, float radius) override {
+        m_mineCenters = centers;
+        m_mineRadius = radius > 1.0f ? radius : 1.0f;
         m_dirty = true;
     }
 
@@ -1327,6 +1344,30 @@ void main(){ FragColor = vC; }
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDisable(GL_DEPTH_TEST);
+            // 矿场标记：贴地圆盘，非部署态也画，让玩家看得见去哪挖矿
+            if (!m_mineCenters.empty()) {
+                std::vector<float> mv;
+                const int kSegs = 24;
+                for (const QVector3D &c : m_mineCenters) {
+                    for (int k = 0; k < kSegs; ++k) {
+                        const float a0 = float(k) * 6.2831853f / float(kSegs);
+                        const float a1 = float(k + 1) * 6.2831853f / float(kSegs);
+                        float p[3][2];
+                        projectNd(c.x(), c.z(), p[0]);
+                        projectNd(c.x() + std::cos(a0) * m_mineRadius,
+                                  c.z() + std::sin(a0) * m_mineRadius, p[1]);
+                        projectNd(c.x() + std::cos(a1) * m_mineRadius,
+                                  c.z() + std::sin(a1) * m_mineRadius, p[2]);
+                        for (int m = 0; m < 3; ++m) {
+                            mv.push_back(p[m][0]);
+                            mv.push_back(p[m][1]);
+                        }
+                    }
+                }
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.96f, 0.80f, 0.26f, 0.24f));
+                uploadOverlay(mv.data(), int(mv.size()));
+                glDrawArrays(GL_TRIANGLES, 0, int(mv.size() / 2));
+            }
             if (m_deploy && !m_deployCells.empty()) {
                 std::vector<float> v;
                 v.reserve(m_deployCells.size() * 12);
@@ -1343,9 +1384,29 @@ void main(){ FragColor = vC; }
                         v.push_back(p[tri[k]][1]);
                     }
                 }
-                m_overlayProg.setUniformValue("uColor", QVector4D(0.30f, 0.88f, 0.42f, 0.22f));
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.30f, 0.88f, 0.42f, 0.26f));
                 uploadOverlay(v.data(), int(v.size()));
                 glDrawArrays(GL_TRIANGLES, 0, int(v.size() / 2));
+                // 格子描边：纯填充在草地上太淡，加一圈亮绿网格线才看得出部署区
+                std::vector<float> lv;
+                lv.reserve(m_deployCells.size() * 16);
+                for (const QVector3D &c : m_deployCells) {
+                    float q[4][2];
+                    projectNd(c.x() - h, c.z() - h, q[0]);
+                    projectNd(c.x() + h, c.z() - h, q[1]);
+                    projectNd(c.x() + h, c.z() + h, q[2]);
+                    projectNd(c.x() - h, c.z() + h, q[3]);
+                    for (int k = 0; k < 4; ++k) {
+                        const int a = k, b = (k + 1) % 4;
+                        lv.push_back(q[a][0]);
+                        lv.push_back(q[a][1]);
+                        lv.push_back(q[b][0]);
+                        lv.push_back(q[b][1]);
+                    }
+                }
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.42f, 1.0f, 0.55f, 0.50f));
+                uploadOverlay(lv.data(), int(lv.size()));
+                glDrawArrays(GL_LINES, 0, int(lv.size() / 2));
                 if (m_hoverCellValid) {
                     float p[4][2];
                     const float hh = h * 1.2f;
@@ -1418,7 +1479,7 @@ void main(){ FragColor = vC; }
                         fan.push_back(c[0] + std::cos(a1) * rx); fan.push_back(c[1] + std::sin(a1) * ry);
                     }
                     if (engaged) {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.45f * pulse));
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.26f * pulse));
                         uploadOverlay(fan.data(), int(fan.size()));
                         glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
                         m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.24f, 0.16f, 1.0f));
@@ -1531,16 +1592,16 @@ void main(){ FragColor = vC; }
         } else if (m_panDown) {
             const QPoint d = e->pos() - m_pressPos;
             m_pressPos = e->pos();
-            panBy(-d);
+            panBy(d);
             m_dragging = true;
         } else if (m_deploy) {
             QVector3D g;
             if (screenToGround(e->pos(), g)) {
                 const float cw = (terrain::kMaxX - terrain::kMinX) / 50.0f;
-                const float ch = (terrain::kMaxZ - terrain::kMinZ) / 30.0f;
+                const float ch = (terrain::kMaxZ - terrain::kMinZ) / 50.0f;
                 const int gx = int((g.x() - terrain::kMinX) / cw);
                 const int gz = int((g.z() - terrain::kMinZ) / ch);
-                if (gx >= 0 && gx < 50 && gz >= 0 && gz < 30) {
+                if (gx >= 0 && gx < 50 && gz >= 0 && gz < 50) {
                     const QVector3D c(terrain::kMinX + (gx + 0.5f) * cw, 0.0f,
                                       terrain::kMinZ + (gz + 0.5f) * ch);
                     m_hoverCell = terrain::ground(c.x(), c.z());
@@ -1738,7 +1799,14 @@ private:
 
     void panBy(const QPoint &delta) {
         const float scale = 2.0f * m_zoom / float(qMax(1, height()));
-        m_targetGoal += m_right * (float(delta.x()) * scale) + m_up * (float(delta.y()) * scale);
+        // 屏幕「向上」落在地面上是哪一边：相机 up 抹掉 Y 再归一化。
+        // 直接拿 m_up 平移会让竖直位移被俯仰角乘上 cos，上下拖起来比左右慢一截。
+        QVector3D upGround(m_up.x(), 0.0f, m_up.z());
+        if (upGround.lengthSquared() < 1e-4f) upGround = QVector3D(0.0f, 0.0f, -1.0f);
+        upGround.normalize();
+        // 拖拽＝抓住地图拖：地图跟着光标走，相机往反方向移动
+        m_targetGoal -= m_right * (float(delta.x()) * scale);
+        m_targetGoal += upGround * (float(delta.y()) * scale);
         m_targetGoal.setY(0.0f);
         clampTarget();
     }
@@ -2317,7 +2385,7 @@ private:
                 const QVector3D g = terrain::ground(c.x(), c.z());
                 pushQuad(out, g + QVector3D(0, 0.16f, 0),
                          (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.4f,
-                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.4f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 50.0f - 0.4f,
                          QColor(70, 210, 120, 90), 0.0f, 5);
             }
             // 悬停格
@@ -2326,7 +2394,7 @@ private:
                 const float pulse = 0.55f + 0.25f * std::sin(m_time * 6.0f);
                 pushQuad(out, g + QVector3D(0, 0.22f, 0),
                          (terrain::kMaxX - terrain::kMinX) / 50.0f - 0.2f,
-                         (terrain::kMaxZ - terrain::kMinZ) / 30.0f - 0.2f,
+                         (terrain::kMaxZ - terrain::kMinZ) / 50.0f - 0.2f,
                          QColor(120, 255, 150, int(120 * pulse)), 0.0f, 4);
                 pushQuad(out, g + QVector3D(0, 0.30f, 0), 18.0f, 18.0f,
                          QColor(255, 220, 110, int(150 * pulse)), 0.0f, 3);
@@ -2518,8 +2586,11 @@ private:
     std::vector<Particle> m_parts;
     std::vector<Projectile> m_shots;
     std::vector<Wreck> m_wrecks;
+    bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
     std::vector<QVector3D> m_deployCells;
+    std::vector<QVector3D> m_mineCenters;
+    float m_mineRadius = 20.0f;
     QSet<int> m_deployKeys;
 
     bool m_fog = false;
@@ -2580,7 +2651,7 @@ private:
 
     int cellKey(float x, float z) const {
         const int gx = int((x - terrain::kMinX) / ((terrain::kMaxX - terrain::kMinX) / 50.0f));
-        const int gz = int((z - terrain::kMinZ) / ((terrain::kMaxZ - terrain::kMinZ) / 30.0f));
+        const int gz = int((z - terrain::kMinZ) / ((terrain::kMaxZ - terrain::kMinZ) / 50.0f));
         return gx * 1000 + gz;
     }
 };
@@ -2591,6 +2662,30 @@ BattleScene *createBattleScene() { return new BattleView; }
 
 void registerMapObstacles(Battlefield &field) { field.setObstacles(terrain::obstacleRects()); }
 
+void registerMapMines(Battlefield &field, BattleScene *scene) {
+    // 三处矿场：地图正中与另两个对角连线的中点，三处都落在「红方左上角—蓝方右下角」
+    // 这条对角线的中垂线上，因此红蓝双方到任一矿场的路程完全相等。
+    // 坐标是领域坐标（2000×2000），半径同为 100（= 25 个世界单位）。
+    static const struct { double x, y, r; } kMines[] = {
+        {1800.0, 200.0, 100.0},
+        {200.0, 1800.0, 100.0},
+        {1000.0, 1000.0, 100.0},
+    };
+    QVector<MineField> mines;
+    std::vector<QVector3D> markers;
+    for (const auto &m : kMines) {
+        MineField mine;
+        mine.center = Vec2{m.x, m.y};
+        mine.radius = m.r;
+        mines.push_back(mine);
+        markers.push_back(QVector3D(terrain::worldX(m.x), 0.0f, terrain::worldZ(m.y)));
+    }
+    field.setMineFields(mines);
+    if (scene != nullptr) {
+        scene->setMineFields(markers, float(kMines[0].r / terrain::kDomainW * 600.0));
+    }
+}
+
 int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("tank")) return 0;
     if (type == QLatin1String("armor")) return 1;
@@ -2599,7 +2694,8 @@ int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("atgm") || type == QLatin1String("antiair")) return 4;
     if (type == QLatin1String("radar")) return 5;
     if (type == QLatin1String("infantry")) return 6;
-    if (type == QLatin1String("engineer")) return 7;
+    // 采矿车借用工程车辆的模型
+    if (type == QLatin1String("engineer") || type == QLatin1String("miner")) return 7;
     if (type == QLatin1String("aircraft")) return modelName == QLatin1String("uav") ? 9 : 8;
     return 1;
 }

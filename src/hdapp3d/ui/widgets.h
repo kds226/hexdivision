@@ -12,11 +12,14 @@ class IconButton : public QAbstractButton {
 public:
     IconButton(const QString &glyph, const QString &label, QWidget *parent = nullptr);
     void setLabel(const QString &label);
-    void setIconFile(const QString &path);
+    void setGlyph(const QString &glyph);
+    QString label() const { return m_label; }
+    // 基类 setText 只改内部 text()，我们自绘用的是 m_label，必须一起改
+    void setText(const QString &text) { setLabel(text); }
 protected:
     void paintEvent(QPaintEvent *) override;
 private:
-    QString m_glyph, m_label, m_iconPath;
+    QString m_glyph, m_label;
 };
 
 class StatChip : public QWidget {
@@ -58,13 +61,6 @@ private:
     float m_camHalf = 0.0f;
     float m_camYaw = 45.0f;
     std::function<void(double,double)> m_onFocus;
-};
-
-class ScanlineOverlay : public QWidget {
-public:
-    explicit ScanlineOverlay(QWidget *parent = nullptr);
-protected:
-    void paintEvent(QPaintEvent *) override;
 };
 
 IconButton *makeButton(QWidget *parent, const QString &symbol, const QString &text);

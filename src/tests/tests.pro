@@ -16,14 +16,18 @@ INCLUDEPATH += $$PWD/../hdlib
 # 与 hdapp3d.pro 同理：相对路径链接，避开含中文的绝对路径。
 CONFIG(debug, debug|release) {
     LIBS += -L../hdlib/debug -lhdlib
+    PRE_TARGETDEPS += ../hdlib/debug/libhdlib.a
 } else {
     LIBS += -L../hdlib/release -lhdlib
+    PRE_TARGETDEPS += ../hdlib/release/libhdlib.a
 }
 
 HEADERS += \
     tst_battlefield.h \
     tst_combat.h \
     tst_command.h \
+    tst_crowd.h \
+    tst_economy.h \
     tst_geometry.h \
     tst_log.h \
     tst_nav.h \
@@ -41,6 +45,8 @@ SOURCES += \
     tst_battlefield.cpp \
     tst_combat.cpp \
     tst_command.cpp \
+    tst_crowd.cpp \
+    tst_economy.cpp \
     tst_geometry.cpp \
     tst_log.cpp \
     tst_nav.cpp \

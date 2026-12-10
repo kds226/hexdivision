@@ -3,6 +3,7 @@
 #include <QTimer>
 #include <QFontDatabase>
 #include "ui/mainwindow.h"
+#include "ui/cover.h"
 #include "core/assets.h"
 
 int main(int argc,char**argv){
@@ -13,33 +14,109 @@ int main(int argc,char**argv){
     QFontDatabase::addApplicationFont(asset("/fonts/Rajdhani-Bold.ttf"));
     QFontDatabase::addApplicationFont(asset("/fonts/ZCOOLQingKeHuangYou-Regular.ttf"));
 
-    QString shotPath, hudPath;
+    QString shotPath, hudPath, coverShot, menuShot;
     const QStringList args = app.arguments();
     for (int i=0;i+1<args.size();++i) {
         if (args[i]=="--shot") shotPath=args[i+1];
         if (args[i]=="--hud") hudPath=args[i+1];
+        if (args[i]=="--menushot") { shotPath.clear(); menuShot=args[i+1]; }
+        if (args[i]=="--covershot") coverShot=args[i+1];
     }
 
-    MainWindow w; w.resize(1280,900); w.show();
-    QTimer t; QObject::connect(&t,&QTimer::timeout,[&]{ w.tick(); }); t.start(16);
+    // 封面先出来：三种模式里只有「单人模拟」接进战场，其余两项目前给提示。
+    // 带演示/截图参数时直接进战场，免得命令行流程被封面挡住。
+    bool skipCover = false;
     for (int i=1;i<args.size();++i) {
-        if (args[i]=="--deploydemo") w.demoDeploy();
-        if (args[i]=="--deployauto") w.autoDeploy();
-        if (args[i]=="--deploystart") w.startDeployRun();
-        if (args[i]=="--selectfirst") w.selectFirstUnit();
-        if (args[i]=="--movetest") w.moveTest();
-        if (args[i]=="--steps" && i+1<args.size()) w.advance(args[i+1].toInt());
-        if (args[i]=="--god") w.setGodView();
-        if (args[i]=="--replay") w.replayLast();
-        if (args[i]=="--host" && i+1<args.size()) w.hostAt(args[i+1].toInt());
-        if (args[i]=="--join" && i+1<args.size()) w.joinAt(args[i+1]);
-        if (args[i]=="--play") w.play();
-        if (args[i]=="--combatdemo") w.combatDemo();
+        if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
+            || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
+            || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest") skipCover = true;
+    }
+
+    // 自检参数自动开启诊断日志
+    for (int i=1;i<args.size();++i) {
+        if (args[i]=="--clicktest" || args[i]=="--pausetest" || args[i]=="--flowtest")
+            qputenv("HDD3D_TRACE", "1");
+    }
+    MainWindow *w = new MainWindow;
+    w->resize(1600,860);
+    QTimer t; QObject::connect(&t,&QTimer::timeout,[w]{ w->tick(); }); t.start(16);
+
+    CoverWindow *cover = nullptr;
+    if (!skipCover) {
+        cover = new CoverWindow;
+        cover->resize(1280,800);
+        QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
+            if (mode != CoverWindow::Mode::Single) return;
+            cover->hide();
+            w->show();
+        });
+        cover->show();
+
+        if (!coverShot.isEmpty()) {
+            // 只截封面
+            QTimer::singleShot(1200,[cover, coverShot, &app]{
+                cover->grab().save(coverShot);
+                app.quit();
+            });
+            return app.exec();
+        }
+    } else {
+        w->show();
+    }
+    for (int i=1;i<args.size();++i) {
+        if (args[i]=="--deploydemo") w->demoDeploy();
+        if (args[i]=="--deployauto") w->autoDeploy();
+        if (args[i]=="--deploystart") w->startDeployRun();
+        if (args[i]=="--selectfirst") w->selectFirstUnit();
+        if (args[i]=="--movetest") w->moveTest();
+        if (args[i]=="--steps" && i+1<args.size()) w->advance(args[i+1].toInt());
+        if (args[i]=="--god") w->setGodView();
+        if (args[i]=="--report") w->printReport();
+        if (args[i]=="--noeconomy") w->setEconomyEnabled(false);
+        if (args[i]=="--replay") w->replayLast();
+        if (args[i]=="--host" && i+1<args.size()) w->hostAt(args[i+1].toInt());
+        if (args[i]=="--join" && i+1<args.size()) w->joinAt(args[i+1]);
+        if (args[i]=="--play") w->play();
+        if (args[i]=="--combatdemo") w->combatDemo();
+        if (args[i]=="--reinforcedebug") w->debugEnterReinforce();
+        if (args[i]=="--menushot") w->debugShowDeployMenu(menuShot);
+        if (args[i]=="--pausetest") {
+            QTimer::singleShot(700, w, [w]{ w->debugPlayState("A"); w->debugClickPlay(); });
+            QTimer::singleShot(1600, w, [w]{ w->debugPlayState("B"); w->debugClickPlay(); });
+            QTimer::singleShot(2400, w, [w]{ w->debugPlayState("C"); });
+        }
+        if (args[i]=="--flowtest") {
+            // 部署两辆 → 开战 → 进增援再放一辆，全程打点
+            w->debugSetAutoPick("tank", "medium");
+            w->debugClickDeploy();
+            QTimer::singleShot(400, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
+            QTimer::singleShot(600, w, [w]{ w->debugPlaceAt(380.0, 380.0); });
+            QTimer::singleShot(900, w, [w]{ w->debugClickPlay(); });
+            QTimer::singleShot(1500, w, [w]{ w->debugDumpUnits("after start"); });
+            QTimer::singleShot(1700, w, [w]{ w->debugEnterReinforce(); });
+            QTimer::singleShot(2000, w, [w]{ w->debugDumpUnits("in reinforce"); });
+            QTimer::singleShot(2200, w, [w]{ w->debugPlaceAt(600.0, 900.0); });
+            QTimer::singleShot(2600, w, [w]{ w->debugDumpUnits("after reinforce"); });
+            // 开战前后连拍，看爆的是什么
+            for (int k = 0; k < 6; ++k) {
+                QTimer::singleShot(880 + k * 90, w, [w, k]{
+                    w->grab().save(QString("C:/hexdivision/seq%1.png").arg(k));
+                });
+            }
+            QTimer::singleShot(1300, w, [w]{ w->debugDumpUnits("t=1.3s"); });
+            QTimer::singleShot(2100, w, [w]{ w->debugDumpUnits("t=2.1s"); });
+        }
+        if (args[i]=="--clicktest") {
+            // 真实点一次「部署」按钮（自动选红方 + 中型坦克），再在格子里放一辆
+            w->debugSetAutoPick("tank", "medium");
+            w->debugClickDeploy();
+            QTimer::singleShot(600, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
+        }
     }
     if (!hudPath.isEmpty()) {
-        QTimer::singleShot(3000,[&]{ w.grab().save(hudPath); app.quit(); });
+        QTimer::singleShot(3000,[w, hudPath, &app]{ w->grab().save(hudPath); app.quit(); });
     } else if (!shotPath.isEmpty()) {
-        QTimer::singleShot(3000,[&]{ w.grabScene().save(shotPath); app.quit(); });
+        QTimer::singleShot(3000,[w, shotPath, &app]{ w->grabScene().save(shotPath); app.quit(); });
     } else {
         QTimer::singleShot(600000,&app,&QApplication::quit);
     }

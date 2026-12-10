@@ -139,7 +139,10 @@ public:
 // 工兵：不参与攻击。
 class Engineer : public Army {};
 
-// ===== 第三层：30 个型号 =====
+// 采矿车：支援类，火力等同步枪兵，用于在矿场内开采资源。
+class Miner : public Army {};
+
+// ===== 第三层：型号 =====
 
 class TankLight final : public Tank {
 public:
@@ -267,6 +270,12 @@ public:
     const ModelSpec &spec() const override;
 };
 class EngineerFortify final : public Engineer {
+public:
+    const ModelSpec &spec() const override;
+};
+
+// 采矿车只做一个型号：造价、生命、速度均取中位，火力对齐步枪兵。
+class MinerStandard final : public Miner {
 public:
     const ModelSpec &spec() const override;
 };

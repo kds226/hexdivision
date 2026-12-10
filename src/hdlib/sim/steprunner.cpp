@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "domain/geometry.h"
+#include "sim/crowdprobe.h"
 
 StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
     : m_field(std::move(field)),
@@ -41,6 +42,163 @@ void StepRunner::setSeed(quint32 seed) {
 
 void StepRunner::setMaxSteps(int steps) {
     m_maxSteps = steps > 0 ? steps : 1;
+}
+
+void StepRunner::setStartingCash(int red, int blue) {
+    m_startingCash[0] = std::max(0, red);
+    m_startingCash[1] = std::max(0, blue);
+    m_cash[0] = m_startingCash[0];
+    m_cash[1] = m_startingCash[1];
+}
+
+int StepRunner::cash(Side side) const {
+    // 累计的是 double，对外只给整数余额（向下取整，宁少给了也不多给）
+    return static_cast<int>(m_cash[side == Side::Red ? 0 : 1]);
+}
+
+int StepRunner::incomePerSecond(Side side) const {
+    if (!m_economy) {
+        return 0;
+    }
+    // 一个矿场里不能同时有两方采矿——两边都在场就是「争夺中」，谁都产不出钱。
+    // 于是每个矿场要么归在场的一方，要么停产，收入天然是零和的。
+    int income = 0;
+    for (const MineField &mine : m_field.mineFields()) {
+        int redMiners = 0;
+        int blueMiners = 0;
+        for (const std::unique_ptr<Unit> &u : m_units) {
+            if (!u->isAlive()) {
+                continue;
+            }
+            // 只有采矿车在矿场内才产钱，别的兵种停在矿场里没有产出
+            if (u->spec().type != QLatin1String("miner")) {
+                continue;
+            }
+            if (!geometry::withinRange(mine.center, u->position(), mine.radius)) {
+                continue;
+            }
+            if (u->side() == Side::Red) {
+                ++redMiners;
+            } else {
+                ++blueMiners;
+            }
+        }
+        if (redMiners > 0 && blueMiners > 0) {
+            continue;  // 双方同场，争夺中，停产
+        }
+        income += (side == Side::Red ? redMiners : blueMiners) * kMineIncomePerSecond;
+    }
+    return income;
+}
+
+void StepRunner::accrueIncome() {
+    if (!m_economy) {
+        return;
+    }
+    for (int i = 0; i < 2; ++i) {
+        const Side side = i == 0 ? Side::Red : Side::Blue;
+        m_cash[i] += incomePerSecond(side) / kStepsPerSecond;
+    }
+}
+
+Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model,
+                            const Vec2 &pos, double heading, const QString &unitId) {
+    const WeaponRegistry &registry = WeaponRegistry::instance();
+    const Troops *weapon = nullptr;
+    for (const std::unique_ptr<Troops> &w : m_weapons) {
+        if (w->spec().type == type && w->spec().model == model) {
+            weapon = w.get();
+            break;
+        }
+    }
+    if (weapon == nullptr) {
+        std::unique_ptr<Troops> created = registry.create(type, model);
+        if (!created) {
+            return nullptr;
+        }
+        weapon = created.get();
+        m_weapons.push_back(std::move(created));
+    }
+
+    auto unit = std::unique_ptr<Unit>(new Unit(unitId, side, m_stepNo, weapon));
+    unit->setPosition(pos);
+    unit->setHeading(heading);
+    unit->setBaseSpeed(weapon->spec().maxSpeed);
+    unit->activate();
+    Unit *raw = unit.get();
+    m_units.push_back(std::move(unit));
+
+    // 新到场的单元立刻有指令，否则 runAi 会把它当前压兵推向前线
+    const QString &t = weapon->spec().type;
+    AiOrder order;
+    if (t == QLatin1String("artillery") || t == QLatin1String("radar")
+        || t == QLatin1String("miner")) {
+        order.role = 0;
+    } else if (t == QLatin1String("infantry") || t == QLatin1String("engineer")
+               || t == QLatin1String("atgm") || t == QLatin1String("antiair")) {
+        order.role = 2;
+    }
+    order.scout = pos;
+    order.scoutDone = true;
+    m_ai.insert(unitId, order);
+    if (order.role == 0) {
+        raw->setHolding(true);
+    }
+    return raw;
+}
+
+StepRunner::ReinforcementResult StepRunner::requestReinforcement(Side side,
+                                                                const QString &type,
+                                                                const QString &model,
+                                                                const Vec2 &pos) {
+    ReinforcementResult result;
+    if (!m_economy) {
+        result.reason = QString::fromUtf8("经济系统已关闭，无法投送增援");
+        return result;
+    }
+    if (m_finished) {
+        result.reason = QString::fromUtf8("推演已结束，无法投送增援");
+        return result;
+    }
+    const ModelSpec *spec = WeaponRegistry::instance().find(type, model);
+    if (spec == nullptr) {
+        result.reason = QString::fromUtf8("型号不存在：%1/%2").arg(type, model);
+        return result;
+    }
+    if (cash(side) < spec->cost) {
+        result.reason = QString::fromUtf8("金钱不足（需要 %1，现有 %2）")
+                            .arg(spec->cost)
+                            .arg(cash(side));
+        return result;
+    }
+    if (!m_field.contains(pos)) {
+        result.reason = QString::fromUtf8("投放点在地图外");
+        return result;
+    }
+    if (!m_field.isInOwnHalf(side, pos)) {
+        result.reason = QString::fromUtf8("只能投放到本方半场");
+        return result;
+    }
+    if (m_field.blocked(pos)) {
+        result.reason = QString::fromUtf8("投放点有障碍物");
+        return result;
+    }
+
+    // 朝向：朝敌方一侧，红方 +x、蓝方 -x。
+    const double heading = side == Side::Red ? 0.0 : 180.0;
+    const QString unitId = QStringLiteral("%1-%2")
+                               .arg(side == Side::Red ? QStringLiteral("R")
+                                                      : QStringLiteral("B"))
+                               .arg(m_units.size());
+    if (spawnUnit(side, type, model, pos, heading, unitId) == nullptr) {
+        result.reason = QString::fromUtf8("型号无法建造");
+        return result;
+    }
+
+    m_cash[side == Side::Red ? 0 : 1] -= spec->cost;
+    result.ok = true;
+    result.unitId = unitId;
+    return result;
 }
 
 void StepRunner::buildUnits(const LoadResult &script) {
@@ -89,6 +247,8 @@ void StepRunner::reset() {
     m_rng.seed(m_seed);
     m_pending.clear();
     m_receipts.clear();
+    m_cash[0] = m_startingCash[0];
+    m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
 }
 
@@ -238,7 +398,8 @@ void StepRunner::setupAi()
 
         AiOrder order;
         const QString &type = u->spec().type;
-        if (type == QLatin1String("artillery") || type == QLatin1String("radar")) {
+        if (type == QLatin1String("artillery") || type == QLatin1String("radar")
+            || type == QLatin1String("miner")) {
             order.role = 0;
         } else if (type == QLatin1String("infantry") || type == QLatin1String("engineer")
                    || type == QLatin1String("atgm") || type == QLatin1String("antiair")) {
@@ -280,6 +441,43 @@ void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
 
 void StepRunner::runAi()
 {
+    // 矿场态势：每处矿场里双方各有多少辆车、多少个战斗单位。
+    // 收入规则是「同场即停产」，所以「占了几处」= 有本方采矿车且没有对方采矿车的矿场数。
+    struct MineInfo {
+        int redMiners = 0;
+        int blueMiners = 0;
+        int redCombat = 0;
+        int blueCombat = 0;
+    };
+    const QVector<MineField> &mines = m_field.mineFields();
+    QVector<MineInfo> mineInfo(mines.size());
+    for (const auto &u : m_units) {
+        if (!u->isAlive() || u->state() == UnitState::Waiting) {
+            continue;
+        }
+        const bool miner = u->spec().type == QLatin1String("miner");
+        for (int i = 0; i < mines.size(); ++i) {
+            if (!geometry::withinRange(mines[i].center, u->position(), mines[i].radius)) {
+                continue;
+            }
+            MineInfo &info = mineInfo[i];
+            if (u->side() == Side::Red) {
+                (miner ? info.redMiners : info.redCombat) += 1;
+            } else {
+                (miner ? info.blueMiners : info.blueCombat) += 1;
+            }
+        }
+    }
+    int redOwned = 0;
+    int blueOwned = 0;
+    for (const MineInfo &info : mineInfo) {
+        if (info.redMiners > 0 && info.blueMiners == 0) {
+            ++redOwned;
+        } else if (info.blueMiners > 0 && info.redMiners == 0) {
+            ++blueOwned;
+        }
+    }
+
     for (const auto &u : m_units) {
         if (!u->isAlive()) continue;
         Unit *unit = u.get();
@@ -292,6 +490,152 @@ void StepRunner::runAi()
         }
         AiOrder &order = it.value();
         if (order.playerControlled) continue;
+
+        // 抢占态势：自己占的矿场不比对面少就转入防御（守住已有的），
+        // 少了就去抢「距离近、守备弱」的矿场。
+        const bool isRed = unit->side() == Side::Red;
+        const int ownMines = isRed ? redOwned : blueOwned;
+        const int foeMines = isRed ? blueOwned : redOwned;
+        const bool defending = ownMines >= foeMines;
+
+        // 选矿场的打分：距离打底，敌方车辆与守军按威胁加权，争夺中的场子再降权。
+        auto scoreMine = [&](int index) {
+            const MineInfo &info = mineInfo[index];
+            const int foeMiners = isRed ? info.blueMiners : info.redMiners;
+            const int foeCombat = isRed ? info.blueCombat : info.redCombat;
+            const int ownMiners = isRed ? info.redMiners : info.blueMiners;
+            const double dx = mines[index].center.x - unit->position().x;
+            const double dy = mines[index].center.y - unit->position().y;
+            double score = std::sqrt(dx * dx + dy * dy);
+            score += 900.0 * double(foeMiners);
+            score += 160.0 * double(foeCombat);
+            if (foeMiners > 0 && ownMiners > 0) {
+                score += 1200.0;  // 争夺中：进去也挖不出钱，除非去打下来
+            }
+            if (defending) {
+                score += ownMiners > 0 ? -600.0 : 400.0;  // 防御时优先守自己那几处
+            }
+            return score;
+        };
+
+        // 这个矿场对采矿车是否安全：对方没有车在里面挖，也没有敌兵压到圈边上。
+        auto mineSafeForMiner = [&](int index, bool red) {
+            const MineInfo &info = mineInfo[index];
+            if ((red ? info.blueMiners : info.redMiners) > 0) {
+                return false;
+            }
+            for (const auto &candidate : m_units) {
+                if (!candidate->isAlive() || !(candidate->weapon() != nullptr && candidate->weapon()->isCombatant())
+                    || candidate->side() == (red ? Side::Red : Side::Blue)) {
+                    continue;
+                }
+                if (geometry::withinRange(mines[index].center, candidate->position(),
+                                          mines[index].radius + 60.0)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        // 采矿车不认敌人只认矿场：挑一处安全的矿场，进场就停车开采；
+        // 场内出现对手就挪去别的场子，绝不与对方同场挖矿。
+        if (unit->spec().type == QLatin1String("miner")) {
+            if (!m_economy || mines.isEmpty()) {
+                continue;
+            }
+            // 生存第一：敌兵贴到 140 以内就撤回本方角。
+            {
+                double threat = 1e18;
+                for (const auto &candidate : m_units) {
+                    if (!candidate->isAlive() || !(candidate->weapon() != nullptr && candidate->weapon()->isCombatant())
+                        || candidate->side() == unit->side()
+                        || candidate->spec().type == QLatin1String("miner")) {
+                        continue;   // 采矿车本身没有威胁，别把对面那辆车当敌情
+                    }
+                    const double dx = candidate->position().x - unit->position().x;
+                    const double dy = candidate->position().y - unit->position().y;
+                    threat = qMin(threat, std::sqrt(dx * dx + dy * dy));
+                }
+                if (threat < 140.0) {
+                    const double home = isRed ? 160.0 : m_field.width() - 160.0;
+                    const double hx = home - unit->position().x;
+                    const double hy = home - unit->position().y;
+                    if (std::sqrt(hx * hx + hy * hy) > 100.0 && m_stepNo >= order.nextDecision) {
+                        issueNavMove(unit, Vec2{home, home});
+                        order.nextDecision = m_stepNo + 40;
+                    }
+                    continue;
+                }
+            }
+            int here = -1;
+            for (int i = 0; i < mines.size(); ++i) {
+                if (geometry::withinRange(mines[i].center, unit->position(), mines[i].radius)) {
+                    here = i;
+                    break;
+                }
+            }
+            if (here >= 0) {
+                // 已经进场就停住：同场有对手时按规则双方都不产钱，不需要来回挪窝，
+                // 否则被对面那辆车一挤就跑出圈，反而变成「一方独占」。
+                unit->setHolding(true);
+                continue;
+            }
+            int best = -1;
+            double bestScore = 1e18;
+            for (int i = 0; i < mines.size(); ++i) {
+                if (i == here) {
+                    continue;
+                }
+                if (!mineSafeForMiner(i, isRed)) {
+                    continue;
+                }
+                const double score = scoreMine(i);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = i;
+                }
+            }
+            if (best >= 0) {
+                if (m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, mines[best].center);
+                    order.nextDecision = m_stepNo + 30;
+                }
+                continue;
+            }
+            // 三处都不安全：退到最顺路那处矿场的圈外待命，等自家的兵把路打开再进场。
+            int waitIdx = -1;
+            double waitScore = 1e18;
+            for (int i = 0; i < mines.size(); ++i) {
+                if (i == here) {
+                    continue;
+                }
+                const double score = scoreMine(i);
+                if (score < waitScore) {
+                    waitScore = score;
+                    waitIdx = i;
+                }
+            }
+            if (waitIdx >= 0 && m_stepNo >= order.nextDecision) {
+                const MineField &field = mines[waitIdx];
+                const double cx = isRed ? 0.0 : m_field.width();
+                const double cy = isRed ? 0.0 : m_field.height();
+                double ux = cx - field.center.x;
+                double uy = cy - field.center.y;
+                const double len = std::sqrt(ux * ux + uy * uy);
+                if (len > 1.0) {
+                    ux /= len;
+                    uy /= len;
+                } else {
+                    ux = 0.0;
+                    uy = 0.0;
+                }
+                const Vec2 stage{field.center.x + ux * (field.radius + 70.0),
+                                 field.center.y + uy * (field.radius + 70.0)};
+                issueNavMove(unit, stage);
+                order.nextDecision = m_stepNo + 40;
+            }
+            continue;
+        }
 
         const Unit *target = nullptr;
         if (!unit->targetId().isEmpty()) {
@@ -329,6 +673,50 @@ void StepRunner::runAi()
         }
 
         if (order.role == 0) { unit->setHolding(true); continue; }
+
+        // 抢矿：手头没有目标时，防御方退回本方矿场看家，进攻方奔「近且守备弱」的矿场。
+        if (m_economy && !mines.isEmpty()) {
+            int goal = -1;
+            double bestGoal = 1e18;
+            if (defending) {
+                for (int i = 0; i < mines.size(); ++i) {
+                    const int ownMiners = isRed ? mineInfo[i].redMiners : mineInfo[i].blueMiners;
+                    if (ownMiners <= 0) {
+                        continue;
+                    }
+                    const double dx = mines[i].center.x - unit->position().x;
+                    const double dy = mines[i].center.y - unit->position().y;
+                    const double dist = std::sqrt(dx * dx + dy * dy);
+                    if (dist < bestGoal) {
+                        bestGoal = dist;
+                        goal = i;
+                    }
+                }
+            }
+            if (goal < 0) {
+                for (int i = 0; i < mines.size(); ++i) {
+                    const double score = scoreMine(i);
+                    if (score < bestGoal) {
+                        bestGoal = score;
+                        goal = i;
+                    }
+                }
+            }
+            if (goal >= 0) {
+                const double dx = mines[goal].center.x - unit->position().x;
+                const double dy = mines[goal].center.y - unit->position().y;
+                const double dist = std::sqrt(dx * dx + dy * dy);
+                if (dist > 200.0 && m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, mines[goal].center);
+                    order.nextDecision = m_stepNo + 45;
+                    continue;
+                }
+                if (dist <= 200.0 && !unit->hasPath() && !unit->hasMoveTo()) {
+                    unit->setHolding(true);
+                    continue;
+                }
+            }
+        }
         if (order.scoutDone) {
             // 到达散开位置后短暂停留，再沿进攻方向推进一段，形成边散开边探图的节奏。
             if (m_stepNo >= order.nextDecision) {
@@ -360,6 +748,105 @@ void StepRunner::runAi()
             issueNavMove(unit, order.scout);
         }
     }
+
+    aiSpendCash();
+}
+
+// AI 花掉攒下的钱：预算够就按固定顺序补一辆兵，投在自己的角上。
+// 这样「占矿场 → 换兵力」这条链在观战者眼里是能看见的。
+void StepRunner::aiSpendCash() {
+    if (m_finished || !m_economy) {
+        return;
+    }
+    struct Buy {
+        const char *type;
+        const char *model;
+    };
+    static const Buy kPriority[] = {
+        {"tank", "medium"},   // 200：主力
+        {"atgm", "portable"}, // 90：反装甲
+        {"infantry", "rifle"},// 40：占位
+        {"tank", "heavy"},    // 320：重装
+    };
+    static constexpr int kBuyThreshold = 220;
+    static constexpr std::size_t kMaxUnitsPerSide = 9;
+
+    for (int s = 0; s < 2; ++s) {
+        const Side side = s == 0 ? Side::Red : Side::Blue;
+        int count = 0;
+        for (const auto &u : m_units) {
+            if (u->isAlive() && u->side() == side) {
+                ++count;
+            }
+        }
+        if (count >= int(kMaxUnitsPerSide)) {
+            continue;
+        }
+        if (m_cash[s] < double(kBuyThreshold)) {
+            continue;
+        }
+        // 补兵冷却：两次之间至少隔 kBuyCooldown 步。
+        // 不然开局那笔余钱会在头几秒全换成单位，看着像凭空刷出一排坦克。
+        static constexpr int kBuyCooldown = 120;
+        if (m_stepNo - m_lastBuyStep[s] < kBuyCooldown) {
+            continue;
+        }
+        // 家里的采矿车没了就先补车：没车就没有现金流，补兵也白搭。
+        int minerCount = 0;
+        for (const auto &u : m_units) {
+            if (u->isAlive() && u->side() == side && u->spec().type == QLatin1String("miner")) {
+                ++minerCount;
+            }
+        }
+        const Buy minerPick{"miner", "standard"};
+        const Buy &pick = minerCount == 0
+                              ? minerPick
+                              : kPriority[std::size_t(m_stepNo / 200)
+                                           % (sizeof(kPriority) / sizeof(kPriority[0]))];
+        const ModelSpec *spec = WeaponRegistry::instance().find(QLatin1String(pick.type), QLatin1String(pick.model));
+        if (spec == nullptr || m_cash[s] < double(spec->cost)) {
+            continue;
+        }
+        // 在本方角上按固定顺序找一块空地下兵。
+        const bool red = side == Side::Red;
+        bool placed = false;
+        for (int ring = 0; ring < 6 && !placed; ++ring) {
+            for (int k = -ring; k <= ring && !placed; ++k) {
+                const double ox = k * 110.0;
+                const double oy = (ring - std::abs(k)) * 110.0;
+                const double x = red ? 240.0 + ox : m_field.width() - 240.0 - ox;
+                const double y = red ? 240.0 + oy : m_field.height() - 240.0 - oy;
+                const Vec2 pos{x, y};
+                if (x < 80.0 || y < 80.0 || x > m_field.width() - 80.0 || y > m_field.height() - 80.0) {
+                    continue;
+                }
+                if (m_field.blocked(pos)) {
+                    continue;
+                }
+                bool crowded = false;
+                for (const auto &other : m_units) {
+                    if (other->isAlive() && geometry::withinRange(other->position(), pos, 70.0)) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) {
+                    continue;
+                }
+                const QString type = QLatin1String(pick.type);
+                const QString model = QLatin1String(pick.model);
+                const QString unitId = QStringLiteral("%1-%2")
+                    .arg(red ? QStringLiteral("R") : QStringLiteral("B"))
+                    .arg(m_units.size());
+                if (spawnUnit(side, type, model, pos, red ? 45.0 : 225.0, unitId) != nullptr) {
+                    m_cash[s] -= double(spec->cost);
+                    m_lastBuyStep[s] = m_stepNo;
+                    placed = true;
+                }
+            }
+        }
+        (void)placed;
+    }
 }
 
 void StepRunner::step() {
@@ -378,6 +865,8 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
+    // 收入按推进后的位置结算：开进矿场当步就算，开出当步就断
+    accrueIncome();
     phaseTarget();
     phaseResolve();
     phaseCleanup();
@@ -398,6 +887,13 @@ void StepRunner::phaseSpawn() {
 
 // 第二段：逐个单元推进。全部推进完成后再索敌，避免先动的单元先看到目标。
 void StepRunner::phaseMove() {
+    // 本步的占位名单：活着且已到场的单元互相占位，失效的立刻让位。
+    std::vector<const Unit *> occupied;
+    occupied.reserve(m_units.size());
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        occupied.push_back(u.get());
+    }
+
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive()) {
             continue;
@@ -432,7 +928,7 @@ void StepRunner::phaseMove() {
                 u->clearPath();
             }
         }
-        u->update(1.0, m_field);
+        u->update(1.0, CrowdProbe(m_field, occupied, *u));
     }
 }
 
@@ -632,6 +1128,30 @@ Snapshot StepRunner::snapshot() const {
 
     std::sort(s.units.begin(), s.units.end(),
               [](const UnitSnapshot &a, const UnitSnapshot &b) { return a.id < b.id; });
+
+    s.redCash = cash(Side::Red);
+    s.blueCash = cash(Side::Blue);
+    s.redIncome = incomePerSecond(Side::Red);
+    s.blueIncome = incomePerSecond(Side::Blue);
+    // 经济系统关掉时，矿场既不算收入也不算「占矿」——否则界面会显示一个不产钱的归属。
+    for (const MineField &mine : m_economy ? m_field.mineFields() : QVector<MineField>()) {
+        // 占矿判定与收入同一条规则：场内有本方采矿车且没有对方采矿车
+        int redMiners = 0;
+        int blueMiners = 0;
+        for (const std::unique_ptr<Unit> &u : m_units) {
+            if (!u->isAlive()
+                || u->spec().type != QLatin1String("miner")
+                || !geometry::withinRange(mine.center, u->position(), mine.radius)) {
+                continue;
+            }
+            (u->side() == Side::Red ? redMiners : blueMiners) += 1;
+        }
+        if (redMiners > 0 && blueMiners == 0) {
+            ++s.redMines;
+        } else if (blueMiners > 0 && redMiners == 0) {
+            ++s.blueMines;
+        }
+    }
     return s;
 }
 
@@ -658,11 +1178,18 @@ QString StepRunner::reportText() const {
         }
     }
 
-    return QString::fromUtf8("第 %1 步　红方 %2 单元 / 造价 %3　蓝方 %4 单元 / 造价 %5　%6")
+    return QString::fromUtf8("第 %1 步　红方 %2 单元 / 造价 %3 / 金钱 %4（+%5/s）/ 矿场 %6"
+                             "　蓝方 %7 单元 / 造价 %8 / 金钱 %9（+%10/s）/ 矿场 %11　%12")
         .arg(s.stepNo)
         .arg(s.redAlive)
         .arg(s.redCost)
+        .arg(s.redCash)
+        .arg(s.redIncome)
+        .arg(s.redMines)
         .arg(s.blueAlive)
         .arg(s.blueCost)
+        .arg(s.blueCash)
+        .arg(s.blueIncome)
+        .arg(s.blueMines)
         .arg(status);
 }

@@ -6,14 +6,16 @@
 
 #include "domain/weapon.h"
 
-// 10 类 × 3 型号 = 30 个型号
+// 10 类 × 3 型号 = 30 个型号，加上支援类采矿车 1 个型号 = 31
 void TestWeapon::catalogShape() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
 
-    QCOMPARE(reg.modelCount(), 30);
-    QCOMPARE(reg.types().size(), 10);
+    QCOMPARE(reg.modelCount(), 31);
+    QCOMPARE(reg.types().size(), 11);
     for (const QString &type : reg.types()) {
-        QCOMPARE(reg.modelsOf(type).size(), 3);
+        // 采矿车只做一个型号，其余类型仍是三型号
+        const int expected = type == QLatin1String("miner") ? 1 : 3;
+        QCOMPARE(reg.modelsOf(type).size(), expected);
     }
 }
 
@@ -106,6 +108,26 @@ void TestWeapon::typicalDeploymentCost() {
     total += cost("engineer", "combat", 2);
 
     QCOMPARE(total, 1940);
+}
+
+// 部署面板只展示 5 个预设型号，价格与速度一律读型号表（不再另存一份）。
+// 这里把这 5 个型号的数值钉死：型号表一改、面板价目一漂，这条用例就会红。
+void TestWeapon::deployPresetCosts() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    struct Expect { const char *type; const char *model; int cost; double speed; };
+    static const Expect expects[] = {
+        {"tank", "medium", 200, 2.0},
+        {"armor", "ifv", 150, 3.2},
+        {"artillery", "light", 180, 2.0},
+        {"infantry", "rifle", 40, 2.0},
+        {"atgm", "portable", 90, 2.8},
+    };
+    for (const auto &e : expects) {
+        const ModelSpec *s = reg.find(QString::fromLatin1(e.type), QString::fromLatin1(e.model));
+        QVERIFY2(s != nullptr, e.type);
+        QCOMPARE(s->cost, e.cost);
+        QCOMPARE(s->maxSpeed, e.speed);
+    }
 }
 
 namespace {

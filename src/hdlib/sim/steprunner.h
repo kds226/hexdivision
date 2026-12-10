@@ -38,6 +38,30 @@ public:
     // 最大步数，到达后判平局。默认 5000。
     void setMaxSteps(int steps);
 
+    // 开局现金。界面在开战前把双方部署剩余额度作为启动资金。
+    void setStartingCash(int red, int blue);
+    int cash(Side side) const;
+
+    // 每秒基础产出：每辆停在矿场内的采矿车每秒产出多少金钱。
+    static constexpr int kMineIncomePerSecond = 4;
+    // 仿真步频：界面每 250ms 推进一步，即每秒 4 步。
+    static constexpr double kStepsPerSecond = 4.0;
+    // 每步产出 = 采矿车数量 × kMineIncomePerSecond / kStepsPerSecond。
+    static constexpr double kIncomePerMinerPerStep =
+        kMineIncomePerSecond / kStepsPerSecond;
+
+    // 当前每秒收入（由停在矿场内的采矿车数量决定）。
+    int incomePerSecond(Side side) const;
+
+    // 战斗中花钱投送增援。成功返回 true 并附单元编号，失败时 reason 说明原因。
+    struct ReinforcementResult {
+        bool ok = false;
+        QString unitId;
+        QString reason;
+    };
+    ReinforcementResult requestReinforcement(Side side, const QString &type,
+                                            const QString &model, const Vec2 &pos);
+
     // 回到开局状态。步号归零、单元复原、随机数按当前种子重新播种。
     void reset();
 
@@ -64,8 +88,20 @@ public:
     // 当前状态的文字报告，供命令行核对与报告区展示。
     QString reportText() const;
 
+    // 经济系统开关：关掉后不结算矿场收入、不接受增援、AI 不争矿也不采买。
+    // 推演中途也可以切换，下一步生效。
+    void setEconomyEnabled(bool enabled) { m_economy = enabled; }
+    bool economyEnabled() const { return m_economy; }
+
 private:
     void buildUnits(const LoadResult &script);
+    // 按当前战场与单元取舍现金：每步调用，累加矿场产出的零头。
+    void accrueIncome();
+    // AI 攒够钱就补兵，让矿场收入变成战力。
+    void aiSpendCash();
+    // 在一局进行中把一个新单元投放到战场上。
+    Unit *spawnUnit(Side side, const QString &type, const QString &model,
+                    const Vec2 &pos, double heading, const QString &unitId);
     void applyCommands();
     Unit *findUnit(const QString &unitId) const;
     void phaseSpawn();
@@ -105,7 +141,12 @@ private:
     std::unique_ptr<OccludedVisibility> m_visibility;
 
     int m_stepNo = 0;
+    bool m_economy = true;
+    int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
+    // 现金按 double 累计，兑换成像素级的整数余额对外暴露。
+    double m_cash[2] = {0.0, 0.0};
+    int m_startingCash[2] = {0, 0};
     bool m_finished = false;
     Result m_result = Result::None;
     RunState m_state = RunState::Idle;

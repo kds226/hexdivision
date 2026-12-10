@@ -5,10 +5,73 @@
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QMenu>
+#include <QTimer>
+#include <QFile>
+#include <QDir>
+#include <QDateTime>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QAction>
+#include <QCursor>
 #include <QCoreApplication>
+#include <QTextStream>
+#include <algorithm>
 #include "net/client.h"
 #include "net/server.h"
 #include "infra/recordstore.h"
+#include "domain/weapon.h"
+
+namespace {
+// 方形战场：2000 × 2000 个领域坐标，红方在左上角、蓝方在右下角，
+// 三处矿场落在两角连线的中垂线上，双方到任一矿场的路程相等。
+constexpr int kGridCount = 50;          // 每边 50 个网格，与 terrain::kCells 一致
+constexpr double kGridStep = 40.0;      // 每格 40 个领域单位
+constexpr double kMapMin = 20.0;        // 网格中心的最小坐标
+constexpr double kMapMax = 1980.0;      // 网格中心的最大坐标
+constexpr double kHalfLine = 1000.0;    // 中线，增援投放仍按半场判定
+constexpr double kCornerZone = 600.0;   // 角落部署区边长
+
+// 领域 2000×2000 ↔ 世界 600×600：世界坐标 = 领域 * 0.3 - 300。
+// 全程序只保留这一处换算，避免「鼠标指的格子、亮起来的格子、落下去的格子」三套坐标系。
+constexpr double kWorldPerDomain = 600.0 / 2000.0;
+
+QVector3D domainToWorld(double x, double y) {
+    return QVector3D(float(x * kWorldPerDomain - 300.0), 0.0f,
+                     float(y * kWorldPerDomain - 300.0));
+}
+
+Vec2 worldToDomain(const QVector3D &w) {
+    return Vec2{(double(w.x()) + 300.0) / kWorldPerDomain,
+                (double(w.z()) + 300.0) / kWorldPerDomain};
+}
+
+// 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
+bool inDeployCorner(Side side, double x, double y) {
+    if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
+        return false;
+    }
+    if (side == Side::Red) {
+        return x <= kCornerZone && y <= kCornerZone;
+    }
+    return x >= kHalfLine * 2.0 - kCornerZone && y >= kHalfLine * 2.0 - kCornerZone;
+}
+}  // namespace
+
+// 部署链路追踪：写到 %TEMP%/hdd3d_trace.log，出问题时直接看这个文件
+// 诊断日志：默认不写盘，带 --clicktest/--pausetest/--flowtest 或显式设 HDD3D_TRACE=1 才开。
+static bool hdTraceOn() {
+    static const bool on = qEnvironmentVariableIsSet("HDD3D_TRACE");
+    return on;
+}
+
+static void hdTrace(const QString &msg) {
+    if (!hdTraceOn()) return;
+    QFile f(QDir::tempPath() + "/hdd3d_trace.log");
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
+    QTextStream ts(&f);
+    ts << QDateTime::currentDateTime().toString("HH:mm:ss.zzz") << "  " << msg << "\n";
+}
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         setWindowTitle("3D 战场");
@@ -18,72 +81,81 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             "QToolButton:hover{background:#162218;border-color:#4a6a4e;color:#7cffb2;}"
             "QToolButton:pressed{background:#0b120d;border-color:#7cffb2;}"
             "QLabel{background:transparent;}"
-            "#brand{color:#7cffb2;font-family:'Rajdhani';font-size:20px;font-weight:bold;letter-spacing:2px;}"
-            "#subbrand{color:#7e8f7c;font-size:11px;}"
-            "#leftPanel{background:#0d1510;border:1px solid #2a4032;border-radius:3px;}"
-            "#infoPanel{background:#0d1510;border:1px solid #2a4032;border-radius:3px;}"
+            "QPlainTextEdit{background:#080d0a;border:1px solid #24382a;color:#9fb59f;font-family:'Consolas';font-size:12px;}"
             "#logPanel{background:#0a100c;border:1px solid #24382a;border-radius:3px;}"
+            "QTextEdit{background:transparent;border:none;color:#9fb59f;font-family:'Consolas','Microsoft YaHei';font-size:12px;}"
+            "#infoPanel{background:#0d1510;border:1px solid #2a4032;border-radius:3px;}"
             "#infoTitle{color:#7cffb2;font-weight:bold;font-size:14px;letter-spacing:1px;}"
             "#status{color:#7e8f7c;font-size:12px;}"
-            "QTextEdit{background:transparent;border:none;color:#9fb59f;font-family:'Consolas','Microsoft YaHei';font-size:12px;}"
             "QFrame{background:#24382a;}"
+            "QMenu{background:#0d1510;border:1px solid #2a4032;color:#d8e6d2;}"
+            "QMenu::item:selected{background:#1a2a1e;color:#7cffb2;}"
             "QScrollBar:vertical{background:#0a100c;width:8px;margin:0;} QScrollBar::handle:vertical{background:#2a4032;min-height:20px;border-radius:4px;}"
-            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");        auto *top = new QHBoxLayout;
-        auto *titleBox = new QWidget;
-        auto *titleLay = new QVBoxLayout(titleBox);
-        titleLay->setContentsMargins(0,0,0,0); titleLay->setSpacing(0);
-        auto *brand = new QLabel(QString::fromUtf8("TACTICAL COMMAND"));
-        brand->setObjectName("brand");
-        auto *subBrand = new QLabel(QString::fromUtf8("战术推演指挥系统  ·  PHASE 02 部署"));
-        subBrand->setObjectName("subbrand");
-        titleLay->addWidget(brand); titleLay->addWidget(subBrand);
-        top->addWidget(titleBox); top->addSpacing(18);
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+        auto *top = new QHBoxLayout;
         m_btnPlay = makeButton(this,"▶","开始");
+        m_btnPlay->setFixedWidth(120);
         m_btnStep = makeButton(this,"▷","单步");
         m_btnReset = makeButton(this,"↺","重置");
         m_btnFog = makeButton(this,QString::fromUtf8("◉"),QString::fromUtf8("己方视角"));
+        m_btnEcon = makeButton(this,QString(),QString::fromUtf8("经济 开"));
+        m_btnEcon->setToolTip(QString::fromUtf8("开关矿场收入与增援采买，推演中途切换也会立刻生效"));
         top->addWidget(m_btnPlay); top->addWidget(m_btnStep); top->addWidget(m_btnReset);
-        top->addSpacing(12); top->addWidget(m_btnFog);
+        m_btnFog->setFixedWidth(132);
+        top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
         m_chipStep = new StatChip(QString::fromUtf8("步数"), QColor(0x6f,0x8f,0xb0));
         m_chipRed = new StatChip(QString::fromUtf8("红方"), QColor(0xd0,0x4a,0x3a));
         m_chipBlue = new StatChip(QString::fromUtf8("蓝方"), QColor(0x3f,0x78,0xd0));
         top->addWidget(m_chipStep); top->addWidget(m_chipRed); top->addWidget(m_chipBlue);
 
-        auto *deployRow = new QVBoxLayout;
+        auto *deployRow = new QHBoxLayout;
+        // 阵容先选，部署后开：两个入口都做成菜单，省掉一整排兵种按钮
+        m_btnSide = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("选择阵容"));
+        m_btnSide->setFixedWidth(132);
+        m_btnSide->setToolTip(QString::fromUtf8("先选自己带红方还是蓝方，选完才能部署"));
+        connect(m_btnSide, &QAbstractButton::clicked, this, [this]{ openSideMenu(); });
+        deployRow->addWidget(m_btnSide);
+
         m_btnDeploy = makeButton(this, QString::fromUtf8("⚑"), QString::fromUtf8("部署"));
+        m_btnDeploy->setFixedWidth(110);
+        m_btnDeploy->setToolTip(QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
+        connect(m_btnDeploy, &QAbstractButton::clicked, this, [this]{
+            hdTrace(QString("btnDeploy clicked: sideChosen=%1 battle=%2 deploy=%3 reinforce=%4")
+                        .arg(m_sideChosen).arg(m_battleStarted).arg(m_deploy).arg(m_reinforce));
+            // 推演已经跑起来：先选兵种型号，再进增援放置；已经在增援中则点一下退出
+            const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
+            if (inBattle) {
+                if (m_reinforce) { toggleReinforce(); return; }
+                openDeployMenu(true);
+                return;
+            }
+            // 还没选阵容就先问一句，选完直接接着弹兵种菜单，省得用户以为按钮坏了
+            if (!m_sideChosen) {
+                openSideMenu();
+                if (!m_sideChosen) return;
+                // 阵营菜单刚关掉，紧接着再 exec 一个容易被系统吞掉，排到下一轮事件循环
+                QTimer::singleShot(0, this, [this]{ openDeployMenu(); });
+                return;
+            }
+            openDeployMenu();
+        });
         deployRow->addWidget(m_btnDeploy);
-        deployRow->addSpacing(12);
-        struct TypeDef { const char *label; const char *type; const char *model; int cost; };
-        static const TypeDef types[] = {
-            {"坦克","tank","medium",160}, {"装甲","armor","ifv",120}, {"火炮","artillery","light",140},
-            {"步兵","infantry","rifle",60}, {"反坦克","atgm","portable",100}
-        };
-        for (const auto &t : types) {
-            auto *b = makeButton(this, QString::fromUtf8("▣"), QString::fromUtf8(t.label));
-            b->setFixedWidth(96);
-            const QString ty=QString::fromLatin1(t.type), mo=QString::fromLatin1(t.model);
-            const int cost=t.cost;
-            connect(b,&QAbstractButton::clicked,this,[this,ty,mo,cost]{
-                m_selType=ty; m_selModel=mo; m_selCost=cost;
-                refreshTypeButtons();
-                if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(ty,mo));
-            });
-            m_typeBtns.push_back(b);
-            deployRow->addWidget(b);
-        }
-        auto *btnClear = makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("清空"));
-        btnClear->setFixedWidth(88);
-        connect(btnClear,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
-        deployRow->addWidget(btnClear);
-        auto *btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
-        btnAuto->setFixedWidth(88);
-        connect(btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
-        deployRow->addWidget(btnAuto);
-        auto *btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
-        btnExport->setFixedWidth(88);
-        connect(btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
-        deployRow->addWidget(btnExport);
+
+        m_btnClearDep = makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("清空"));
+        m_btnClearDep->setFixedWidth(88);
+        connect(m_btnClearDep,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
+        deployRow->addWidget(m_btnClearDep);
+
+        m_btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
+        m_btnAuto->setFixedWidth(88);
+        connect(m_btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
+        deployRow->addWidget(m_btnAuto);
+
+        m_btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
+        m_btnExport->setFixedWidth(88);
+        connect(m_btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
+        deployRow->addWidget(m_btnExport);
         deployRow->addStretch();
         auto *bHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
         bHost->setFixedWidth(84);
@@ -101,44 +173,15 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         bOff->setFixedWidth(84);
         connect(bOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
         deployRow->addWidget(bOff);
-        m_budgetLabel = new QLabel(QString::fromUtf8("预算 1200"));
+        m_budgetLabel = new QLabel(QString::fromUtf8("预算 2000"));
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
-
-        m_btnPlay->setIconFile(asset("ui/icons/play.png"));
-        m_btnStep->setIconFile(asset("ui/icons/forward.png"));
-        m_btnReset->setIconFile(asset("ui/icons/reset.png"));
-        m_btnFog->setIconFile(asset("ui/icons/vision.png"));
-        m_btnDeploy->setIconFile(asset("ui/icons/formation.png"));
-        for (std::size_t i = 0; i < m_typeBtns.size(); ++i) {
-            m_typeBtns[i]->setIconFile(asset(QString("ui/units/unit_%1.png").arg(int(i) + 1, 2, 10, QChar('0'))));
-        }
-
-        auto *leftPanel = new QWidget;
-        leftPanel->setObjectName("leftPanel");
-        leftPanel->setFixedWidth(198);
-        auto *leftLay = new QVBoxLayout(leftPanel);
-        leftLay->setContentsMargins(10,10,10,10);
-        leftLay->setSpacing(7);
-        auto *dTitle = new QLabel(QString::fromUtf8("DEPLOYMENT"));
-        dTitle->setObjectName("infoTitle");
-        auto *dSub = new QLabel(QString::fromUtf8("部署 / 编成"));
-        dSub->setObjectName("status");
-        leftLay->addWidget(dTitle); leftLay->addWidget(dSub);
-        leftLay->addSpacing(4);
-        leftLay->addLayout(deployRow);
-        leftLay->addStretch();
 
         m_gl = createBattleScene();
         m_deployHint = new QLabel(m_gl->widget());
         m_deployHint->setStyleSheet("color:#ffd27a;background:rgba(10,16,22,215);padding:8px 12px;border:1px solid #3c5a74;font:13px 'ZCOOL QingKe HuangYou';");
         m_deployHint->move(16,16);
         m_deployHint->hide();
-        m_scan = new ScanlineOverlay(m_gl->widget());
-        m_scan->setGeometry(m_gl->widget()->rect());
-        m_scan->show();
-        m_deployHint->raise();
-        m_gl->widget()->installEventFilter(this);
         auto *panel = new QWidget;
         panel->setObjectName("infoPanel");
         panel->setFixedWidth(320);
@@ -154,22 +197,13 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnTarget = new IconButton(QString::fromUtf8("◎"), QString::fromUtf8("指定目标"));
         m_btnClear = new IconButton(QString::fromUtf8("✕"), QString::fromUtf8("取消覆盖"));
         for (auto *b : {m_btnHold,m_btnTurn,m_btnTarget,m_btnClear}) b->setFixedWidth(150);
-        m_btnHold->setIconFile(asset("ui/icons/stop.png"));
-        m_btnTurn->setIconFile(asset("ui/icons/forward.png"));
-        m_btnTarget->setIconFile(asset("ui/icons/attack.png"));
-        m_btnClear->setIconFile(asset("ui/icons/stop.png"));
         cmdGrid->addWidget(m_btnHold,0,0); cmdGrid->addWidget(m_btnTurn,0,1);
         cmdGrid->addWidget(m_btnTarget,1,0); cmdGrid->addWidget(m_btnClear,1,1);
         right->addLayout(cmdGrid);
         m_mini = new MiniMap;
         right->addWidget(m_mini);
-        auto *mission = new QLabel(QString::fromUtf8("任务：夺取 E4 渡口\n阶段：PHASE 02 部署\n无线电：正常"));
-        mission->setObjectName("status");
-        mission->setWordWrap(true);
-        right->addWidget(mission);
         right->addStretch();
         auto *center = new QHBoxLayout;
-        center->addWidget(leftPanel);
         center->addWidget(m_gl->widget(),1);
         center->setSpacing(12);
         center->addWidget(panel);
@@ -185,17 +219,17 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_log = new QTextEdit;
         m_log->setReadOnly(true);
         m_log->setFrameShape(QFrame::NoFrame);
-        m_log->setMinimumHeight(84);
+        m_log->setMinimumHeight(120);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(12,10,12,10);
         lay->setSpacing(10);
         lay->addLayout(top);
+        lay->addLayout(deployRow);
         lay->addLayout(center,1);
         logLay->addWidget(m_log);
         lay->addWidget(logPanel);
 
         connect(m_btnPlay,&QAbstractButton::clicked,this,[this]{ if (m_deploy) startDeployRun(); else togglePlay(); });
-        connect(m_btnDeploy,&QAbstractButton::clicked,this,[this]{ toggleDeploy(); });
         connect(m_btnStep,&QAbstractButton::clicked,this,[this]{ stepOnce(); });
         connect(m_btnReset,&QAbstractButton::clicked,this,[this]{ resetRun(); });
         connect(m_btnHold,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::Hold); });
@@ -206,6 +240,9 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             const bool on=!m_gl->fogEnabled();
             m_gl->setFogEnabled(on);
             m_btnFog->setLabel(on?QString::fromUtf8("己方视角"):QString::fromUtf8("上帝视角"));
+        });
+        connect(m_btnEcon,&QAbstractButton::clicked,this,[this]{
+            setEconomyEnabled(!m_economy);
         });
         m_gl->setOnPick([this](const QString &id){
             m_selected=id;
@@ -219,7 +256,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_gl->setOnBoxSelect([this](const QStringList &ids){ onBoxSelect(ids); });
         m_gl->setOnTogglePlay([this]{ togglePlay(); });
         m_gl->setViewSide(Side::Red);
-        m_gl->setCameraZoom(58.0f);
+        m_gl->setCameraZoom(95.0f);
         m_gl->widget()->setFocusPolicy(Qt::StrongFocus);
         if (m_mini) m_mini->setOnFocus([this](double dx,double dy){ focusCameraAt(dx,dy); });
         m_gl->setFogEnabled(true);
@@ -228,23 +265,17 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_timer=new QTimer(this);
         connect(m_timer,&QTimer::timeout,this,[this]{ stepOnce(); });
         loadScript(asset("scripts/bigmap.json"));
+        m_log->append(QString::fromUtf8("<span style='color:#5a6b7c'>构建 %1 · 部署链路日志 %2</span>")
+                          .arg(QString::fromLatin1(__DATE__) + " " + QString::fromLatin1(__TIME__),
+                               QDir::tempPath() + "/hdd3d_trace.log"));
+        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>怎么开局：① 点「选择阵容」选红方/蓝方　"
+            "② 点「部署」选大类、再选型号　③ 在绿色格子里点一下放兵（右键删除），放好点「开战」</span>"));
         m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
     }
 
 void MainWindow::tick() { m_gl->requestUpdate(); }
 
 QImage MainWindow::grabScene() { return m_gl->grab(); }
-
-bool MainWindow::eventFilter(QObject *watched, QEvent *event)
-{
-    if (m_gl && m_scan && watched == m_gl->widget()
-        && (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
-        m_scan->setGeometry(m_gl->widget()->rect());
-        m_scan->raise();
-        if (m_deployHint) { m_deployHint->raise(); }
-    }
-    return QWidget::eventFilter(watched, event);
-}
 
 void MainWindow::advance(int n) { for (int i=0;i<n;++i) stepOnce(); }
 
@@ -254,7 +285,7 @@ void MainWindow::combatDemo() {
         for (const auto &u : m_snap.units) {
             SimUnit su;
             su.id=u.id;
-            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.pos=domainToWorld(u.pos.x,u.pos.y);
             su.heading=float(u.heading);
             su.side=u.side;
             live.push_back(su);
@@ -276,26 +307,102 @@ void MainWindow::combatDemo() {
 
 void MainWindow::setGodView() { m_gl->setFogEnabled(false); if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角")); }
 
+// 经济系统开关：界面按钮与 --noeconomy 都走这里；
+// 想定里写了 "economy": false 时，这个开关只能关不能再打开。
+void MainWindow::setEconomyEnabled(bool on) {
+    m_economy = on && m_scriptEconomy;
+    if (m_btnEcon) {
+        m_btnEcon->setLabel(m_economy ? QString::fromUtf8("经济 开") : QString::fromUtf8("经济 关"));
+    }
+    if (m_runner) {
+        m_runner->setEconomyEnabled(m_economy);
+    }
+    if (m_log && m_runner) {
+        m_log->append(QString::fromUtf8("<span style='color:#8fa3b8'>%1</span>")
+                          .arg(m_economy ? QString::fromUtf8("经济系统已开启：矿场恢复产金，可花金钱投送增援")
+                                         : QString::fromUtf8("经济系统已关闭：矿场不产金，无法投送增援")));
+    }
+}
+
+// 把当前这步的战报打到标准输出，供命令行冒烟测试和日志核对用
+void MainWindow::printReport() const {
+    if (m_runner == nullptr) {
+        return;
+    }
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+    out << m_runner->reportText() << "\n";
+    for (const UnitSnapshot &u : m_runner->snapshot().units) {
+        out << QString::fromUtf8("  %1 %2/%3 (%4,%5) hp=%6/%7 ammo=%8 state=%9\n")
+                   .arg(u.id, u.type, u.model)
+                   .arg(u.pos.x, 0, 'f', 0)
+                   .arg(u.pos.y, 0, 'f', 0)
+                   .arg(u.hp)
+                   .arg(u.maxHp)
+                   .arg(u.ammo)
+                   .arg(int(u.state));
+    }
+    out.flush();
+}
+
 void MainWindow::demoDeploy() {
+        m_sideChosen=true;   // 命令行演示直接开局，等同玩家已选阵容
         m_deploy=true;
         m_gl->setDeployMode(true);
         m_gl->setFogEnabled(false);
         if (m_deployHint) m_deployHint->show();
         m_gl->widget()->setCursor(Qt::CrossCursor);
-        m_selType="tank"; m_selModel="medium"; m_selCost=160;
-        refreshTypeButtons();
+        m_selType="tank"; m_selModel="medium";
+        const ModelSpec *selSpec=WeaponRegistry::instance().find(m_selType,m_selModel);
+        m_selCost=selSpec?selSpec->cost:0;
+        m_depSide=Side::Red;
+        m_budgetRedLeft=m_budgetCap;
+        m_budgetBlueLeft=m_budgetCap;
+        refreshDeployButtons();
         refreshDeployCells();
         rebuildDeployView();
-        onGroundClick(QVector3D(-120,0,-40));
-        onGroundClick(QVector3D(-90,0,-10));
-        onGroundClick(QVector3D(-60,0,30));
+        focusDeployZone();
+        // 双方各摆三个：从本方部署区的空闲格子里挑，避开障碍，保证都能放下
+        const auto placeSome=[this](Side s){
+            setDeploySide(s);
+            std::vector<QVector3D> cells;
+            for (int gx=0; gx<kGridCount; ++gx) {
+                const double bx=gx*kGridStep+20.0;
+                for (int gz=0; gz<kGridCount; ++gz) {
+                    const double by=gz*kGridStep+20.0;
+                    if (!inDeployCorner(s, bx, by)) continue;
+                    if (m_field.blocked(Vec2{bx,by})) continue;
+                    cells.push_back(domainToWorld(bx,by));
+                }
+            }
+            if (cells.empty()) return;
+            // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
+            static const struct { const char *type; const char *model; } kShowcase[] = {
+                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"atgm","portable"},
+                {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"}, {"miner","standard"}
+            };
+            const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
+            for (int i=0; i<n; ++i) {
+                m_selType = QString::fromLatin1(kShowcase[i].type);
+                m_selModel = QString::fromLatin1(kShowcase[i].model);
+                const ModelSpec *sp=WeaponRegistry::instance().find(m_selType,m_selModel);
+                m_selCost=sp?sp->cost:0;
+                const QVector3D c=cells[(size_t(i)*cells.size()/size_t(n))%cells.size()];
+                onGroundClick(c);
+            }
+        };
+        placeSome(Side::Red);
+        placeSome(Side::Blue);
+        m_selType="tank"; m_selModel="medium";
+        m_selCost=WeaponRegistry::instance().find(m_selType,m_selModel)->cost;
+        setDeploySide(Side::Red);
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署中"));
     }
 
 static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
     for (ScriptUnit &u : units) {
         const auto freeAt = [&](double x, double y) {
-            if (x < 40.0 || x > 1960.0 || y < 40.0 || y > 1160.0) return false;
+            if (x < 40.0 || x > 1960.0 || y < 40.0 || y > 1960.0) return false;
             if (terrain::isWater(terrain::worldX(x), terrain::worldZ(y))) return false;
             if (field.blocked(Vec2{x, y})) return false;
             return true;
@@ -314,8 +421,11 @@ static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
 }
 
 void MainWindow::loadScript(const QString &path) {
-        m_field=Battlefield(2000.0,1200.0);
+        m_field=Battlefield(2000.0,2000.0);
         registerMapObstacles(m_field);
+        // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
+        registerMapMines(m_field,m_gl);
+        m_battleStarted=false;   // 刚载入想定，还没开战
         m_script=ScriptLoader::load(path,m_field);
         if (!m_script.ok) {
             m_log->setPlainText("脚本加载失败");
@@ -323,8 +433,18 @@ void MainWindow::loadScript(const QString &path) {
             return;
         }
         sanitizeSpawns(m_script.units, m_field);
+        // 单方造价上限以想定为准，部署界面与开战校验共用同一个值
+        m_budgetCap = (m_script.budget > 0 ? m_script.budget : 2000);
+        m_budgetRedLeft = m_budgetCap;
+        m_budgetBlueLeft = m_budgetCap;
+        // 想定自己写了 "economy": false，就把开关钉死在关。
+        m_scriptEconomy = m_script.economy;
         m_runner.reset(new StepRunner(m_field,m_script));
         m_runner->setSeed(7);
+        m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
+        if (!m_scriptEconomy && m_btnEcon) {
+            m_btnEcon->setLabel(QString::fromUtf8("经济 关"));
+        }
         m_selected.clear();
         refresh();
     }
@@ -357,7 +477,7 @@ void MainWindow::joinAt(const QString &addr) {
 
 void MainWindow::play() {
     if (m_timer) m_timer->start(250);
-    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
+    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
 }
 
 void MainWindow::hostGame() {
@@ -430,139 +550,514 @@ void MainWindow::replayLast() {
     netNote(QString::fromUtf8("回放第 %1 局，共 %2 步").arg(chosen.id).arg(m_replay.size()));
 }
 
-void MainWindow::refreshTypeButtons() {
-    const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
-    const QStringList types={"tank","armor","artillery","infantry","atgm"};
-    for (int i=0;i<int(m_typeBtns.size()) && i<types.size();++i) {
-        const bool sel = types[i]==m_selType;
-        m_typeBtns[i]->setLabel(QString(sel?QString::fromUtf8("● "):QString())+names[i]);
+// 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
+void MainWindow::refreshDeployButtons() {
+    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
+    const bool ready = m_sideChosen || inBattle;
+    if (m_btnDeploy) {
+        m_btnDeploy->setEnabled(true);
+        m_btnDeploy->setLabel(inBattle
+            ? (m_reinforce ? QString::fromUtf8("增援中")
+                           : QString::fromUtf8("增援"))
+            : (m_deploy ? QString::fromUtf8("部署中")
+                        : QString::fromUtf8("部署")));
+        m_btnDeploy->setToolTip(inBattle
+            ? (m_economy ? QString::fromUtf8("按大类 → 型号选兵，花金钱在自己半场投放")
+                         : QString::fromUtf8("经济系统已关，推演中不能增援"))
+            : QString::fromUtf8("按大类 → 型号逐级选，选完型号再点地图放置"));
+    }
+    if (m_btnAuto) m_btnAuto->setEnabled(ready && !inBattle);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(ready && !inBattle);
+    if (m_btnExport) m_btnExport->setEnabled(ready && !inBattle);
+    if (m_btnSide) {
+        m_btnSide->setLabel(ready
+            ? (m_depSide == Side::Red ? QString::fromUtf8("◉ 红方")
+                                      : QString::fromUtf8("◉ 蓝方"))
+            : QString::fromUtf8("● 选择阵容"));
+        m_btnSide->setToolTip(ready ? QString::fromUtf8("点这里换阵营")
+                                    : QString::fromUtf8("先选自己带红方还是蓝方，选完才能部署"));
     }
 }
 
-void MainWindow::refreshDeployCells() {
-    std::vector<QVector3D> cells;
-    for (int gx=0; gx<50; ++gx) {
-        const double bx=gx*40.0+20.0;
-        if (bx>900.0) break;
-        for (int gz=0; gz<30; ++gz) {
-            const double by=gz*40.0+20.0;
-            if (by>700.0) continue;
-            if (m_field.blocked(Vec2{bx,by})) continue;
-            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+// 阵营菜单：红方 / 蓝方二选一。
+void MainWindow::openSideMenu() {
+    if (!m_autoPickType.isEmpty()) {   // --clicktest 自检：不弹菜单，直接当红方
+        m_sideChosen = true;
+        setDeploySide(Side::Red);
+        hdTrace("autoPick side: red");
+        return;
+    }
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                       "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
+                       "QMenu::item:selected{background:#1d3346;}");
+    QAction *red = menu.addAction(QString::fromUtf8("红方　左上部署区"));
+    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　右下部署区"));
+    QAction *picked = menu.exec(QCursor::pos());
+    if (picked == nullptr) return;
+    const Side s = (picked == red) ? Side::Red : ((picked == blue) ? Side::Blue : m_depSide);
+    m_sideChosen = true;
+    setDeploySide(s);
+    refreshDeployButtons();
+    if (m_runner && !m_runner->finished()) {
+        m_gl->setViewSide(s);
+    } else {
+        toggleDeploy();   // 选完阵容直接进部署态，省一次点击
+    }
+}
+
+// 部署菜单：一级列表，分组标题 + 可直接点的型号。
+void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce) {
+    struct Cat { const char *type; const char *label; };
+    static const Cat cats[] = {
+        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
+        {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"}, {"miner","采矿车"}
+    };
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    for (const Cat &c : cats) {
+        const QString ty = QString::fromLatin1(c.type);
+        const QString head = QString::fromUtf8(c.label);
+        if (&c != &cats[0]) menu.addSeparator();   // 分组之间用分隔线，标题在深色样式下容易看不见
+        Q_UNUSED(head);
+        for (const QString &m : reg.modelsOf(ty)) {
+            const ModelSpec *spec = reg.find(ty, m);
+            if (spec == nullptr) continue;
+            QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
+            hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
+            connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
+                hdTrace(QString("action triggered: %1 / %2").arg(ty).arg(m));
+                *wantType = ty;
+                *wantModel = m;
+            });
+            // 推演中增援：钱不够的型号直接置灰，别让人点了才看到「金钱不足」
+            if (reinforce) {
+                const int cash = (m_depSide == Side::Red) ? m_snap.redCash : m_snap.blueCash;
+                if (spec->cost > cash) {
+                    a->setEnabled(false);
+                    a->setText(QString::fromUtf8("%1　%2（余 %3）")
+                                   .arg(spec->name).arg(spec->cost).arg(cash));
+                }
+            }
         }
     }
+}
+
+void MainWindow::openDeployMenu(bool reinforce) {
+    const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
+    if (!m_sideChosen && !inBattle) {
+        netNote(QString::fromUtf8("先选阵容，再部署"));
+        return;
+    }
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                       "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
+                       "QMenu::item:selected{background:#1d3346;}"
+                       "QMenu::item:disabled{color:#5a6b7c;}"
+                       "QMenu::separator{height:1px;background:#22323f;margin:4px 8px;}");
+    QString wantType, wantModel;
+    buildDeployMenu(menu, &wantType, &wantModel, reinforce);
+    if (!m_autoPickType.isEmpty()) {
+        wantType = m_autoPickType;
+        wantModel = m_autoPickModel;
+        hdTrace(QString("autoPick model: %1 / %2").arg(wantType).arg(wantModel));
+    } else {
+        menu.exec(QCursor::pos());
+    }
+    hdTrace(QString("menu exec returned: wantType=%1").arg(wantType));
+    if (wantType.isEmpty()) return;
+    if (wantType != m_selType || wantModel != m_selModel) {
+        m_selType = wantType;
+        selectModel(wantModel);
+    }
+    if (reinforce) {
+        if (!m_reinforce) toggleReinforce();
+    } else if (!m_deploy && !m_reinforce) {
+        toggleDeploy();
+        if (m_deploy) {
+            netNote(QString::fromUtf8("部署模式：在本方绿色网格里点一下放兵，右键删除，放好点「开战」"));
+        }
+    }
+    refreshDeployButtons();
+}
+
+// 调试用：把部署菜单弹出来截屏，证明菜单里到底有什么。
+void MainWindow::debugShowDeployMenu(const QString &shotPath) {
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    auto *menu = new QMenu(this);
+    menu->setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
+                        "QMenu::item{padding:7px 26px 7px 14px;border-radius:4px;}"
+                        "QMenu::item:selected{background:#1d3346;}"
+                        "QMenu::item:disabled{color:#8fa3b8;}");
+    QString wantType, wantModel;
+    buildDeployMenu(*menu, &wantType, &wantModel, false);
+    menu->popup(QPoint(300, 110));
+    QTimer::singleShot(800, this, [menu, shotPath]{
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            scr->grabWindow(0).save(shotPath);
+        }
+        menu->close();
+        qApp->quit();
+    });
+}
+
+// 选大类：默认取该类第一个型号。
+void MainWindow::selectType(const QString &type) {
+    const QStringList models = WeaponRegistry::instance().modelsOf(type);
+    if (models.isEmpty()) return;
+    m_selType = type;
+    m_selModel = models.first();
+    selectModel(models.first());
+}
+
+// 选型号：更新造价、部署预览与绿色格子。
+void MainWindow::selectModel(const QString &model) {
+    const ModelSpec *spec = WeaponRegistry::instance().find(m_selType, model);
+    if (spec == nullptr) return;
+    m_selModel = model;
+    m_selCost = spec->cost;
+    if (m_deploy && m_gl) m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
+    rebuildDeployView();
+}
+
+// 部署格子只生成当前部署方半场内的格点：红方 x<1000，蓝方 x>=1000。
+void MainWindow::refreshDeployCells() {
+    std::vector<QVector3D> cells;
+    for (int gx=0; gx<kGridCount; ++gx) {
+        const double bx=gx*kGridStep+20.0;
+        for (int gz=0; gz<kGridCount; ++gz) {
+            const double by=gz*kGridStep+20.0;
+            // 增援按半场铺格子，初始部署只认角落部署区
+            const bool inZone = m_reinforce
+                ? (m_depSide == Side::Blue ? bx >= kHalfLine : bx < kHalfLine)
+                : inDeployCorner(m_depSide, bx, by);
+            if (!inZone) continue;
+            if (m_field.blocked(Vec2{bx,by})) continue;
+            cells.push_back(domainToWorld(bx,by));
+        }
+    }
+    m_deployCellsCount = int(cells.size());
+    hdTrace(QString("cells=%1 side=%2 reinforce=%3").arg(cells.size()).arg(int(m_depSide)).arg(m_reinforce));
     m_gl->setDeployCells(cells);
 }
 
+int MainWindow::spentOn(Side s) const {
+    int sum=0;
+    for (const auto &d : m_deps) if (d.side==s) sum+=d.cost;
+    return sum;
+}
+
+void MainWindow::setDeploySide(Side s) {
+    m_depSide=s;
+    if (m_deploy && m_gl) m_gl->setViewSide(s);   // 脚本/命令行直接指定阵营时也算已选，按钮跟着解锁
+    refreshDeployButtons();
+    if (m_deploy) { refreshDeployCells(); rebuildDeployView(); focusDeployZone(); }
+}
+
+// 把镜头挪到当前部署方的角落，省得进去以后找不到自己的部署区
+void MainWindow::focusDeployZone() {
+    if (!m_gl) return;
+    const double cx = (m_depSide==Side::Red) ? 320.0 : 1680.0;
+    m_gl->focusAt(domainToWorld(cx, cx));
+    m_gl->setCameraZoom(80.0f);
+}
+
 void MainWindow::autoDeploy() {
-    struct P { const char *type; const char *model; int cost; double speed; };
+    struct P { const char *type; const char *model; };
     static const P ps[] = {
-        {"tank","medium",160,2.0}, {"tank","medium",160,2.0},
-        {"armor","ifv",120,3.0}, {"artillery","light",140,1.6},
-        {"infantry","rifle",60,1.4}, {"atgm","portable",100,2.2}
+        {"tank","medium"}, {"tank","medium"},
+        {"armor","ifv"}, {"artillery","light"},
+        {"infantry","rifle"}, {"atgm","portable"}
     };
     std::vector<QVector3D> cells;
-    for (int gx=0; gx<50; ++gx) {
-        const double bx=gx*40.0+20.0;
-        if (bx>900.0) break;
-        for (int gz=0; gz<30; ++gz) {
-            const double by=gz*40.0+20.0;
-            if (by>700.0) continue;
+    for (int gx=0; gx<kGridCount; ++gx) {
+        const double bx=gx*kGridStep+20.0;
+        for (int gz=0; gz<kGridCount; ++gz) {
+            const double by=gz*kGridStep+20.0;
+            if (!inDeployCorner(m_depSide, bx, by)) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
-            cells.push_back(QVector3D(float(bx/4.0-250.0),0,float(by/4.0-150.0)));
+            cells.push_back(domainToWorld(bx,by));
         }
     }
-    m_deps.clear();
-    m_budgetLeft=1200;
+    // 只重置当前部署方，另一方的部署与预算保持不动
+    const Side s=m_depSide;
+    m_deps.erase(std::remove_if(m_deps.begin(), m_deps.end(),
+                                [s](const Dep &d){ return d.side==s; }),
+                 m_deps.end());
+    budgetLeft()=m_budgetCap;
     const int want=qMin(int(sizeof(ps)/sizeof(ps[0])), int(cells.size()));
+    int placed=0;
     for (int i=0; i<want; ++i) {
         const auto &p=ps[i];
-        if (p.cost>m_budgetLeft) continue;
+        const QString ty=QString::fromLatin1(p.type), mo=QString::fromLatin1(p.model);
+        const ModelSpec *spec=WeaponRegistry::instance().find(ty,mo);
+        const int price=spec?spec->cost:0;
+        if (price>budgetLeft()) continue;
         const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
-        const double bx=double(c.x()+250.0)*4.0, by=double(c.z()+150.0)*4.0;
-        m_deps.push_back({QString::fromLatin1(p.type),QString::fromLatin1(p.model),bx,by,p.speed,p.cost});
-        m_budgetLeft-=p.cost;
+        const Vec2 dp=worldToDomain(c); double bx=dp.x, by=dp.y;
+        m_deps.push_back({ty,mo,bx,by,spec?spec->maxSpeed:2.0,price,s});
+        budgetLeft()-=price;
+        ++placed;
     }
     rebuildDeployView();
-    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已示例部署 %1 个单位，点「开始」开战</span>").arg(m_deps.size()));
+    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>%1已示例部署 %2 个单位，点「开战」开始推演</span>")
+                      .arg(s==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"))
+                      .arg(placed));
 }
 
 void MainWindow::toggleDeploy() {
+    m_silentSwap = true;   // 换兵不炸
         m_deploy=!m_deploy;
+        hdTrace(QString("toggleDeploy -> deploy=%1 side=%2 type=%3 model=%4")
+                    .arg(m_deploy).arg(int(m_depSide)).arg(m_selType).arg(m_selModel));
         m_gl->setDeployMode(m_deploy);
-        m_btnDeploy->setLabel(m_deploy?QString::fromUtf8("部署中"):QString::fromUtf8("部署"));
         if (m_deploy) {
-            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setText(QString::fromUtf8("▶  开始")); }
-            m_gl->setFogEnabled(false);
-            if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("上帝视角"));
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setLabel(QString::fromUtf8("开始")); }
+            // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
+            m_gl->setViewSide(m_depSide);
+            if (m_btnFog) {
+                m_btnFog->setLabel(m_gl->fogEnabled() ? QString::fromUtf8("上帝视角")
+                                                      : QString::fromUtf8("关闭上帝视角"));
+            }
             m_gl->widget()->setCursor(Qt::CrossCursor);
-            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("⚔  开战"));
+            if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
             if (m_deployHint) m_deployHint->show();
-            refreshTypeButtons();
+            refreshDeployButtons();
+            refreshDeployButtons();
             refreshDeployCells();
             m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
-            rebuildDeployView();
+            if (m_battleStarted) {
+                refresh();          // 增援：只画正在打的那批单位
+                focusDeployZone();
+            } else {
+                rebuildDeployView();
+                focusDeployZone();
+            }
         } else {
             m_gl->setDeployPreview(-1);
             refresh();
         }
     }
 
+void MainWindow::debugSetAutoPick(const QString &type, const QString &model) {
+    m_autoPickType = type;
+    m_autoPickModel = model;
+}
+
+// 自检：等价于用户点一次「部署」按钮
+void MainWindow::debugClickDeploy() {
+    hdTrace("---- clicktest: click 部署 ----");
+    if (m_btnDeploy) QMetaObject::invokeMethod(m_btnDeploy, "click", Qt::DirectConnection);
+    hdTrace(QString("after click: deploy=%1 cells=%2 deps=%3")
+                .arg(m_deploy).arg(m_deployCellsCount).arg(m_deps.size()));
+}
+
+void MainWindow::debugClickPlay() {
+    hdTrace("---- pausetest: click 开始/暂停 ----");
+    if (m_btnPlay) QMetaObject::invokeMethod(m_btnPlay, "click", Qt::DirectConnection);
+}
+
+void MainWindow::debugPlayState(const char *tag) {
+    const int step = m_runner ? m_runner->stepNo() : -1;
+    hdTrace(QString("state %1: step=%2 timerActive=%3 label=%4")
+                .arg(QString::fromLatin1(tag)).arg(step)
+                .arg(m_timer && m_timer->isActive() ? 1 : 0)
+                .arg(m_btnPlay ? m_btnPlay->label() : QString()));
+}
+
+void MainWindow::debugPlaceAt(double x, double y) {
+    onGroundClick(domainToWorld(x, y));
+    hdTrace(QString("after place at (%1,%2): deps=%3").arg(x).arg(y).arg(m_deps.size()));
+}
+
+void MainWindow::debugDumpUnits(const char *tag) {
+    QStringList ids;
+    if (m_runner) for (const auto &u : m_runner->snapshot().units)
+        ids << QString("%1(%2hp)").arg(u.id).arg(u.hp);
+    hdTrace(QString("units %1: n=%2 [%3] deps=%4 events=%5 battle=%6 runner=%7 step=%8")
+                .arg(QString::fromLatin1(tag)).arg(ids.size())
+                .arg(ids.join(",")).arg(m_deps.size()).arg(m_eventLog.size())
+                .arg(m_battleStarted ? 1 : 0)
+                .arg(quintptr(m_runner.get()), 0, 16)
+                .arg(m_runner ? m_runner->stepNo() : -1));
+    hdTrace(QString("events: %1").arg(m_eventLog.join(QString(" | "))));
+}
+
+void MainWindow::debugEnterReinforce() {
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    m_selType = "infantry";
+    selectModel("rifle");
+    if (!m_reinforce) toggleReinforce();
+    if (m_gl) {
+        m_gl->focusAt(domainToWorld(520.0, 780.0));
+        m_gl->setCameraZoom(150.0f);
+    }
+    // 走一遍真实投放路径（和点击地图同一入口），顺带验证金钱扣减与战报
+    onGroundClick(domainToWorld(620.0, 900.0));
+}
+
+void MainWindow::toggleReinforce() {
+    m_silentSwap = true;   // 换兵不炸
+        m_reinforce=!m_reinforce;
+        m_gl->setDeployMode(m_reinforce);
+        if (m_reinforce) {
+            if (m_timer->isActive()) { m_timer->stop(); m_btnPlay->setLabel(QString::fromUtf8("继续")); }
+            // 保留当前视野：默认只看己方，想看全图自己切「上帝视角」
+            m_gl->setViewSide(m_depSide);
+            if (m_btnFog) {
+                m_btnFog->setLabel(m_gl->fogEnabled() ? QString::fromUtf8("上帝视角")
+                                                      : QString::fromUtf8("关闭上帝视角"));
+            }
+            m_gl->widget()->setCursor(Qt::CrossCursor);
+            if (m_deployHint) m_deployHint->show();
+            refreshDeployButtons();
+            refreshDeployButtons();
+            refreshDeployCells();
+            m_gl->setDeployPreview(unitModelIndex(m_selType,m_selModel));
+            updateDeployHint();
+            refresh();
+        } else {
+            m_gl->setDeployPreview(-1);
+            m_gl->widget()->unsetCursor();
+            if (m_deployHint) m_deployHint->hide();
+            refresh();
+            if (m_timer && m_runner && !m_runner->finished()) {
+                m_timer->start(250);
+                if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
+            }
+        }
+    }
+
 void MainWindow::rebuildDeployView() {
         std::vector<SimUnit> units;
+        // 正在推演的单位照常显示：进部署模式只是加个「摆兵」图层，
+        // 原来不是「一点部署就把战场清空重新生成」。
+        if (m_runner && m_battleStarted) {
+            for (const auto &u : m_runner->snapshot().units) {
+                SimUnit su;
+                su.id=u.id;
+                su.pos=domainToWorld(u.pos.x,u.pos.y);
+                su.heading=float(u.heading);
+                su.model=unitModelIndex(u.type,u.model);
+                su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
+                su.side=u.side; su.targetId=u.targetId;
+                su.hp=u.hp; su.maxHp=u.maxHp;
+                su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
+                su.type=u.type; su.modelName=u.model;
+                units.push_back(su);
+            }
+        }
         int i=0;
+        // 开战之后 m_deps 已经被灌进 StepRunner，不再当幽灵单位重画；
+        // 否则一进「增援」就在原部署点刷出一排坦克，下一次 refresh 又把它们抹掉。
         for (const auto &d : m_deps) {
+            if (m_battleStarted) break;
             SimUnit su;
             su.id=QString("D%1").arg(++i);
-            su.pos=QVector3D(float(d.x/4.0-250.0),0,float(d.y/4.0-150.0));
-            su.heading=45.0f;
+            su.pos=domainToWorld(d.x,d.y);
+            su.heading=(d.side==Side::Red?45.0f:225.0f);
             su.model=unitModelIndex(d.type,d.model);
-            su.color=QVector3D(0.62f,0.20f,0.16f);
-            su.side=Side::Red;
+            su.color=(d.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.20f,0.36f,0.72f);
+            su.side=d.side;
             su.hp=100; su.maxHp=100; su.ammo=8; su.maxAmmo=8;
             su.type=d.type; su.modelName=d.model;
             units.push_back(su);
         }
-        m_gl->setUnits(units);
+        if (m_silentSwap && m_gl != nullptr) {
+        // 换一拨兵（部署预览→真单位/重开一局）：不让旧 id 集体“阵亡”炸一片
+        m_gl->setUnitsSilent();
+        m_silentSwap = false;
+    }
+    m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
-        if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetLeft));
-        if (m_chipStep) m_chipStep->setValue("0");
-        if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(int(m_deps.size())).arg(1200-m_budgetLeft));
-        if (m_deployHint) {
-            const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克")};
-            const QStringList types={"tank","armor","artillery","infantry","atgm"};
-            const int idx=qMax(0,types.indexOf(m_selType));
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前兵种：%1（%2）　剩余预算 %3\n点击红方左上部署区放置，右键删除，放好后点「开始」开战")
-                .arg(names.value(idx)).arg(m_selCost).arg(m_budgetLeft));
-            m_deployHint->adjustSize();
+        const int redN=int(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }));
+        const int blueN=int(m_deps.size())-redN;
+        if (m_budgetLabel) {
+            m_budgetLabel->setText(QString::fromUtf8("预算 %1（%2）")
+                .arg(budgetLeft())
+                .arg(m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
         }
+        if (m_chipStep) m_chipStep->setValue("0");
+    if (m_log) {
+        // 部署阶段的战报：只统计自己摆的兵，别提想定脚本那批（它们开战才登场）
+        m_log->setHtml(QString("<div style='line-height:150%'>"
+            "<span style='color:#e0a030;font-weight:bold'>部署中</span>"
+            "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %1</span><span style='color:#7f92a5'> · 造价 %2</span>"
+            "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %3</span><span style='color:#7f92a5'> · 造价 %4</span>"
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>绿格子里点一下放兵，右键删除，放好点「开战」</span></div>")
+            .arg(redN).arg(spentOn(Side::Red)).arg(blueN).arg(spentOn(Side::Blue)));
+    }
+        if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(redN).arg(spentOn(Side::Red)));
+        if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(blueN).arg(spentOn(Side::Blue)));
+        updateDeployHint();
     }
 
+// 提示条文案：部署模式看剩余预算，增援模式看可用金钱。
+void MainWindow::updateDeployHint() {
+    if (m_deployHint) {
+        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("采矿车")};
+        const QStringList types={"tank","armor","artillery","infantry","atgm","miner"};
+        const int idx=qMax(0,types.indexOf(m_selType));
+        const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
+        if (m_reinforce) {
+            const int cash = (m_depSide==Side::Red) ? m_snap.redCash : m_snap.blueCash;
+            m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash));
+        } else {
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
+        }
+        m_deployHint->adjustSize();
+    }
+}
+
 void MainWindow::onGroundClick(const QVector3D &g) {
-        if (!m_deploy) return;
-        double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
-        bx=std::floor(bx/40.0)*40.0+20.0;
-        by=std::floor(by/40.0)*40.0+20.0;
-        if (bx<20.0||bx>980.0||by<20.0||by>1180.0) {
-            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在红方左半场</span>"));
+        if (!m_deploy && !m_reinforce) return;
+        const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
+        bx=std::floor(bx/kGridStep)*kGridStep+kMapMin;
+        by=std::floor(by/kGridStep)*kGridStep+kMapMin;
+        const bool rightHalf=(m_depSide==Side::Blue);
+        // 增援按半场放（打起来以后哪半边都能补），初始部署只认角落的部署区
+        const bool inZone = m_reinforce
+            ? (rightHalf ? (bx >= kHalfLine) : (bx < kHalfLine))
+            : inDeployCorner(m_depSide, bx, by);
+        if (!inZone) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在%1</span>")
+                .arg(m_reinforce
+                         ? (rightHalf?QString::fromUtf8("蓝方半场"):QString::fromUtf8("红方半场"))
+                         : (rightHalf?QString::fromUtf8("蓝方右下角部署区"):QString::fromUtf8("红方左上角部署区"))));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>该位置有障碍，放不下</span>"));
             return;
         }
-        if (m_selCost>m_budgetLeft) {
+        if (m_reinforce) {
+            // 增援：钱由 StepRunner 管，这里只转发请求并报结果
+            if (!m_runner) return;
+            const StepRunner::ReinforcementResult r =
+                m_runner->requestReinforcement(m_depSide,m_selType,m_selModel,Vec2{bx,by});
+            if (r.ok) {
+                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>增援 %1 已投放，余款 %2</span>")
+                                  .arg(r.unitId).arg(m_runner->cash(m_depSide)));
+            } else {
+                m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>增援失败：%1</span>")
+                                  .arg(r.reason));
+            }
+            refresh();
+            return;
+        }
+        if (m_selCost>budgetLeft()) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>预算不足</span>"));
             return;
         }
-        double speed=2.0;
-        if (m_selType=="armor") speed=3.0;
-        else if (m_selType=="artillery") speed=1.6;
-        else if (m_selType=="infantry") speed=1.4;
-        else if (m_selType=="atgm") speed=2.2;
-        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost});
-        m_budgetLeft-=m_selCost;
+        // 速度同样取型号表，避免面板另存一套数值
+        const ModelSpec *spec=WeaponRegistry::instance().find(m_selType,m_selModel);
+        const double speed=spec?spec->maxSpeed:2.0;
+        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost,m_depSide});
+        budgetLeft()-=m_selCost;
         rebuildDeployView();
     }
 
@@ -582,7 +1077,7 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     double ux=0, uy=0; bool found=false;
     for (const auto &u : m_snap.units) if (u.id==m_selected) { ux=u.pos.x; uy=u.pos.y; found=true; }
     if (!found) return;
-    const double bx=(world.x()+250.0)*4.0, by=(world.z()+150.0)*4.0;
+    const Vec2 dp=worldToDomain(world); double bx=dp.x, by=dp.y;
     const double dx=bx-ux, dy=by-uy;
     if (dx*dx+dy*dy < 1.0) return;
     Command c;
@@ -627,7 +1122,7 @@ void MainWindow::focusCameraAt(double domainX, double domainY) {
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {
         if (!m_deploy) return;
-        const double bx=(g.x()+250.0)*4.0, by=(g.z()+150.0)*4.0;
+        const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         int best=-1; double bestD=1e18;
         for (size_t i=0;i<m_deps.size();++i) {
             const double dx=m_deps[i].x-bx, dy=m_deps[i].y-by;
@@ -635,14 +1130,16 @@ void MainWindow::onGroundRightClick(const QVector3D &g) {
             if (d<bestD) { bestD=d; best=int(i); }
         }
         if (best<0 || bestD>60.0*60.0) return;
-        m_budgetLeft+=m_deps[best].cost;
+        if (m_deps[best].side==Side::Red) m_budgetRedLeft+=m_deps[best].cost;
+        else m_budgetBlueLeft+=m_deps[best].cost;
         m_deps.erase(m_deps.begin()+best);
         rebuildDeployView();
     }
 
 void MainWindow::clearDeploy() {
         m_deps.clear();
-        m_budgetLeft=1200;
+        m_budgetRedLeft=m_budgetCap;
+        m_budgetBlueLeft=m_budgetCap;
         rebuildDeployView();
     }
 
@@ -650,54 +1147,109 @@ void MainWindow::exportDeploy() {
         QJsonArray arr;
         for (const auto &d : m_deps) {
             QJsonObject o;
-            o["side"]="red"; o["type"]=d.type; o["model"]=d.model;
-            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed; o["heading"]=45.0; o["spawnStep"]=0;
+            o["side"]=(d.side==Side::Red?"red":"blue");
+            o["type"]=d.type; o["model"]=d.model;
+            o["x"]=d.x; o["y"]=d.y; o["speed"]=d.speed;
+            o["heading"]=(d.side==Side::Red?45.0:225.0); o["spawnStep"]=0;
             arr.append(o);
         }
-        QJsonObject root; root["budget"]=1200; root["units"]=arr;
+        QJsonObject root; root["budget"]=m_budgetCap; root["units"]=arr;
         QFile f(asset("scripts/deployed.json"));
         if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(root).toJson()); f.close(); }
-        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位</span>").arg(m_deps.size()));
+        m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位（红 %2 / 蓝 %3）</span>")
+                          .arg(m_deps.size())
+                          .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }))
+                          .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Blue; })));
     }
 
 void MainWindow::startDeployRun() {
         if (m_deps.empty()) return;
         LoadResult base=ScriptLoader::load(asset("scripts/bigmap.json"),m_field);
         LoadResult script;
-        script.ok=true; script.budget=1200;
-        script.redCost=0; script.blueCost=base.blueCost;
-        for (const auto &u : base.units) if (u.side==Side::Blue) script.units.push_back(u);
-        for (const auto &d : m_deps) {
-            ScriptUnit su;
-            su.side=Side::Red; su.type=d.type; su.model=d.model;
-            su.x=d.x; su.y=d.y; su.speed=d.speed; su.heading=45.0; su.spawnStep=0;
-            script.units.push_back(su);
-            script.redCost+=d.cost;
+        script.ok=true;
+        script.budget=(base.budget>0?base.budget:m_budgetCap);
+        // 逐方处理：该方有手动部署就用部署结果，否则回退到想定脚本里的该方兵力
+        for (Side s : {Side::Red, Side::Blue}) {
+            bool deployed=false;
+            for (const auto &d : m_deps) if (d.side==s) { deployed=true; break; }
+            if (deployed) {
+                for (const auto &d : m_deps) {
+                    if (d.side!=s) continue;
+                    ScriptUnit su;
+                    su.side=s; su.type=d.type; su.model=d.model;
+                    su.x=d.x; su.y=d.y; su.speed=d.speed;
+                    su.heading=(s==Side::Red?45.0:225.0); su.spawnStep=0;
+                    script.units.push_back(su);
+                    // 造价一律按型号表重算，不信任部署时缓存的数字
+                    const ModelSpec *spec=WeaponRegistry::instance().find(d.type,d.model);
+                    if (spec) (s==Side::Red?script.redCost:script.blueCost)+=spec->cost;
+                }
+            } else {
+                for (const auto &u : base.units) if (u.side==s) script.units.push_back(u);
+                (s==Side::Red?script.redCost:script.blueCost)+=
+                    (s==Side::Red?base.redCost:base.blueCost);
+            }
+        }
+        // 手动部署也要过造价校验：与 ScriptLoader 用同一套型号表数字和同一个上限
+        const int cap=script.budget;
+        if (cap>0 && (script.redCost>cap || script.blueCost>cap)) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>造价超限：红方 %1、蓝方 %2，单方上限 %3，无法开战</span>")
+                              .arg(script.redCost).arg(script.blueCost).arg(cap));
+            return;
         }
         m_deploy=false;
         m_gl->setDeployMode(false);
         if (m_btnDeploy) m_btnDeploy->setLabel(QString::fromUtf8("部署"));
         m_runner.reset(new StepRunner(m_field,script));
+        hdTrace(QString("new runner %1 units=%2").arg(quintptr(m_runner.get()), 0, 16)
+                    .arg(m_runner->snapshot().units.size()));
+        // 这里就换了一套单位（id 会重排），旧 id 快照必须现在清；
+        // 放到下面 refresh() 之后清的话，第一帧就会把「旧 id 不见了」当成被击毁，原地炸一片。
+        m_silentSwap = true;
+    m_lastIds.clear();
+        m_lastHp.clear();
+        m_lastPos.clear();
+        m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
         m_runner->setSeed(7);
+        // 没花完的部署预算转成开局现金，战斗中用来买增援
+        m_runner->setStartingCash(qMax(0,m_budgetRedLeft),qMax(0,m_budgetBlueLeft));
+        m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
+        m_reinforce=false;
         m_selected.clear();
         m_gl->setFogEnabled(true);
         refresh();
         if (m_deployHint) m_deployHint->hide();
         m_gl->widget()->unsetCursor();
         if (m_timer) m_timer->start(250);
-        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("‖  暂停"));
-        netNote(QString::fromUtf8("战斗开始：红方 %1 个单位").arg(m_deps.size()));
+        m_battleStarted=true;
+        refreshDeployButtons();
+        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("暂停"));
+        int redN=0, blueN=0;
+        for (const auto &u : script.units) (u.side==Side::Red?redN:blueN)++;
+        hdTrace(QString("startRun: script units red=%1 blue=%2 cost=%3/%4 cap=%5")
+                    .arg(redN).arg(blueN).arg(script.redCost).arg(script.blueCost).arg(cap));
+        if (qEnvironmentVariableIsSet("HD_DEPLOY_DEBUG")) qInfo("deploy: red=%d blue=%d budget=%d", redN, blueN, script.budget);
+        netNote(QString::fromUtf8("战斗开始：红方 %1 个单位（造价 %2），蓝方 %3 个单位（造价 %4）")
+                    .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
     }
 
 void MainWindow::refresh() {
         if (m_deploy) return;
         if (!m_externalSnapshot && !m_runner) return;
         m_snap = m_externalSnapshot ? m_viewSnap : m_runner->snapshot();
+        if (int(m_snap.units.size()) != m_lastLoggedUnits) {
+            m_lastLoggedUnits = int(m_snap.units.size());
+            hdTrace(QString("refresh: units=%1 runner=%2 step=%3 battle=%4")
+                        .arg(m_lastLoggedUnits)
+                        .arg(quintptr(m_runner.get()), 0, 16)
+                        .arg(m_runner ? m_runner->stepNo() : -1)
+                        .arg(m_battleStarted ? 1 : 0));
+        }
         std::vector<SimUnit> units;
         for (const auto &u : m_snap.units) {
             SimUnit su;
             su.id=u.id;
-            su.pos=QVector3D(float(u.pos.x/4.0-250.0),0,float(u.pos.y/4.0-150.0));
+            su.pos=domainToWorld(u.pos.x,u.pos.y);
             su.heading=float(u.heading);
             su.model=unitModelIndex(u.type,u.model);
             su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
@@ -708,7 +1260,12 @@ void MainWindow::refresh() {
             su.type=u.type; su.modelName=u.model;
             units.push_back(su);
         }
-        m_gl->setUnits(units);
+        if (m_silentSwap && m_gl != nullptr) {
+        // 换一拨兵（部署预览→真单位/重开一局）：不让旧 id 集体“阵亡”炸一片
+        m_gl->setUnitsSilent();
+        m_silentSwap = false;
+    }
+    m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();
         QStringList fresh;
@@ -716,7 +1273,7 @@ void MainWindow::refresh() {
         QHash<QString,QVector3D> nowPos;
         for (const auto &u : m_snap.units) {
             nowIds.insert(u.id);
-            const QVector3D wp(float(u.pos.x/4.0-250.0), 5.0f, float(u.pos.y/4.0-150.0));
+            QVector3D wp=domainToWorld(u.pos.x,u.pos.y); wp.setY(5.0f);
             nowPos.insert(u.id, wp);
             auto it = m_lastHp.find(u.id);
             if (it != m_lastHp.end() && u.hp < it.value()) {
@@ -754,13 +1311,21 @@ void MainWindow::refresh() {
         QString html = QString("<div style='line-height:150%'>"
             "<span style='color:#e0a030;font-weight:bold'>第 %1 步</span>"
             "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %2</span><span style='color:#7f92a5'> · 造价 %3</span>"
+            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %8（+%10/s）</span><span style='color:#8fa3b8'> · 矿 %12</span>"
             "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %4</span><span style='color:#7f92a5'> · 造价 %5</span>"
+            "&nbsp;&nbsp;<span style='color:#e0c060'>金 %9（+%11/s）</span><span style='color:#8fa3b8'> · 矿 %13</span>"
             "&nbsp;&nbsp;<span style='color:#8fa3b8'>%6</span>"
             "&nbsp;&nbsp;<span style='color:#8fa3b8'>单位 %7</span>")
             .arg(m_snap.stepNo).arg(m_snap.redAlive).arg(m_snap.redCost)
             .arg(m_snap.blueAlive).arg(m_snap.blueCost)
             .arg((m_externalSnapshot?m_viewSnap.finished:m_runner->finished())?QString::fromUtf8("已结束"):QString::fromUtf8("进行中"))
-            .arg(m_snap.units.size());
+            .arg(m_snap.units.size())
+            .arg(m_snap.redCash)
+            .arg(m_snap.blueCash)
+            .arg(m_snap.redIncome)
+            .arg(m_snap.blueIncome)
+            .arg(m_snap.redMines)
+            .arg(m_snap.blueMines);
         for (const auto &e : m_eventLog)
             html += QString("<br><span style='color:#e06a5a'>交战</span> <span style='color:#c8d2dd'>%1</span>").arg(e.toHtmlEscaped());
         html += "</div>";
@@ -768,6 +1333,11 @@ void MainWindow::refresh() {
         if (m_chipStep) m_chipStep->setValue(QString::number(m_snap.stepNo));
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(m_snap.redAlive).arg(m_snap.redCost));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(m_snap.blueAlive).arg(m_snap.blueCost));
+        refreshDeployButtons();
+    if (m_reinforce && m_budgetLabel) {
+            m_budgetLabel->setText(QString::fromUtf8("金钱 红 %1 · 蓝 %2")
+                .arg(m_snap.redCash).arg(m_snap.blueCash));
+        }
         updateInfo();
     }
 
@@ -786,7 +1356,7 @@ void MainWindow::updateInfo() {
     }
 
 void MainWindow::stepOnce() {
-        if (!m_runner || m_runner->finished()) { m_timer->stop(); m_btnPlay->setText("开始"); return; }
+        if (!m_runner || m_runner->finished()) { m_timer->stop(); m_btnPlay->setLabel("开始"); return; }
         m_runner->step();
         refresh();
         if (m_store && !m_externalSnapshot) {
@@ -798,8 +1368,15 @@ void MainWindow::stepOnce() {
 
 void MainWindow::togglePlay() {
         const bool running = m_timer->isActive();
-        if (running) { m_timer->stop(); m_btnPlay->setText("▶  开始"); }
-        else { m_timer->start(250); m_btnPlay->setText("‖  暂停"); }
+        if (running) {
+            m_timer->stop();
+            m_btnPlay->setLabel(QString::fromUtf8("继续"));
+        } else {
+            m_timer->start(250);
+            m_btnPlay->setLabel(QString::fromUtf8("暂停"));
+        }
+        hdTrace(QString("togglePlay -> running=%1 timerActive=%2")
+                    .arg(running ? 0 : 1).arg(m_timer->isActive() ? 1 : 0));
     }
 
 void MainWindow::resetRun() {

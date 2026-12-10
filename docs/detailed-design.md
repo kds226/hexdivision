@@ -692,7 +692,31 @@ fall 进度在 updateWrecks 中推进，随后移除；残骸冒烟沿用现有�
 
 信号槽一律用函数指针语法；同一份界面代码服务单机与联机，MainWindow 启动时决定指令去向。
 
-### 7.7 从参考项目看到但未采纳的做法
+### 7.7 环境与战斗表现
+
+环境生成在 view/terrain 与 view/scene：
+
+- 树种选择：按高度与 fbm 噪声决定阔叶/针叶/枯树；森林区内按原密度，开阔地生成 3–6 棵一簇的小树林；
+- 地面细节：makeGroundTex 生成 256² 可平铺纹理，世界着色器三平面采样；
+- 远山与地图边缘：两圈山体 + 崖壁裙边，顶点色随距离变暗；
+- 道具模型槽扩到 13 个（阔叶树、针叶树、枯树及原有道具）。
+
+战斗表现的数据流：
+
+Unit::consumeAmmo() 累加 m_shotsFired → Unit::snapshot() 写 UnitSnapshot.shotsFired →
+StepRunner 快照 → net/protocol 序列化 → BattleView 的 SimUnit.shotsFired →
+渲染层比较帧间增量，按 ModelSpec 的弹种参数排点射/齐射。
+
+射速与补给在领域层：
+
+- ModelSpec::fireInterval() 与 resupplySteps() 按型号返回步数；
+- Unit::canFireAt()/noteFired() 控制射击间隔；
+- Unit::tickResupply() 在弹药打空后按周期补满；
+- StepRunner 的 phaseTarget/phaseResolve 调用以上接口，保持推演确定性。
+
+调试参数：--seq PREFIX 连续保存 40 帧，用于抓炮口焰/命中瞬间；--camera 固定机位。
+
+### 7.8 从参考项目看到但未采纳的做法
 
 | 做法 | 出处 | 不采纳的理由 |
 |---|---|---|

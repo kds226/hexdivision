@@ -14,7 +14,7 @@ src/
 │   ├── net/           联机模块
 │   ├── infra/         SQLite 记录
 │   └── core/          日志
-├── hdapp3d/           2.5D 战场视图应用
+├── hdapp3d/           2.5D 战场视图应用（程序化环境与战斗特效）
 │   ├── hdapp3d.pro    QT 含 widgets / opengl / svg / network / sql
 │   ├── app/main.cpp   入口
 │   ├── core/          资源路径解析

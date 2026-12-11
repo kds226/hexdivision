@@ -22,6 +22,7 @@
 #include "net/server.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
+#include "nav/navgrid.h"
 
 // 透明遮罩：画在 GL 视口上方，用于世界坐标标签。
 class LabelOverlay : public QWidget {
@@ -271,13 +272,22 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_gl->setOnPick([this](const QString &id){
             if (m_targeting) {
                 m_targeting = false;
+                if (m_gl) { m_gl->setTargetingMode(false); }
                 if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("指定目标")); }
+                if (m_deployHint) { m_deployHint->hide(); }
                 if (!id.isEmpty()) { sendTargetCommand(id); }
                 return;
             }
             m_selected=id;
             m_selection=QStringList{id};
             m_gl->setSelection(m_selection);
+            for (const auto &u : m_snap.units) {
+                if (u.id == id && u.type == QLatin1String("artillery") &&
+                    u.model == QLatin1String("rocket")) {
+                    m_log->append(QString::fromUtf8("<span style='color:#e0a030'>固定火箭炮：点「指定目标」，再点敌方单位；它不会自动开火。</span>"));
+                    break;
+                }
+            }
             updateInfo();
         });
         m_gl->setOnGroundClick([this](const QVector3D &g){ onGroundClick(g); });
@@ -1163,6 +1173,27 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     const Vec2 dp=worldToDomain(world); double bx=dp.x, by=dp.y;
     const double dx=bx-ux, dy=by-uy;
     if (dx*dx+dy*dy < 1.0) return;
+    // A* 路径提示：先算出实际 waypoints，再下发 MoveTo
+    if (m_gl) {
+        NavGrid grid(m_field, 40.0, 10.0);
+        std::vector<Vec2> path;
+        std::vector<QVector3D> worldPath;
+        if (grid.findPath(Vec2{ux, uy}, Vec2{bx, by}, path) && !path.empty()) {
+            worldPath.push_back(domainToWorld(ux, uy));
+            for (const Vec2 &p : path) {
+                worldPath.push_back(domainToWorld(p.x, p.y));
+            }
+        } else {
+            worldPath.push_back(domainToWorld(ux, uy));
+            worldPath.push_back(world);
+        }
+        m_gl->setOrderPath(worldPath);
+    }
+    if (m_targeting) {
+        m_targeting = false;
+        if (m_gl) { m_gl->setTargetingMode(false); }
+        if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("指定目标")); }
+    }
     Command c;
     c.id=StepRunner::makeCommandId();
     c.side=Side::Red; c.unitId=m_selected;
@@ -1489,7 +1520,13 @@ void MainWindow::beginTargetPick() {
         return;
     }
     m_targeting = true;
+    if (m_gl) { m_gl->setTargetingMode(true); }
     if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("点敌方")); }
+    if (m_deployHint) {
+        m_deployHint->setText(QString::fromUtf8("指定目标：点击敌方单位，蓝色圈为视野，橙色弧线为弹道"));
+        m_deployHint->adjustSize();
+        m_deployHint->show();
+    }
     netNote(QString::fromUtf8("指定目标：点击敌方单位（右键或空点取消）"));
 }
 
@@ -1527,6 +1564,9 @@ void MainWindow::sendTargetCommand(const QString &targetId) {
     if (accepted == 0) {
         netNote(firstReason.isEmpty() ? QString::fromUtf8("目标指令未生效") : firstReason);
     }
+    if (m_gl) { m_gl->setTargetingMode(false); }
+    if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("指定目标")); }
+    if (m_deployHint) { m_deployHint->hide(); }
 }
 
 void MainWindow::sendCommand(CmdType type, double heading) {

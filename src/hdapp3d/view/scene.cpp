@@ -1390,7 +1390,7 @@ struct OrderMark {
 };
 
 constexpr int kUnitModelCount = 11;
-const float kUnitSize[kUnitModelCount] = {20.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f, 18.0f};
+const float kUnitSize[kUnitModelCount] = {16.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f, 14.5f};
 // 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
 // 程序化模型统一车头朝 +X（0）；飞机沿用导出时的 +X，无人机 -Z。
 constexpr int kUnitForwardAxis[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
@@ -1604,6 +1604,16 @@ public:
     }
     int deployPreviewModel() const override { return m_previewModel; }
     float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, kUnitModelCount - 1)); }
+    void setTargetingMode(bool on) override {
+        m_targetingMode = on;
+        if (!on) { m_targetPreviewId.clear(); }
+        m_dirty = true;
+    }
+    void setOrderPath(const std::vector<QVector3D> &path) override {
+        m_orderPath = path;
+        m_orderPathLife = 4.5f;
+        m_dirty = true;
+    }
 
     void requestUpdate() override { m_dirty = true; }
     QImage grab() override { return grabFramebuffer(); }
@@ -2694,6 +2704,92 @@ void main(){
                     }
                     return false;
                 };
+                // 移动路径提示：右键指定目的地后画出 A* waypoints
+                if (!m_orderPath.empty() && m_orderPathLife > 0.0f) {
+                    std::vector<float> pv;
+                    for (size_t i = 1; i < m_orderPath.size(); ++i) {
+                        float a[2], b[2];
+                        projectNd(m_orderPath[i - 1].x(), m_orderPath[i - 1].z(), a);
+                        projectNd(m_orderPath[i].x(), m_orderPath[i].z(), b);
+                        pv.push_back(a[0]); pv.push_back(a[1]);
+                        pv.push_back(b[0]); pv.push_back(b[1]);
+                    }
+                    m_overlayProg.setUniformValue("uColor", QVector4D(0.98f, 0.78f, 0.25f, 0.35f + 0.35f * qMin(1.0f, m_orderPathLife / 2.0f)));
+                    uploadOverlay(pv.data(), int(pv.size()));
+                    glLineWidth(1.6f);
+                    glDrawArrays(GL_LINES, 0, int(pv.size() / 2));
+                    const QVector3D &dst = m_orderPath.back();
+                    float d[2];
+                    projectNd(dst.x(), dst.z(), d);
+                    std::vector<float> mark;
+                    for (int k = 0; k <= 18; ++k) {
+                        const float a = 6.2831853f * float(k) / 18.0f;
+                        mark.push_back(d[0] + std::cos(a) * 12.0f / float(qMax(1, width())));
+                        mark.push_back(d[1] + std::sin(a) * 12.0f / float(qMax(1, height())));
+                    }
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.82f, 0.30f, 0.9f));
+                    uploadOverlay(mark.data(), int(mark.size()));
+                    glDrawArrays(GL_LINE_LOOP, 0, 18);
+                }
+                // 指定目标预览：我方视野圈 + 到悬停目标的抛物线示意
+                if (m_targetingMode) {
+                    for (const QString &id : m_selection) {
+                        auto it = m_ru.constFind(id);
+                        if (it == m_ru.constEnd() || !it.value().alive) { continue; }
+                        const RenderUnit &u = it.value();
+                        std::vector<float> ring;
+                        const float r = sightOf(u);
+                        for (int k = 0; k < 48; ++k) {
+                            const float a = 6.2831853f * float(k) / 48.0f;
+                            float p[2];
+                            projectNd(u.pos.x() + std::cos(a) * r, u.pos.z() + std::sin(a) * r, p);
+                            ring.push_back(p[0]); ring.push_back(p[1]);
+                        }
+                        glEnable(GL_BLEND);
+                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                        m_overlayProg.setUniformValue("uColor", QVector4D(0.20f, 0.75f, 1.0f, 0.55f));
+                        uploadOverlay(ring.data(), int(ring.size()));
+                        glLineWidth(1.5f);
+                        glDrawArrays(GL_LINE_LOOP, 0, 48);
+                    }
+                    if (!m_targetPreviewId.isEmpty() && m_ru.contains(m_targetPreviewId)) {
+                        for (const QString &id : m_selection) {
+                            auto it = m_ru.constFind(id);
+                            if (it == m_ru.constEnd() || !it.value().alive) { continue; }
+                            const RenderUnit &u = it.value();
+                            const RenderUnit &t = m_ru.value(m_targetPreviewId);
+                            QVector3D a = u.pos + QVector3D(0, kUnitSize[qBound(0, u.model, kUnitModelCount - 1)] * 0.55f, 0);
+                            QVector3D b = t.pos + QVector3D(0, kUnitSize[qBound(0, t.model, kUnitModelCount - 1)] * 0.35f, 0);
+                            const float peak = (b - a).length() * 0.18f + 22.0f;
+                            float prev[2] = {0, 0};
+                            for (int k = 0; k <= 24; ++k) {
+                                const float f = float(k) / 24.0f;
+                                QVector3D p = a + (b - a) * f;
+                                p.setY(p.y() + peak * 4.0f * f * (1.0f - f));
+                                float cur[2];
+                                projectNd(p.x(), p.z(), cur);
+                                if (k > 0 && (k % 2) == 0) {
+                                    const float seg[] = {prev[0], prev[1], cur[0], cur[1]};
+                                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.66f, 0.25f, 0.85f));
+                                    uploadOverlay(seg, 4);
+                                    glDrawArrays(GL_LINES, 0, 2);
+                                }
+                                prev[0] = cur[0]; prev[1] = cur[1];
+                            }
+                            float tc[2];
+                            projectNd(t.pos.x(), t.pos.z(), tc);
+                            std::vector<float> tmark;
+                            for (int k = 0; k <= 20; ++k) {
+                                const float ang = 6.2831853f * float(k) / 20.0f;
+                                tmark.push_back(tc[0] + std::cos(ang) * 14.0f / float(qMax(1, width())));
+                                tmark.push_back(tc[1] + std::sin(ang) * 14.0f / float(qMax(1, height())));
+                            }
+                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.28f, 0.20f, 0.95f));
+                            uploadOverlay(tmark.data(), int(tmark.size()));
+                            glDrawArrays(GL_LINE_LOOP, 0, 20);
+                        }
+                    }
+                }
                 // 交战连线：谁在打谁
                 std::vector<float> lines;
                 for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
@@ -2847,6 +2943,15 @@ void main(){
 
     void mouseMoveEvent(QMouseEvent *e) override {
         m_cursorPos = e->pos();
+        if (m_targetingMode && !m_deploy) {
+            QString hover;
+            m_targetPreviewId.clear();
+            if (pickUnit(e->pos(), hover) && m_ru.contains(hover) &&
+                m_ru.value(hover).side != m_friendly && m_ru.value(hover).alive) {
+                m_targetPreviewId = hover;
+            }
+            m_dirty = true;
+        }
         if (m_leftDown && !m_deploy) {
             if (!m_dragging && (e->pos() - m_pressPos).manhattanLength() > 7) {
                 m_dragging = true;
@@ -3146,6 +3251,7 @@ private:
     // ---------- 动画 ----------
 
     void stepAnimation(float dt) {
+        if (m_orderPathLife > 0.0f) { m_orderPathLife = qMax(0.0f, m_orderPathLife - dt); }
         const float k = 1.0f - std::exp(-dt * 9.0f);
         for (auto it = m_ru.begin(); it != m_ru.end(); ++it) {
             RenderUnit &u = it.value();
@@ -4647,6 +4753,10 @@ private:
     std::vector<Wreck> m_wrecks;
     bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
+    bool m_targetingMode = false;
+    QString m_targetPreviewId;
+    std::vector<QVector3D> m_orderPath;
+    float m_orderPathLife = 0.0f;
     std::vector<QVector3D> m_deployCells;
     std::vector<QVector3D> m_mineCenters;
     float m_mineRadius = 20.0f;

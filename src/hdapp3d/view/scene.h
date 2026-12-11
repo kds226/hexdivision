@@ -69,6 +69,10 @@ public:
     virtual int deployPreviewModel() const = 0;
     // 某个渲染模型下标对应的视野半径（世界单位），供标签/小地图使用。
     virtual float modelSightRadius(int modelIndex) const = 0;
+    // 指定目标模式：显示我方视野圈与到悬停目标的弹道示意。
+    virtual void setTargetingMode(bool on) = 0;
+    // 移动路径提示：世界坐标 waypoints，显示数秒后淡出。
+    virtual void setOrderPath(const std::vector<QVector3D> &path) = 0;
     // 矿场标记：圆心（场景坐标）与半径（场景单位）
     virtual void setMineFields(const std::vector<QVector3D> &centers, float radius) = 0;
 };

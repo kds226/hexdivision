@@ -116,6 +116,12 @@ MiniMap::MiniMap(QWidget *parent) : QWidget(parent) { setFixedHeight(170); }
 
 void MiniMap::setSnapshot(const Snapshot &s, const QString &selected) { m_snap=s; m_selected=selected; update(); }
 
+void MiniMap::setSelectedRange(double range, double sight) {
+    m_selRange = range;
+    m_selSight = sight;
+    update();
+}
+
 void MiniMap::setCamera(const QVector3D &center, float halfHeight, float yawDeg)
 {
     m_camCenter = center;
@@ -148,6 +154,29 @@ void MiniMap::paintEvent(QPaintEvent *)
     p.drawRect(field);
     p.setPen(QPen(QColor(0x3a,0x50,0x3a),1,Qt::DashLine));
     p.drawLine(QPointF(field.center().x(),field.top()), QPointF(field.center().x(),field.bottom()));
+    // 选中单位的射程/视野圈：小地图上也给一个大概范围
+    if (!m_selected.isEmpty() && (m_selRange > 0.0 || m_selSight > 0.0)) {
+        for (const auto &u : m_snap.units) {
+            if (u.id != m_selected) { continue; }
+            const double cx = field.left() + u.pos.x / 2000.0 * field.width();
+            const double cy = field.top() + u.pos.y / 2000.0 * field.height();
+            if (m_selSight > 0.0) {
+                const double rx = m_selSight / 2000.0 * field.width();
+                const double ry = m_selSight / 2000.0 * field.height();
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(80, 175, 235, 120), 1.0, Qt::DashLine));
+                p.drawEllipse(QPointF(cx, cy), rx, ry);
+            }
+            if (m_selRange > 0.0) {
+                const double rx = m_selRange / 2000.0 * field.width();
+                const double ry = m_selRange / 2000.0 * field.height();
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(255, 190, 70, 210), 1.4));
+                p.drawEllipse(QPointF(cx, cy), rx, ry);
+            }
+            break;
+        }
+    }
     for (const auto &u : m_snap.units) {
         const double x=field.left()+u.pos.x/2000.0*field.width();
         const double y=field.top()+u.pos.y/2000.0*field.height();

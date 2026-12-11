@@ -24,6 +24,7 @@
 #include "view/scene.h"
 #include "ui/widgets.h"
 
+class QPainter;
 class GameClient;
 class RecordStore;
 class GameServer;
@@ -90,11 +91,14 @@ private:
     void exportDeploy();
     void refresh();
     void updateInfo();
+    void paintWorldLabels(QPainter &p);
+    void syncLabelOverlay();
     void stepOnce();
     void togglePlay();
     void resetRun();
     void sendCommand(CmdType type, double heading=0.0);
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
+    QWidget *m_labelOverlay=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
     StatChip *m_chipStep=nullptr,*m_chipRed=nullptr,*m_chipBlue=nullptr;
     IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr,*m_btnEcon=nullptr;

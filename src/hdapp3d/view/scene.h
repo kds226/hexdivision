@@ -23,6 +23,8 @@ struct SimUnit {
     int maxAmmo = 0;
     QString type;               // 领域类型标识，用于弹道种类
     QString modelName;
+    QString displayName;        // 型号显示名，用于世界标签
+    float range = 0.0f;         // 武器射程，世界单位；0 表示无攻击能力
     int shotsFired = 0;         // 累计开火次数：增量就是「这一步真的打了几发」
 };
 
@@ -65,6 +67,8 @@ public:
     virtual void setViewSide(Side side) = 0;
     // 部署预览用的模型编号；-1 表示无
     virtual int deployPreviewModel() const = 0;
+    // 某个渲染模型下标对应的视野半径（世界单位），供标签/小地图使用。
+    virtual float modelSightRadius(int modelIndex) const = 0;
     // 矿场标记：圆心（场景坐标）与半径（场景单位）
     virtual void setMineFields(const std::vector<QVector3D> &centers, float radius) = 0;
 };

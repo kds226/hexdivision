@@ -1,4 +1,5 @@
 #include "ui/mainwindow.h"
+#include <QPainter>
 #include "view/terrain.h"
 #include "core/assets.h"
 #include <QPropertyAnimation>
@@ -21,6 +22,24 @@
 #include "net/server.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
+
+// 透明遮罩：画在 GL 视口上方，用于世界坐标标签。
+class LabelOverlay : public QWidget {
+public:
+    explicit LabelOverlay(QWidget *parent = nullptr) : QWidget(parent) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAutoFillBackground(false);
+    }
+    std::function<void(QPainter &)> onPaint;
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (onPaint) { onPaint(p); }
+    }
+};
 
 namespace {
 // 方形战场：2000 × 2000 个领域坐标，红方在左上角、蓝方在右下角，
@@ -229,6 +248,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         logLay->addWidget(m_log);
         lay->addWidget(logPanel);
 
+        auto *labelOverlay = new LabelOverlay(this);
+        labelOverlay->onPaint = [this](QPainter &p) { paintWorldLabels(p); };
+        labelOverlay->hide();
+        m_labelOverlay = labelOverlay;
+
         connect(m_btnPlay,&QAbstractButton::clicked,this,[this]{ if (m_deploy) startDeployRun(); else togglePlay(); });
         connect(m_btnStep,&QAbstractButton::clicked,this,[this]{ stepOnce(); });
         connect(m_btnReset,&QAbstractButton::clicked,this,[this]{ resetRun(); });
@@ -273,7 +297,53 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
     }
 
-void MainWindow::tick() { m_gl->requestUpdate(); }
+void MainWindow::tick() {
+    m_gl->requestUpdate();
+    syncLabelOverlay();
+}
+
+void MainWindow::syncLabelOverlay() {
+    if (m_labelOverlay == nullptr || m_gl == nullptr) { return; }
+    QWidget *glw = m_gl->widget();
+    if (glw == nullptr) { return; }
+    const QRect r(glw->mapTo(this, QPoint(0, 0)), glw->size());
+    if (m_labelOverlay->geometry() != r) { m_labelOverlay->setGeometry(r); }
+    if (!m_labelOverlay->isVisible()) { m_labelOverlay->show(); }
+    m_labelOverlay->raise();
+    m_labelOverlay->update();
+}
+
+void MainWindow::paintWorldLabels(QPainter &p) {
+    if (m_selected.isEmpty() || m_gl == nullptr) { return; }
+    const UnitSnapshot *sel = nullptr;
+    for (const auto &u : m_snap.units) {
+        if (u.id == m_selected) { sel = &u; break; }
+    }
+    if (sel == nullptr) { return; }
+    const ModelSpec *spec = WeaponRegistry::instance().find(sel->type, sel->model);
+    const QVector3D world = domainToWorld(sel->pos.x, sel->pos.y) + QVector3D(0, 30, 0);
+    const QPoint sp = m_gl->projectToScreen(world);
+    if (sp.x() < 0 || sp.y() < 0) { return; }
+    const QString title = spec ? spec->name : sel->type;
+    const int sightDomain = int(m_gl->modelSightRadius(unitModelIndex(sel->type, sel->model)) * 3.3333f);
+    const QString info = QString::fromUtf8("生命 %1/%2  弹药 %3  射程 %4  视野 %5")
+        .arg(sel->hp).arg(sel->maxHp).arg(sel->ammo)
+        .arg(spec ? int(spec->range) : 0).arg(sightDomain);
+    QFont f("ZCOOL QingKe HuangYou", 10);
+    f.setBold(true);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    const int w = qMax(fm.horizontalAdvance(title), fm.horizontalAdvance(info)) + 16;
+    const int h = 38;
+    const QRect box(sp.x() - w / 2, sp.y() - h, w, h);
+    p.fillRect(box, QColor(8, 14, 10, 210));
+    p.setPen(QPen(QColor(120, 220, 150, 190), 1));
+    p.drawRect(box);
+    p.setPen(QColor(170, 240, 190));
+    p.drawText(box.adjusted(8, 3, -8, -20), Qt::AlignLeft | Qt::AlignVCenter, title);
+    p.setPen(QColor(206, 226, 210));
+    p.drawText(box.adjusted(8, 18, -8, -3), Qt::AlignLeft | Qt::AlignVCenter, info);
+}
 
 QImage MainWindow::grabScene() { return m_gl->grab(); }
 
@@ -1266,6 +1336,10 @@ void MainWindow::refresh() {
             su.hp=u.hp; su.maxHp=u.maxHp;
             su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
             su.type=u.type; su.modelName=u.model;
+            if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
+                su.displayName = spec->name;
+                su.range = float(spec->range * kWorldPerDomain);
+            }
             su.shotsFired=u.shotsFired;
             units.push_back(su);
         }
@@ -1360,6 +1434,19 @@ void MainWindow::updateInfo() {
         if (!found) m_card->clear();
         if (m_mini) {
             m_mini->setSnapshot(m_snap,m_selected);
+            double selRange = 0.0;
+            double selSight = 0.0;
+            for (const auto &u : m_snap.units) {
+                if (u.id != m_selected) { continue; }
+                if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
+                    selRange = spec->range;
+                }
+                if (m_gl) {
+                    selSight = double(m_gl->modelSightRadius(unitModelIndex(u.type, u.model))) * 3.3333;
+                }
+                break;
+            }
+            m_mini->setSelectedRange(selRange, selSight);
             if (m_gl) m_mini->setCamera(m_gl->cameraCenter(),m_gl->cameraHalfHeight(),m_gl->cameraYawDegrees());
         }
     }

@@ -1125,6 +1125,8 @@ struct RenderUnit {
     Side side = Side::Red;
     QString targetId;
     QString type;
+    QString displayName;        // 型号显示名，用于世界标签
+    float range = 0.0f;         // 武器射程，世界单位
     int hp = 0;
     int maxHp = 0;
     int ammo = 0;
@@ -1474,6 +1476,8 @@ public:
                 r.maxHp = u.maxHp;
                 r.ammo = u.ammo;
                 r.type = u.type;
+                r.displayName = u.displayName;
+                r.range = u.range;
                 r.targetId = u.targetId;
                 r.speed = 0.0f;
                 r.shotsFired = u.shotsFired;   // 新出场的单位不用补画之前的开火
@@ -1490,6 +1494,8 @@ public:
                 r.maxHp = u.maxHp;
                 r.ammo = u.ammo;
                 r.type = u.type;
+                r.displayName = u.displayName;
+                r.range = u.range;
                 r.targetId = u.targetId;
                 // 快照里累计开火次数增加了，就排上一轮齐射特效
                 if (u.shotsFired > r.shotsFired) {
@@ -1578,6 +1584,7 @@ public:
         m_dirty = true;
     }
     int deployPreviewModel() const override { return m_previewModel; }
+    float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, 9)); }
 
     void requestUpdate() override { m_dirty = true; }
     QImage grab() override { return grabFramebuffer(); }
@@ -2740,7 +2747,35 @@ void main(){
                         glDrawArrays(GL_TRIANGLES, 0, 3);
                     }
                 }
-                // 选中：金色大圈                // 选中：金色大圈
+                // 选中单位的射程/视野：地面上的两个圈，先视野后射程
+                for (const QString &id : m_selection) {
+                    auto it = m_ru.constFind(id);
+                    if (it == m_ru.constEnd() || !it.value().alive) { continue; }
+                    const RenderUnit &u = it.value();
+                    auto drawGroundRing = [&](float radius, const QColor &col, float lineW) {
+                        if (radius <= 0.0f) { return; }
+                        std::vector<float> pts;
+                        pts.reserve(64);
+                        for (int k = 0; k < 48; ++k) {
+                            const float a = 6.2831853f * float(k) / 48.0f;
+                            float p[2];
+                            projectNd(u.pos.x() + std::cos(a) * radius,
+                                      u.pos.z() + std::sin(a) * radius, p);
+                            pts.push_back(p[0]); pts.push_back(p[1]);
+                        }
+                        const bool blend = glIsEnabled(GL_BLEND);
+                        glEnable(GL_BLEND);
+                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                        m_overlayProg.setUniformValue("uColor", QVector4D(col.redF(), col.greenF(), col.blueF(), col.alphaF()));
+                        uploadOverlay(pts.data(), int(pts.size()));
+                        glLineWidth(lineW);
+                        glDrawArrays(GL_LINE_LOOP, 0, 48);
+                        if (!blend) { glDisable(GL_BLEND); }
+                    };
+                    drawGroundRing(sightOf(u), QColor(90, 200, 255, 105), 1.5f);
+                    drawGroundRing(u.range, QColor(255, 190, 70, 200), 2.0f);
+                }
+                // 选中：金色大圈
                 for (const QString &id : m_selection) {
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd()) { continue; }
@@ -2766,7 +2801,7 @@ void main(){
             glDisable(GL_BLEND);
         }
 
-    }
+}
 
     // ---------- 输入 ----------
 
@@ -3635,18 +3670,19 @@ private:
         m_dirty = true;
     }
 
-    float sightOf(const RenderUnit &u) const {
-        switch (u.model) {
+    float sightOfModel(int model) const {
+        switch (model) {
         case 5: return 120.0f;   // 雷达
         case 8:
         case 9: return 110.0f;   // 飞机
-        case 3: return 200.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
+        case 3: return 300.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
         case 2: return 130.0f;   // 自行火炮
         case 6:
         case 7: return 62.0f;    // 步兵
         default: return 78.0f;
         }
     }
+    float sightOf(const RenderUnit &u) const { return sightOfModel(u.model); }
 
     void recomputeFog() {
         if (m_vis.empty()) {

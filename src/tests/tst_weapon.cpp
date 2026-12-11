@@ -6,15 +6,16 @@
 
 #include "domain/weapon.h"
 
-// 10 类 × 3 型号 = 30 个型号，加上支援类采矿车 1 个型号 = 31
+// 10 类 × 3 型号 = 30 个型号，加固定火箭炮 1 个、支援采矿车 1 个 = 32
 void TestWeapon::catalogShape() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
 
-    QCOMPARE(reg.modelCount(), 31);
+    QCOMPARE(reg.modelCount(), 32);
     QCOMPARE(reg.types().size(), 11);
     for (const QString &type : reg.types()) {
-        // 采矿车只做一个型号，其余类型仍是三型号
-        const int expected = type == QLatin1String("miner") ? 1 : 3;
+        // 采矿车只做一个型号；火炮多一个固定火箭炮；其余类型仍三型号
+        const int expected = type == QLatin1String("miner") ? 1
+                           : (type == QLatin1String("artillery") ? 4 : 3);
         QCOMPARE(reg.modelsOf(type).size(), expected);
     }
 }

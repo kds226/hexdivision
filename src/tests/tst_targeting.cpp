@@ -87,16 +87,17 @@ void TestTargeting::ignoresDeadAndWaiting() {
 }
 
 void TestTargeting::respectsRange() {
-    // 中型坦克射程 100
+    // 按当前型号射程取边界，避免改平衡后测试写死数字
     auto self = makeUnit(QStringLiteral("r1"), Side::Red, "tank", "medium", 100.0, 100.0);
-    auto far = makeUnit(QStringLiteral("b1"), Side::Blue, "tank", "light", 300.0, 100.0);
+    const double range = self->spec().range;
+    auto far = makeUnit(QStringLiteral("b1"), Side::Blue, "tank", "light", 100.0 + range + 10.0, 100.0);
     const QVector<Unit *> all{self.get(), far.get()};
     const Battlefield field = emptyField();
 
     QVERIFY(TargetSelector::nearest(*self, all, field, visible) == nullptr);
 
     // 移进射程边界内即被选中
-    far->setPosition(Vec2{199.0, 100.0});
+    far->setPosition(Vec2{100.0 + range - 1.0, 100.0});
     QCOMPARE(TargetSelector::nearest(*self, all, field, visible), far.get());
 }
 

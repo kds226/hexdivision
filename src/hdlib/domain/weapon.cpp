@@ -15,6 +15,7 @@ enum SpecIndex {
     kArtilleryLight,
     kArtilleryMedium,
     kArtilleryHeavy,
+    kArtilleryRocket,
     kMissileShort,
     kMissileMedium,
     kMissileLong,
@@ -44,63 +45,68 @@ const ModelSpec *specTable() {
     static const ModelSpec kSpecs[kSpecCount] = {
         // 类型        型号        显示名            造价 生命 速度 攻 防 射程  弹药 视野
         {QStringLiteral("tank"), QStringLiteral("light"),
-         QString::fromUtf8("轻型坦克"), 120, 100, 2.5, 18, 12, 80.0, 8, 150.0,
+         QString::fromUtf8("轻型坦克"), 120, 100, 2.5, 18, 12, 200.0, 8, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("medium"),
-         QString::fromUtf8("中型坦克"), 200, 160, 2.0, 26, 18, 100.0, 8, 150.0,
+         QString::fromUtf8("中型坦克"), 200, 160, 2.0, 26, 18, 250.0, 8, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型坦克"), 320, 240, 1.4, 36, 26, 110.0, 6, 150.0,
+         QString::fromUtf8("重型坦克"), 320, 240, 1.4, 36, 26, 280.0, 6, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("armor"), QStringLiteral("scout"),
-         QString::fromUtf8("侦察车"), 80, 60, 4.0, 10, 8, 60.0, 6, 220.0,
+         QString::fromUtf8("侦察车"), 80, 60, 4.0, 10, 8, 150.0, 6, 220.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("ifv"),
-         QString::fromUtf8("步兵战车"), 150, 110, 3.2, 16, 12, 70.0, 8, 160.0,
+         QString::fromUtf8("步兵战车"), 150, 110, 3.2, 16, 12, 175.0, 8, 160.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型装甲车"), 210, 150, 2.6, 20, 16, 75.0, 8, 160.0,
+         QString::fromUtf8("重型装甲车"), 210, 150, 2.6, 20, 16, 190.0, 8, 160.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("artillery"), QStringLiteral("light"),
-         QString::fromUtf8("轻型自行炮"), 180, 90, 2.0, 22, 8, 220.0, 6, 120.0,
+         QString::fromUtf8("轻型自行炮"), 180, 90, 2.0, 22, 8, 550.0, 6, 120.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("artillery"), QStringLiteral("medium"),
-         QString::fromUtf8("中型自行炮"), 260, 130, 1.7, 30, 11, 280.0, 5, 120.0,
+         QString::fromUtf8("中型自行炮"), 260, 130, 1.7, 30, 11, 700.0, 5, 120.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("artillery"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型自行炮"), 380, 170, 1.3, 40, 14, 320.0, 4, 120.0,
+         QString::fromUtf8("重型自行炮"), 380, 170, 1.3, 40, 14, 800.0, 4, 120.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
+        // 固定火箭炮：四发一轮、射程覆盖大半战场，只能手动指定目标。
+        {QStringLiteral("artillery"), QStringLiteral("rocket"),
+         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 1200.0, 4, 700.0,
+         AttackKind::Indirect, UnitDomain::Ground, true},
+
         {QStringLiteral("missile"), QStringLiteral("short"),
-         QString::fromUtf8("近程导弹车"), 240, 80, 2.2, 34, 7, 300.0, 3, 140.0,
+         QString::fromUtf8("近程导弹车"), 240, 80, 2.2, 34, 7, 750.0, 3, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("medium"),
-         QString::fromUtf8("中程导弹车"), 330, 100, 1.9, 44, 9, 380.0, 2, 140.0,
+         QString::fromUtf8("中程导弹车"), 330, 100, 1.9, 44, 9, 950.0, 2, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("long"),
-         QString::fromUtf8("远程导弹车"), 450, 120, 1.5, 56, 11, 460.0, 2, 140.0,
+         QString::fromUtf8("远程导弹车"), 450, 120, 1.5, 56, 11, 1150.0, 2, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
         {QStringLiteral("atgm"), QStringLiteral("portable"),
-         QString::fromUtf8("便携反坦克"), 90, 45, 2.8, 30, 5, 90.0, 4, 140.0,
+         QString::fromUtf8("便携反坦克"), 90, 45, 2.8, 30, 5, 225.0, 4, 140.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("atgm"), QStringLiteral("vehicle"),
-         QString::fromUtf8("车载反坦克"), 160, 80, 2.4, 38, 9, 120.0, 5, 150.0,
+         QString::fromUtf8("车载反坦克"), 160, 80, 2.4, 38, 9, 300.0, 5, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("atgm"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型反坦克"), 230, 110, 2.0, 48, 12, 140.0, 4, 150.0,
+         QString::fromUtf8("重型反坦克"), 230, 110, 2.0, 48, 12, 350.0, 4, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("infantry"), QStringLiteral("rifle"),
-         QString::fromUtf8("步枪兵"), 40, 40, 2.0, 8, 4, 50.0, 12, 130.0,
+         QString::fromUtf8("步枪兵"), 40, 40, 2.0, 8, 4, 125.0, 12, 130.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("infantry"), QStringLiteral("mg"),
-         QString::fromUtf8("机枪兵"), 60, 50, 1.8, 12, 5, 65.0, 14, 130.0,
+         QString::fromUtf8("机枪兵"), 60, 50, 1.8, 12, 5, 160.0, 14, 130.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("infantry"), QStringLiteral("rocket"),
-         QString::fromUtf8("火箭筒兵"), 85, 45, 1.8, 20, 4, 70.0, 6, 130.0,
+         QString::fromUtf8("火箭筒兵"), 85, 45, 1.8, 20, 4, 175.0, 6, 130.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("radar"), QStringLiteral("short"),
@@ -114,23 +120,23 @@ const ModelSpec *specTable() {
          AttackKind::None, UnitDomain::Ground},
 
         {QStringLiteral("aircraft"), QStringLiteral("attacker"),
-         QString::fromUtf8("攻击机"), 300, 90, 6.0, 34, 10, 70.0, 5, 250.0,
+         QString::fromUtf8("攻击机"), 300, 90, 6.0, 34, 10, 175.0, 5, 250.0,
          AttackKind::Direct, UnitDomain::Air},
         {QStringLiteral("aircraft"), QStringLiteral("bomber"),
-         QString::fromUtf8("战斗轰炸机"), 400, 120, 5.2, 44, 14, 80.0, 4, 250.0,
+         QString::fromUtf8("战斗轰炸机"), 400, 120, 5.2, 44, 14, 200.0, 4, 250.0,
          AttackKind::Direct, UnitDomain::Air},
         {QStringLiteral("aircraft"), QStringLiteral("uav"),
-         QString::fromUtf8("无人机"), 150, 50, 5.5, 14, 5, 60.0, 6, 350.0,
+         QString::fromUtf8("无人机"), 150, 50, 5.5, 14, 5, 150.0, 6, 350.0,
          AttackKind::Direct, UnitDomain::Air},
 
         {QStringLiteral("antiair"), QStringLiteral("portable"),
-         QString::fromUtf8("便携防空"), 110, 50, 2.2, 22, 5, 100.0, 6, 200.0,
+         QString::fromUtf8("便携防空"), 110, 50, 2.2, 22, 5, 250.0, 6, 200.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("antiair"), QStringLiteral("spaag"),
-         QString::fromUtf8("自行高炮"), 200, 110, 2.4, 16, 10, 120.0, 10, 220.0,
+         QString::fromUtf8("自行高炮"), 200, 110, 2.4, 16, 10, 300.0, 10, 220.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("antiair"), QStringLiteral("area"),
-         QString::fromUtf8("区域防空"), 340, 140, 1.6, 28, 12, 260.0, 4, 300.0,
+         QString::fromUtf8("区域防空"), 340, 140, 1.6, 28, 12, 650.0, 4, 300.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("engineer"), QStringLiteral("combat"),
@@ -146,7 +152,7 @@ const ModelSpec *specTable() {
         // 采矿车：支援单位，火力对齐步枪兵，造价/生命/速度取中型。
         // 只有在矿场内才能产出资源，具体结算在 StepRunner。
         {QStringLiteral("miner"), QStringLiteral("standard"),
-         QString::fromUtf8("采矿车"), 140, 110, 2.4, 8, 6, 50.0, 12, 130.0,
+         QString::fromUtf8("采矿车"), 140, 110, 2.4, 8, 6, 125.0, 12, 130.0,
          AttackKind::Direct, UnitDomain::Ground},
     };
     return kSpecs;
@@ -166,6 +172,7 @@ const Factory *factoryTable() {
         [] { return std::unique_ptr<Troops>(new ArtilleryLight); },
         [] { return std::unique_ptr<Troops>(new ArtilleryMedium); },
         [] { return std::unique_ptr<Troops>(new ArtilleryHeavy); },
+        [] { return std::unique_ptr<Troops>(new ArtilleryRocket); },
         [] { return std::unique_ptr<Troops>(new MissileShort); },
         [] { return std::unique_ptr<Troops>(new MissileMedium); },
         [] { return std::unique_ptr<Troops>(new MissileLong); },
@@ -287,6 +294,7 @@ const ModelSpec &ArmorHeavy::spec() const { return specTable()[kArmorHeavy]; }
 const ModelSpec &ArtilleryLight::spec() const { return specTable()[kArtilleryLight]; }
 const ModelSpec &ArtilleryMedium::spec() const { return specTable()[kArtilleryMedium]; }
 const ModelSpec &ArtilleryHeavy::spec() const { return specTable()[kArtilleryHeavy]; }
+const ModelSpec &ArtilleryRocket::spec() const { return specTable()[kArtilleryRocket]; }
 const ModelSpec &MissileShort::spec() const { return specTable()[kMissileShort]; }
 const ModelSpec &MissileMedium::spec() const { return specTable()[kMissileMedium]; }
 const ModelSpec &MissileLong::spec() const { return specTable()[kMissileLong]; }
@@ -370,7 +378,9 @@ int ModelSpec::fireInterval() const {
     if (type == QLatin1String("aircraft")) return 6;
     if (type == QLatin1String("tank")) return 8;       // 2 秒一发
     if (type == QLatin1String("atgm")) return 8;
-    if (type == QLatin1String("artillery")) return 12;
+    if (type == QLatin1String("artillery")) {
+        return model == QLatin1String("rocket") ? 24 : 12;
+    }
     if (type == QLatin1String("missile")) return 16;   // 4 秒一轮
     return 4;
 }
@@ -380,7 +390,9 @@ int ModelSpec::resupplySteps() const {
     if (type == QLatin1String("infantry")) return 40;
     if (type == QLatin1String("armor")) return 32;
     if (type == QLatin1String("atgm")) return 36;
-    if (type == QLatin1String("artillery")) return 36;
+    if (type == QLatin1String("artillery")) {
+        return model == QLatin1String("rocket") ? 60 : 36;
+    }
     if (type == QLatin1String("tank")) return 45;
     if (type == QLatin1String("missile")) return 56;
     return 0;

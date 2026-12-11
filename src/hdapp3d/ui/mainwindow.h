@@ -97,6 +97,8 @@ private:
     void togglePlay();
     void resetRun();
     void sendCommand(CmdType type, double heading=0.0);
+    void beginTargetPick();
+    void sendTargetCommand(const QString &targetId);
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     QWidget *m_labelOverlay=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
@@ -120,6 +122,7 @@ private:
     struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;
+    bool m_targeting=false;   // 指定目标模式：下一次点击单位作为目标
     // 战斗中的增援模式：复用部署的网格与选兵，但花钱走 StepRunner 的现金
     bool m_reinforce=false;
     bool m_economy=true;

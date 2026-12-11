@@ -1330,6 +1330,24 @@ inline WeaponFx weaponFxFor(int model)
         w.impact = 0.12f;
         w.color = QVector3D(1.0f, 0.84f, 0.42f);
         break;
+    case 10:  // 固定火箭炮：四发齐射、极高的抛物线
+        w.burst = 4;
+        w.gap = 0.18f;
+        w.period = 6.0f;
+        w.speed = 260.0f;
+        w.minFlight = 1.6f;
+        w.maxFlight = 2.8f;
+        w.arcFactor = 0.40f;
+        w.arcBase = 40.0f;
+        w.kind = 2;
+        w.width = 6.0f;
+        w.head = 12.0f;
+        w.spread = 8.0f;
+        w.muzzle = 1.6f;
+        w.impact = 1.8f;
+        w.shake = 1.5f;
+        w.color = QVector3D(1.0f, 0.62f, 0.22f);
+        break;
     default:  // 工兵、雷达、矿车等：不打
         w.burst = 0;
         break;
@@ -1371,7 +1389,8 @@ struct OrderMark {
     float life = 0.0f;
 };
 
-const float kUnitSize[10] = {20.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f};
+constexpr int kUnitModelCount = 11;
+const float kUnitSize[kUnitModelCount] = {20.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f, 18.0f};
 // 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
 // 程序化模型统一车头朝 +X（0）；飞机沿用导出时的 +X，无人机 -Z。
 constexpr int kUnitForwardAxis[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
@@ -1391,7 +1410,7 @@ inline float modelYawFor(int modelIdx, float headingDeg)
     while (phi >= 360.0f) phi -= 360.0f;
     return phi;
 }
-const bool kUnitAir[10] = {false, false, false, false, false, false, false, false, true, true};
+const bool kUnitAir[kUnitModelCount] = {false, false, false, false, false, false, false, false, true, true, false};
 
 // 阴影贴图边长。2048 在 700 单位见方的光照包围盒里约为 0.35 单位/texel，
 // 配合 3x3 PCF 足够盖住坦克大小的投影，又不至于在集显上太贵。
@@ -1537,7 +1556,7 @@ public:
                 continue;
             }
             RenderUnit &r = it.value();
-            const int tm = qBound(0, tit.value().model, 9);
+            const int tm = qBound(0, tit.value().model, kUnitModelCount - 1);
             r.aimPoint = tit.value().pos + QVector3D(0, kUnitSize[tm] * 0.35f, 0);
             r.hasAim = true;
         }
@@ -1584,7 +1603,7 @@ public:
         m_dirty = true;
     }
     int deployPreviewModel() const override { return m_previewModel; }
-    float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, 9)); }
+    float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, kUnitModelCount - 1)); }
 
     void requestUpdate() override { m_dirty = true; }
     QImage grab() override { return grabFramebuffer(); }
@@ -2184,6 +2203,7 @@ void main(){
         }
         loadObj(asset("models/units2/jet2.obj"), m_unitModels[8]);
         loadObj(asset("models/units2/drone.obj"), m_unitModels[9]);
+        loadObj(asset("models/units2/mlrs.obj"), m_unitModels[10]);
         loadObj(asset("models/mtn/mountains.obj"), m_bigMtn);
         loadObj(asset("models/mtn/mountain.obj"), m_smallMtn);
 
@@ -2451,11 +2471,11 @@ void main(){
         // 单位：车体 + 独立转向的炮塔
         {
             m_worldProg.setUniformValue("uVehicle", 1.0f);
-            std::array<std::vector<float>, 10> inst;
-            std::array<std::vector<float>, 10> turrets;
+            std::array<std::vector<float>, kUnitModelCount> inst;
+            std::array<std::vector<float>, kUnitModelCount> turrets;
             buildUnitInstances(inst, false);
             buildTurretInstances(turrets, false);
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < kUnitModelCount; ++i) {
                 if (i == 6 || i == 7) { continue; }   // 步兵单独画，按人传入步态
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
                 drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
@@ -2484,7 +2504,7 @@ void main(){
         }
         // 部署预览
         if (m_deploy && m_hoverCellValid && m_previewModel >= 0) {
-            const int m = qBound(0, m_previewModel, 9);
+            const int m = qBound(0, m_previewModel, kUnitModelCount - 1);
             std::vector<float> inst;
             inst.push_back(m_hoverCell.x());
             inst.push_back(m_hoverCell.y());
@@ -2521,11 +2541,11 @@ void main(){
         }
         // 残骸（车体 + 炮塔一起压暗）
         {
-            std::array<std::vector<float>, 10> inst;
-            std::array<std::vector<float>, 10> turrets;
+            std::array<std::vector<float>, kUnitModelCount> inst;
+            std::array<std::vector<float>, kUnitModelCount> turrets;
             buildUnitInstances(inst, true);
             buildTurretInstances(turrets, true);
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < kUnitModelCount; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
                 drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
             }
@@ -2772,8 +2792,7 @@ void main(){
                         glDrawArrays(GL_LINE_LOOP, 0, 48);
                         if (!blend) { glDisable(GL_BLEND); }
                     };
-                    drawGroundRing(sightOf(u), QColor(90, 200, 255, 105), 1.5f);
-                    drawGroundRing(u.range, QColor(255, 190, 70, 200), 2.0f);
+                    drawGroundRing(u.range, QColor(255, 190, 70, 190), 2.0f);
                 }
                 // 选中：金色大圈
                 for (const QString &id : m_selection) {
@@ -3279,7 +3298,7 @@ private:
             if (!unitVisible(u) && !targetVisible) {
                 continue;
             }
-            const int m = qBound(0, u.model, 9);
+            const int m = qBound(0, u.model, kUnitModelCount - 1);
             const WeaponFx w = weaponFxFor(m);
             if (w.burst <= 0) {
                 continue;
@@ -3302,7 +3321,7 @@ private:
             QVector3D aim;
             if (m_ru.contains(u.targetId) && m_ru.value(u.targetId).alive) {
                 const RenderUnit &t = m_ru.value(u.targetId);
-                aim = t.pos + QVector3D(0, kUnitSize[qBound(0, t.model, 9)] * 0.35f, 0);
+                aim = t.pos + QVector3D(0, kUnitSize[qBound(0, t.model, kUnitModelCount - 1)] * 0.35f, 0);
             } else if (u.hasAim) {
                 aim = u.aimPoint;
             } else {
@@ -3679,6 +3698,7 @@ private:
         case 2: return 130.0f;   // 自行火炮
         case 6:
         case 7: return 62.0f;    // 步兵
+        case 10: return 500.0f;  // 固定火箭炮
         default: return 78.0f;
         }
     }
@@ -4150,14 +4170,14 @@ private:
         return u.pos + pivot - back * (u.recoil * 0.05f * kUnitSize[m]);
     }
 
-    void buildUnitInstances(std::array<std::vector<float>, 10> &inst, bool wrecks) {
+    void buildUnitInstances(std::array<std::vector<float>, kUnitModelCount> &inst, bool wrecks) {
         if (!wrecks) {
             for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
                 const RenderUnit &u = it.value();
                 if (!u.alive || !unitVisible(u)) {
                     continue;
                 }
-                const int m = qBound(0, u.model, 9);
+                const int m = qBound(0, u.model, kUnitModelCount - 1);
                 const float size = kUnitSize[m];
                 QVector3D pos = u.pos;
                 if (kUnitAir[m]) {
@@ -4184,7 +4204,7 @@ private:
             }
         } else {
             for (const Wreck &w : m_wrecks) {
-                const int m = qBound(0, w.model, 9);
+                const int m = qBound(0, w.model, kUnitModelCount - 1);
                 if (m == 6 || m == 7) { continue; }   // 步兵尸体单独绘制，带倒地
                 const float k = qBound(0.0f, 1.0f, (6.0f - w.life) / 6.0f);
                 inst[m].push_back(w.pos.x());
@@ -4200,14 +4220,14 @@ private:
     }
 
     // 炮塔单独一批实例：位置是转轴所在的点，朝向是炮塔自己的朝向。
-    void buildTurretInstances(std::array<std::vector<float>, 10> &inst, bool wrecks) {
+    void buildTurretInstances(std::array<std::vector<float>, kUnitModelCount> &inst, bool wrecks) {
         if (!wrecks) {
             for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
                 const RenderUnit &u = it.value();
                 if (!u.alive || !unitVisible(u)) {
                     continue;
                 }
-                const int m = qBound(0, u.model, 9);
+                const int m = qBound(0, u.model, kUnitModelCount - 1);
                 if (!m_vehicleRig[size_t(m)].hasTurret) {
                     continue;
                 }
@@ -4224,7 +4244,7 @@ private:
             }
         } else {
             for (const Wreck &w : m_wrecks) {
-                const int m = qBound(0, w.model, 9);
+                const int m = qBound(0, w.model, kUnitModelCount - 1);
                 if (!m_vehicleRig[size_t(m)].hasTurret) {
                     continue;
                 }
@@ -4390,19 +4410,19 @@ private:
         drawMesh(this, m_smallMtn, m_smallMtnInst);
         drawMesh(this, m_box, m_boxInst);
         {
-            std::array<std::vector<float>, 10> inst;
-            std::array<std::vector<float>, 10> turrets;
+            std::array<std::vector<float>, kUnitModelCount> inst;
+            std::array<std::vector<float>, kUnitModelCount> turrets;
             buildUnitInstances(inst, false);
             buildTurretInstances(turrets, false);
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < kUnitModelCount; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], inst[i]);
                 drawMesh(this, m_turretModels[size_t(i)], turrets[i]);
             }
-            std::array<std::vector<float>, 10> wrecks;
-            std::array<std::vector<float>, 10> wreckTurrets;
+            std::array<std::vector<float>, kUnitModelCount> wrecks;
+            std::array<std::vector<float>, kUnitModelCount> wreckTurrets;
             buildUnitInstances(wrecks, true);
             buildTurretInstances(wreckTurrets, true);
-            for (int i = 0; i < 10; ++i) {
+            for (int i = 0; i < kUnitModelCount; ++i) {
                 drawMesh(this, m_unitModels[size_t(i)], wrecks[i]);
                 drawMesh(this, m_turretModels[size_t(i)], wreckTurrets[i]);
             }
@@ -4568,7 +4588,7 @@ private:
                 continue;
             }
             const float ratio = qBound(0.0f, float(u.hp) / float(u.maxHp), 1.0f);
-            const int m = qBound(0, u.model, 9);
+            const int m = qBound(0, u.model, kUnitModelCount - 1);
             const float h = kUnitSize[m] * 0.9f + (kUnitAir[m] ? 24.0f : 0.0f);
             const QVector3D base = u.pos + QVector3D(0, h, 0);
             const float w = 22.0f;
@@ -4603,9 +4623,9 @@ private:
     // ---------- 状态 ----------
 
     std::array<MeshData, kPropModelCount> m_propModels;
-    std::array<MeshData, 10> m_unitModels;
-    std::array<MeshData, 10> m_turretModels;   // 炮塔网格：没有炮塔的型号为空
-    std::array<Rig, 10> m_vehicleRig;          // 转轴、炮口位置（归一化空间）
+    std::array<MeshData, kUnitModelCount> m_unitModels;
+    std::array<MeshData, kUnitModelCount> m_turretModels;   // 炮塔网格：没有炮塔的型号为空
+    std::array<Rig, kUnitModelCount> m_vehicleRig;          // 转轴、炮口位置（归一化空间）
     MeshData m_bigMtn, m_smallMtn, m_box, m_boxUnit, m_terrainMesh, m_skirtMesh;
     float m_terrainMinY = 0.0f;
     std::vector<float> m_skirtInst;
@@ -4737,7 +4757,9 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
 int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("tank")) return 0;
     if (type == QLatin1String("armor")) return 1;
-    if (type == QLatin1String("artillery")) return 2;
+    if (type == QLatin1String("artillery")) {
+        return modelName == QLatin1String("rocket") ? 10 : 2;
+    }
     if (type == QLatin1String("missile")) return 3;
     if (type == QLatin1String("atgm") || type == QLatin1String("antiair")) return 4;
     if (type == QLatin1String("radar")) return 5;

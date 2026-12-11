@@ -979,6 +979,12 @@ void StepRunner::phaseTarget() {
             }
         }
 
+        if (target == nullptr && u->weapon()->spec().manualTarget) {
+            // 固定火箭炮只打玩家点名的目标，不参与自动索敌。
+            u->setTargetId(QString());
+            u->setEngaging(false);
+            continue;
+        }
         if (target == nullptr) {
             target = TargetSelector::nearest(*u, raw, m_field, *m_visibility);
         }

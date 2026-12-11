@@ -40,6 +40,8 @@ struct ModelSpec {
     double sight = 0.0;
     AttackKind kind = AttackKind::None;
     UnitDomain domain = UnitDomain::Ground;
+    // 只接受玩家手动指定目标；自动索敌不接管。
+    bool manualTarget = false;
 
     // 射击间隔与补给周期，单位都是步。表里的弹药是「一个基数」：打空后等补给周期
     // 补满再打下一轮。不加这两项的话，每个单元每步都开火，几秒就把弹药打光，
@@ -185,6 +187,11 @@ public:
     const ModelSpec &spec() const override;
 };
 class ArtilleryHeavy final : public Artillery {
+public:
+    const ModelSpec &spec() const override;
+};
+// 固定火箭炮：不自动索敌，只能由玩家指定目标；4 发一轮。
+class ArtilleryRocket final : public Artillery {
 public:
     const ModelSpec &spec() const override;
 };

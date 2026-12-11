@@ -160,13 +160,6 @@ void MiniMap::paintEvent(QPaintEvent *)
             if (u.id != m_selected) { continue; }
             const double cx = field.left() + u.pos.x / 2000.0 * field.width();
             const double cy = field.top() + u.pos.y / 2000.0 * field.height();
-            if (m_selSight > 0.0) {
-                const double rx = m_selSight / 2000.0 * field.width();
-                const double ry = m_selSight / 2000.0 * field.height();
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(QColor(80, 175, 235, 120), 1.0, Qt::DashLine));
-                p.drawEllipse(QPointF(cx, cy), rx, ry);
-            }
             if (m_selRange > 0.0) {
                 const double rx = m_selRange / 2000.0 * field.width();
                 const double ry = m_selRange / 2000.0 * field.height();

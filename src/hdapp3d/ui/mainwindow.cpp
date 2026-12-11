@@ -258,7 +258,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         connect(m_btnReset,&QAbstractButton::clicked,this,[this]{ resetRun(); });
         connect(m_btnHold,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::Hold); });
         connect(m_btnTurn,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::SetHeading,90.0); });
-        connect(m_btnTarget,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::SetTarget); });
+        connect(m_btnTarget,&QAbstractButton::clicked,this,[this]{ beginTargetPick(); });
         connect(m_btnClear,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::ClearOverride); });
         connect(m_btnFog,&QAbstractButton::clicked,this,[this]{
             const bool on=!m_gl->fogEnabled();
@@ -269,6 +269,12 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             setEconomyEnabled(!m_economy);
         });
         m_gl->setOnPick([this](const QString &id){
+            if (m_targeting) {
+                m_targeting = false;
+                if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("指定目标")); }
+                if (!id.isEmpty()) { sendTargetCommand(id); }
+                return;
+            }
             m_selected=id;
             m_selection=QStringList{id};
             m_gl->setSelection(m_selection);
@@ -325,10 +331,9 @@ void MainWindow::paintWorldLabels(QPainter &p) {
     const QPoint sp = m_gl->projectToScreen(world);
     if (sp.x() < 0 || sp.y() < 0) { return; }
     const QString title = spec ? spec->name : sel->type;
-    const int sightDomain = int(m_gl->modelSightRadius(unitModelIndex(sel->type, sel->model)) * 3.3333f);
-    const QString info = QString::fromUtf8("生命 %1/%2  弹药 %3  射程 %4  视野 %5")
+    const QString info = QString::fromUtf8("生命 %1/%2  弹药 %3  射程 %4")
         .arg(sel->hp).arg(sel->maxHp).arg(sel->ammo)
-        .arg(spec ? int(spec->range) : 0).arg(sightDomain);
+        .arg(spec ? int(spec->range) : 0);
     QFont f("ZCOOL QingKe HuangYou", 10);
     f.setBold(true);
     p.setFont(f);
@@ -448,9 +453,9 @@ void MainWindow::demoDeploy() {
             if (cells.empty()) return;
             // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
             static const struct { const char *type; const char *model; } kShowcase[] = {
-                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"missile","medium"},
-                {"atgm","portable"}, {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
-                {"miner","standard"}
+                {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
+                {"missile","medium"}, {"atgm","portable"}, {"infantry","rifle"}, {"radar","short"},
+                {"aircraft","uav"}, {"miner","standard"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
             for (int i=0; i<n; ++i) {
@@ -837,7 +842,7 @@ void MainWindow::autoDeploy() {
     struct P { const char *type; const char *model; };
     static const P ps[] = {
         {"tank","medium"}, {"tank","medium"},
-        {"armor","ifv"}, {"artillery","light"},
+        {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
         {"missile","medium"},
         {"infantry","rifle"}, {"atgm","portable"}
     };
@@ -1435,18 +1440,14 @@ void MainWindow::updateInfo() {
         if (m_mini) {
             m_mini->setSnapshot(m_snap,m_selected);
             double selRange = 0.0;
-            double selSight = 0.0;
             for (const auto &u : m_snap.units) {
                 if (u.id != m_selected) { continue; }
                 if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
                     selRange = spec->range;
                 }
-                if (m_gl) {
-                    selSight = double(m_gl->modelSightRadius(unitModelIndex(u.type, u.model))) * 3.3333;
-                }
                 break;
             }
-            m_mini->setSelectedRange(selRange, selSight);
+            m_mini->setSelectedRange(selRange, 0.0);
             if (m_gl) m_mini->setCamera(m_gl->cameraCenter(),m_gl->cameraHalfHeight(),m_gl->cameraYawDegrees());
         }
     }
@@ -1481,6 +1482,52 @@ void MainWindow::resetRun() {
         if (m_runner) m_runner->reset();
         refresh();
     }
+
+void MainWindow::beginTargetPick() {
+    if (m_selected.isEmpty()) {
+        netNote(QString::fromUtf8("先选中一个单位，再指定目标"));
+        return;
+    }
+    m_targeting = true;
+    if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("点敌方")); }
+    netNote(QString::fromUtf8("指定目标：点击敌方单位（右键或空点取消）"));
+}
+
+void MainWindow::sendTargetCommand(const QString &targetId) {
+    const UnitSnapshot *target = nullptr;
+    for (const auto &u : m_snap.units) {
+        if (u.id == targetId) { target = &u; break; }
+    }
+    if (target == nullptr) { netNote(QString::fromUtf8("目标不存在")); return; }
+    int accepted = 0, rejected = 0;
+    QString firstReason;
+    for (const QString &unitId : m_selection) {
+        Side side = Side::Red;
+        bool found = false;
+        for (const auto &u : m_snap.units) {
+            if (u.id == unitId) { side = u.side; found = true; break; }
+        }
+        if (!found) { continue; }
+        if (target->side == side) { firstReason = QString::fromUtf8("目标不是敌方单元"); continue; }
+        Command c;
+        c.id = StepRunner::makeCommandId();
+        c.side = side;
+        c.unitId = unitId;
+        c.type = CmdType::SetTarget;
+        c.targetId = targetId;
+        if (m_client && m_client->isAccepted()) {
+            m_client->sendCommand(c);
+            ++accepted;
+            continue;
+        }
+        if (!m_runner) { continue; }
+        const CommandReceipt r = m_runner->submit(c);
+        if (r.accepted) { ++accepted; } else { ++rejected; if (firstReason.isEmpty()) firstReason = r.reason; }
+    }
+    if (accepted == 0) {
+        netNote(firstReason.isEmpty() ? QString::fromUtf8("目标指令未生效") : firstReason);
+    }
+}
 
 void MainWindow::sendCommand(CmdType type, double heading) {
         if (m_runner==nullptr || m_selected.isEmpty()) return;

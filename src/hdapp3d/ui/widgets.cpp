@@ -96,7 +96,8 @@ void UnitCard::paintEvent(QPaintEvent *)
     p.drawText(QRectF(20,36,r.width()-30,18), Qt::AlignLeft|Qt::AlignVCenter, m_u.id);
     QFont sf("ZCOOL QingKe HuangYou",10); p.setFont(sf);
     p.setPen(QColor(0x9a,0xac,0xbf));
-    p.drawText(QRectF(20,56,r.width()-30,16), Qt::AlignLeft, QString("%1 · %2/%3").arg(m_u.side==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"), m_u.type, m_u.model));
+    const QString shownName = m_displayName.isEmpty() ? QString("%1/%2").arg(m_u.type, m_u.model) : m_displayName;
+    p.drawText(QRectF(20,56,r.width()-30,16), Qt::AlignLeft, QString("%1 · %2").arg(m_u.side==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"), shownName));
     p.drawText(QRectF(20,76,r.width()-30,16), Qt::AlignLeft, QString::fromUtf8("位置 (%1, %2)   方向 %3°").arg(m_u.pos.x,0,'f',0).arg(m_u.pos.y,0,'f',0).arg(m_u.heading,0,'f',0));
     p.drawText(QRectF(20,96,r.width()-30,16), Qt::AlignLeft, QString::fromUtf8("目标 %1").arg(m_u.targetId.isEmpty()?QString::fromUtf8("无"):m_u.targetId));
     const int barX = 20, barW = int(r.width())-40;

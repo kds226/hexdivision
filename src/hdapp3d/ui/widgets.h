@@ -37,12 +37,14 @@ class UnitCard : public QWidget {
 public:
     explicit UnitCard(QWidget *parent = nullptr);
     void setUnit(const UnitSnapshot &u);
+    void setDisplayName(const QString &name) { m_displayName = name; update(); }
     void clear();
 protected:
     void paintEvent(QPaintEvent *) override;
 private:
     bool m_has = false;
     UnitSnapshot m_u;
+    QString m_displayName;
 };
 
 class MiniMap : public QWidget {

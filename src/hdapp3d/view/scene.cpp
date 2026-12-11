@@ -2752,59 +2752,29 @@ void main(){
                     glLineWidth(1.6f);
                     glDrawArrays(GL_LINES, 0, int(lines.size() / 2));
                 }
-                // 单位状态圈：淡蓝=正常，红色脉冲=交战中；圆环加半透明填充。
+                // 交战标记：只在交战中画一圈细红环，普通单位不再画大块状态圈盖住车体。
                 const float pulse = 0.60f + 0.40f * std::sin(m_time * 6.0f);
                 for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
                     const RenderUnit &u = it.value();
-                    if (!u.alive || !ruVisible(u)) continue;
+                    if (!u.alive || u.targetId.isEmpty() || !ruVisible(u)) continue;
                     float c[2];
                     projectNd(u.pos.x(), u.pos.z(), c);
-                    const bool engaged = !u.targetId.isEmpty();
-                    const float radPx = engaged ? 30.0f : 24.0f;
+                    const float radPx = 14.0f;
                     const float rx = radPx / float(qMax(1, width()));
                     const float ry = radPx / float(qMax(1, height()));
-                    std::vector<float> fan;
                     std::vector<float> ring;
-                    fan.reserve(3 * 22);
-                    ring.reserve(2 * 22);
-                    for (int k = 0; k <= 22; ++k) {
-                        const float a = 6.2831853f * float(k) / 22.0f;
-                        const float x = c[0] + std::cos(a) * rx;
-                        const float y = c[1] + std::sin(a) * ry;
-                        ring.push_back(x); ring.push_back(y);
+                    for (int k = 0; k <= 18; ++k) {
+                        const float a = 6.2831853f * float(k) / 18.0f;
+                        ring.push_back(c[0] + std::cos(a) * rx);
+                        ring.push_back(c[1] + std::sin(a) * ry);
                     }
-                    // 填充扇
-                    for (int k = 0; k < 22; ++k) {
-                        const float a0 = 6.2831853f * float(k) / 22.0f;
-                        const float a1 = 6.2831853f * float(k + 1) / 22.0f;
-                        fan.push_back(c[0]); fan.push_back(c[1]);
-                        fan.push_back(c[0] + std::cos(a0) * rx); fan.push_back(c[1] + std::sin(a0) * ry);
-                        fan.push_back(c[0] + std::cos(a1) * rx); fan.push_back(c[1] + std::sin(a1) * ry);
-                    }
-                    if (engaged) {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.14f, 0.10f, 0.26f * pulse));
-                        uploadOverlay(fan.data(), int(fan.size()));
-                        glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.24f, 0.16f, 1.0f));
-                    } else {
-                        m_overlayProg.setUniformValue("uColor", QVector4D(0.25f, 0.48f, 1.0f, 0.22f));
-                        uploadOverlay(fan.data(), int(fan.size()));
-                        glDrawArrays(GL_TRIANGLES, 0, int(fan.size() / 2));
-                        m_overlayProg.setUniformValue("uColor", QVector4D(0.55f, 0.74f, 1.0f, 0.75f));
-                    }
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.24f, 0.16f, 0.55f + 0.40f * pulse));
                     uploadOverlay(ring.data(), int(ring.size()));
-                    glLineWidth(engaged ? 3.4f : 2.4f);
-                    glDrawArrays(GL_LINE_STRIP, 0, 22);
-                    if (engaged) {
-                        // 顶部红色三角，表示正在交战
-                        QVector2D p[3] = {QVector2D(c[0], c[1] - 34.0f / float(qMax(1, height()))),
-                                          QVector2D(c[0] - 9.0f / float(qMax(1, width())), c[1] - 46.0f / float(qMax(1, height()))),
-                                          QVector2D(c[0] + 9.0f / float(qMax(1, width())), c[1] - 46.0f / float(qMax(1, height())))};
-                        const float tri[6] = {p[0].x(), p[0].y(), p[1].x(), p[1].y(), p[2].x(), p[2].y()};
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.25f, 0.20f, 0.95f));
-                        uploadOverlay(tri, 6);
-                        glDrawArrays(GL_TRIANGLES, 0, 3);
-                    }
+                    glLineWidth(1.8f);
+                    glDrawArrays(GL_LINE_STRIP, 0, 18);
+                    glDisable(GL_BLEND);
                 }
                 // 选中单位：射程圈、视野圈、到目标的实际弹道预览，全部虚线 + 渐隐
                 glEnable(GL_BLEND);

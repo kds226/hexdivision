@@ -289,6 +289,15 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
                 }
             }
             updateInfo();
+            if (!m_deploy) {
+                for (const auto &u : m_snap.units) {
+                    if (u.id == id && u.type == QLatin1String("artillery") &&
+                        u.model == QLatin1String("rocket")) {
+                        beginTargetPick();   // 固定火箭炮选中后直接进入指定目标，避免不知道下一步
+                        break;
+                    }
+                }
+            }
         });
         m_gl->setOnGroundClick([this](const QVector3D &g){ onGroundClick(g); });
         m_gl->setOnGroundRightClick([this](const QVector3D &g){ onGroundRightClick(g); });

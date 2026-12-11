@@ -80,13 +80,13 @@ const ModelSpec *specTable() {
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),
-         QString::fromUtf8("近程导弹车"), 240, 80, 2.2, 34, 7, 600.0, 3, 140.0,
+         QString::fromUtf8("近程导弹车"), 240, 80, 2.2, 34, 7, 420.0, 3, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("medium"),
-         QString::fromUtf8("中程导弹车"), 330, 100, 1.9, 44, 9, 700.0, 2, 140.0,
+         QString::fromUtf8("中程导弹车"), 330, 100, 1.9, 44, 9, 500.0, 2, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("long"),
-         QString::fromUtf8("远程导弹车"), 450, 120, 1.5, 56, 11, 900.0, 2, 140.0,
+         QString::fromUtf8("远程导弹车"), 450, 120, 1.5, 56, 11, 650.0, 2, 140.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
         {QStringLiteral("atgm"), QStringLiteral("portable"),

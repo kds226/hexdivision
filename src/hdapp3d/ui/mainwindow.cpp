@@ -464,8 +464,7 @@ void MainWindow::demoDeploy() {
             // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
             static const struct { const char *type; const char *model; } kShowcase[] = {
                 {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-                {"missile","medium"}, {"atgm","portable"}, {"infantry","rifle"}, {"radar","short"},
-                {"aircraft","uav"}, {"miner","standard"}
+                {"infantry","rifle"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
             for (int i=0; i<n; ++i) {
@@ -674,6 +673,7 @@ void MainWindow::openSideMenu() {
         return;
     }
     QMenu menu(this);
+    menu.setToolTipsVisible(true);
     menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
                        "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
                        "QMenu::item:selected{background:#1d3346;}");
@@ -695,9 +695,9 @@ void MainWindow::openSideMenu() {
 // 部署菜单：一级列表，分组标题 + 可直接点的型号。
 void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce) {
     struct Cat { const char *type; const char *label; };
+    // 先把常规兵种测稳：暂时只开放坦克、装甲、火炮、步兵；其余类型保留在领域层，后续再放出。
     static const Cat cats[] = {
-        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
-        {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"}, {"miner","采矿车"}
+        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
     for (const Cat &c : cats) {
@@ -709,6 +709,16 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
             QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
+            QString role = QString::fromUtf8("常规单位");
+            if (ty == QLatin1String("tank")) { role = QString::fromUtf8("主战坦克：正面装甲，直射"); }
+            else if (ty == QLatin1String("armor")) { role = QString::fromUtf8("装甲车：速度快，机枪/轻炮"); }
+            else if (ty == QLatin1String("artillery")) {
+                role = (m == QLatin1String("rocket"))
+                    ? QString::fromUtf8("固定火箭炮：全图射程，四发，需手动指定目标")
+                    : QString::fromUtf8("自行火炮：曲射，射程远");
+            }
+            else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
+            a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
             hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
             connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
                 hdTrace(QString("action triggered: %1 / %2").arg(ty).arg(m));
@@ -850,11 +860,11 @@ void MainWindow::focusDeployZone() {
 
 void MainWindow::autoDeploy() {
     struct P { const char *type; const char *model; };
+    // 常规兵种自检阵容；固定火箭炮单独放一辆，方便验证手动目标与全图射程。
     static const P ps[] = {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-        {"missile","medium"},
-        {"infantry","rifle"}, {"atgm","portable"}
+        {"infantry","rifle"}
     };
     std::vector<QVector3D> cells;
     for (int gx=0; gx<kGridCount; ++gx) {

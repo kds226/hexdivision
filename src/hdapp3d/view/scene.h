@@ -17,6 +17,8 @@ struct SimUnit {
     QVector3D color;            // 保留字段：阵营色
     Side side = Side::Red;
     QString targetId;
+    QVector3D targetPos;        // 目标位置；目标不在渲染表里时也能画弹道
+    bool hasTargetPos = false;
     int hp = 0;
     int maxHp = 0;
     int ammo = 0;

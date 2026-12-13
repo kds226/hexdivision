@@ -1124,6 +1124,8 @@ struct RenderUnit {
     int model = 0;
     Side side = Side::Red;
     QString targetId;
+    QVector3D targetPos;
+    bool hasTargetPos = false;
     QString type;
     QString displayName;        // 型号显示名，用于世界标签
     float range = 0.0f;         // 武器射程，世界单位
@@ -1497,6 +1499,8 @@ public:
                 r.displayName = u.displayName;
                 r.range = u.range;
                 r.targetId = u.targetId;
+                r.targetPos = u.targetPos;
+                r.hasTargetPos = u.hasTargetPos;
                 r.speed = 0.0f;
                 r.shotsFired = u.shotsFired;   // 新出场的单位不用补画之前的开火
                 it = m_ru.insert(u.id, r);
@@ -1515,6 +1519,8 @@ public:
                 r.displayName = u.displayName;
                 r.range = u.range;
                 r.targetId = u.targetId;
+                r.targetPos = u.targetPos;
+                r.hasTargetPos = u.hasTargetPos;
                 // 快照里累计开火次数增加了，就排上一轮齐射特效
                 if (u.shotsFired > r.shotsFired) {
                     r.pendingShots = qMin(2, r.pendingShots + (u.shotsFired - r.shotsFired));
@@ -3388,6 +3394,8 @@ private:
             if (m_ru.contains(u.targetId) && m_ru.value(u.targetId).alive) {
                 const RenderUnit &t = m_ru.value(u.targetId);
                 aim = t.pos + QVector3D(0, kUnitSize[qBound(0, t.model, kUnitModelCount - 1)] * 0.35f, 0);
+            } else if (u.hasTargetPos) {
+                aim = u.targetPos;
             } else if (u.hasAim) {
                 aim = u.aimPoint;
             } else {

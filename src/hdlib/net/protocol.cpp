@@ -250,6 +250,10 @@ QJsonObject snapshotToJson(const Snapshot &snapshot) {
         o.insert(QStringLiteral("deathCause"), causeToText(u.deathCause));
         o.insert(QStringLiteral("spawnStep"), u.spawnStep);
         o.insert(QStringLiteral("shotsFired"), u.shotsFired);
+        if (u.hasTargetPos) {
+            o.insert(QStringLiteral("targetX"), u.targetX);
+            o.insert(QStringLiteral("targetY"), u.targetY);
+        }
         units.append(o);
     }
 
@@ -307,6 +311,9 @@ bool jsonToSnapshot(const QJsonObject &object, Snapshot *snapshot) {
         u.deathCause = causeFromText(o.value(QStringLiteral("deathCause")).toString());
         u.spawnStep = o.value(QStringLiteral("spawnStep")).toInt();
         u.shotsFired = o.value(QStringLiteral("shotsFired")).toInt();
+        u.targetX = o.value(QStringLiteral("targetX")).toDouble();
+        u.targetY = o.value(QStringLiteral("targetY")).toDouble();
+        u.hasTargetPos = o.contains(QStringLiteral("targetX"));
         s.units.append(u);
     }
 

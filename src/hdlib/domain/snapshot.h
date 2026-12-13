@@ -23,6 +23,9 @@ struct UnitSnapshot {
     int ammo = 0;
     int maxAmmo = 0;
     QString targetId;        // 空串表示无目标
+    double targetX = 0.0;    // 目标位置；即使目标不在快照里也保留
+    double targetY = 0.0;
+    bool hasTargetPos = false;
     UnitState state = UnitState::Waiting;
     DeathCause deathCause = DeathCause::None;
     int spawnStep = 0;

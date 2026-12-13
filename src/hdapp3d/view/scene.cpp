@@ -2709,6 +2709,47 @@ void main(){
                     }
                     return false;
                 };
+                // 弹道叠加：在最终画面上再画一遍飞行轨迹，保证缩小时也能看见
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+                for (const Projectile &sh : m_shots) {
+                    const int n = 18;
+                    QPoint prev;
+                    for (int k = 0; k <= n; ++k) {
+                        Projectile q = sh;
+                        q.t = sh.t * float(k) / float(n);
+                        const QPoint cur = projectToScreen(shotPos(q));
+                        if (k > 0 && (k % 2) == 0) {
+                            const float x0 = float(prev.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
+                            const float y0 = 1.0f - float(prev.y()) / float(qMax(1, height())) * 2.0f;
+                            const float x1 = float(cur.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
+                            const float y1 = 1.0f - float(cur.y()) / float(qMax(1, height())) * 2.0f;
+                            const float f = float(k) / float(n);
+                            const QVector3D col = sh.color;
+                            m_overlayProg.setUniformValue("uColor", QVector4D(col.x(), col.y(), col.z(), 0.15f + 0.75f * f));
+                            const float seg[] = {x0, y0, x1, y1};
+                            uploadOverlay(seg, 4);
+                            glLineWidth(sh.kind == 2 ? 4.5f : (sh.kind == 1 ? 2.6f : 1.6f));
+                            glDrawArrays(GL_LINES, 0, 2);
+                        }
+                        prev = cur;
+                    }
+                    const QPoint head = projectToScreen(shotPos(sh));
+                    const float hx = float(head.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
+                    const float hy = 1.0f - float(head.y()) / float(qMax(1, height())) * 2.0f;
+                    const float r = (sh.kind == 2 ? 10.0f : 5.0f) / float(qMax(1, height()));
+                    std::vector<float> ring;
+                    for (int k = 0; k <= 16; ++k) {
+                        const float a = 6.2831853f * float(k) / 16.0f;
+                        ring.push_back(hx + std::cos(a) * r * float(qMax(1, height())) / float(qMax(1, width())));
+                        ring.push_back(hy + std::sin(a) * r);
+                    }
+                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.9f, 0.55f, 0.9f));
+                    uploadOverlay(ring.data(), int(ring.size()));
+                    glLineWidth(2.0f);
+                    glDrawArrays(GL_LINE_LOOP, 0, 16);
+                }
+                glDisable(GL_BLEND);
                 // 移动路径提示：右键指定目的地后画出 A* waypoints，一直保留到下一次指令
                 if (!m_orderPath.empty()) {
                     glEnable(GL_BLEND);

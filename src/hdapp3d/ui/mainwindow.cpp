@@ -1418,14 +1418,9 @@ void MainWindow::refresh() {
             su.color=(u.side==Side::Red)?QVector3D(0.62f,0.20f,0.16f):QVector3D(0.18f,0.34f,0.62f);
             su.side=u.side;
             su.targetId=u.targetId;
-            if (!u.targetId.isEmpty()) {
-                for (const auto &t : m_snap.units) {
-                    if (t.id == u.targetId) {
-                        su.targetPos = domainToWorld(t.pos.x, t.pos.y) + QVector3D(0, 12, 0);
-                        su.hasTargetPos = true;
-                        break;
-                    }
-                }
+            if (u.hasTargetPos) {
+                su.targetPos = domainToWorld(u.targetX, u.targetY) + QVector3D(0, 12, 0);
+                su.hasTargetPos = true;
             }
             su.hp=u.hp; su.maxHp=u.maxHp;
             su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;

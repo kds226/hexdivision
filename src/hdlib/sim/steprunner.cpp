@@ -1133,7 +1133,18 @@ Snapshot StepRunner::snapshot() const {
         if (!u->isAlive() || u->state() == UnitState::Waiting) {
             continue;
         }
-        s.units.append(u->snapshot());
+        UnitSnapshot us = u->snapshot();
+        if (!us.targetId.isEmpty()) {
+            for (const std::unique_ptr<Unit> &t : m_units) {
+                if (t->id() == us.targetId) {
+                    us.targetX = t->position().x;
+                    us.targetY = t->position().y;
+                    us.hasTargetPos = true;
+                    break;
+                }
+            }
+        }
+        s.units.append(us);
         if (u->side() == Side::Red) {
             s.redAlive += 1;
             s.redCost += u->spec().cost;

@@ -12,7 +12,6 @@ enum class CmdType {
     Hold,           // 原地待命
     ClearOverride,  // 清除目标覆盖与待命状态
     MoveTo,         // 向指定点行进
-    Airstrike,      // 呼叫空中打击：pointX/Y 为航线起点，point2X/Y 为终点（不占 unitId）
 };
 
 struct Command {
@@ -22,10 +21,8 @@ struct Command {
     CmdType type = CmdType::SetHeading;
     double heading = 0.0;  // 度，0 为 +x 方向
     QString targetId;      // 仅 SetTarget 使用
-    double pointX = 0.0;   // MoveTo 目标点 / Airstrike 航线起点
+    double pointX = 0.0;   // 仅 MoveTo 使用，战场坐标
     double pointY = 0.0;
-    double point2X = 0.0;  // 仅 Airstrike 使用：航线终点
-    double point2Y = 0.0;
 };
 
 // 指令回执。accepted 为假时 reason 说明原因；为真时 appliedStep 给出生效步号。

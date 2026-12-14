@@ -1668,11 +1668,6 @@ public:
     }
     int deployPreviewModel() const override { return m_previewModel; }
     float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, kUnitModelCount - 1)); }
-    void setStrikePick(bool on) override {
-        m_strikePick = on;
-        m_dirty = true;
-    }
-
     void setTargetingMode(bool on) override {
         m_targetingMode = on;
         if (!on) { m_targetPreviewId.clear(); }
@@ -2965,20 +2960,15 @@ void main(){
                 glDisable(GL_BLEND);
                 // 移动路径提示：从车当前位置出发，把 A* 折线圆滑成曲线，带流动光带与箭头
                 if (!m_orderPath.empty() && !m_orderPathUnitId.isEmpty() &&
-                    (m_selection.contains(m_orderPathUnitId) || m_orderPathUnitId == QLatin1String("__airstrike__"))) {
+                    m_selection.contains(m_orderPathUnitId)) {
                     glEnable(GL_BLEND);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     std::vector<QVector3D> raw;
                     const RenderUnit *mover = nullptr;
                     auto ownerIt = m_ru.constFind(m_orderPathUnitId);
                     if (ownerIt != m_ru.constEnd() && ownerIt.value().alive) { mover = &ownerIt.value(); }
-                    const bool airStrikePath = (m_orderPathUnitId == QLatin1String("__airstrike__"));
-                    const bool aircraftPath = airStrikePath || (mover != nullptr && mover->type == QLatin1String("aircraft"));
-                    if (airStrikePath) {
-                        // 空中打击：固定红色直线航线（起点→终点），不随单位移动。
-                        raw.push_back(m_orderPath.front());
-                        raw.push_back(m_orderPath.back());
-                    } else if (aircraftPath) {
+                    const bool aircraftPath = (mover != nullptr && mover->type == QLatin1String("aircraft"));
+                    if (aircraftPath) {
                         // 空军/无人机：直线跟随当前位置到目标，固定当前高度，不贴地起伏。
                         const float y = mover->pos.y() + 0.55f;
                         raw.push_back(QVector3D(mover->pos.x(), y, mover->pos.z()));
@@ -3288,11 +3278,6 @@ void main(){
         m_cursorPos = e->pos();
         m_dragging = false;
         m_boxSelectActive = false;
-        if (m_strikePick) {
-            // 航线选点：按下不选单位/不框选，等松开时把地面点交给主窗口。
-            m_leftDown = false;
-            return;
-        }
         if (e->button() == Qt::LeftButton) {
             m_leftDown = true;
             if (m_deploy) {
@@ -3354,21 +3339,6 @@ void main(){
     }
 
     void mouseReleaseEvent(QMouseEvent *e) override {
-        if (e->button() == Qt::LeftButton && m_strikePick) {
-            m_leftDown = false;
-            m_dragging = false;
-            m_boxSelectActive = false;
-            QVector3D g;
-            if (screenToGround(e->pos(), g) && m_onGroundClick) m_onGroundClick(g);
-            return;
-        }
-        if (e->button() == Qt::RightButton && m_strikePick) {
-            m_panDown = false;
-            m_dragging = false;
-            QVector3D g;
-            if (screenToGround(e->pos(), g) && m_onGroundRightClick) m_onGroundRightClick(g);
-            return;
-        }
         if (e->button() == Qt::LeftButton) {
             m_leftDown = false;
             if (m_boxSelectActive && m_dragging && m_onBoxSelect) {
@@ -5153,7 +5123,6 @@ private:
     bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
     bool m_targetingMode = false;
-    bool m_strikePick = false;
     bool m_forestReveal = false;
     QString m_targetPreviewId;
     std::vector<QVector3D> m_orderPath;

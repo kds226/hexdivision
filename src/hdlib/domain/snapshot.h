@@ -55,10 +55,4 @@ struct Snapshot {
     // 超时判胜负用的积分：剩余造价 + 矿场×300 + 现金×0.2。
     int redScore = 0;
     int blueScore = 0;
-    // 正在进行的空中打击航线（红方/蓝方共用一条；轰炸机离场后清除）。
-    bool hasAirstrike = false;
-    double airstrikeFromX = 0.0;
-    double airstrikeFromY = 0.0;
-    double airstrikeToX = 0.0;
-    double airstrikeToY = 0.0;
 };

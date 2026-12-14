@@ -129,8 +129,6 @@ QString cmdTypeToText(CmdType type) {
         return QStringLiteral("clearOverride");
     case CmdType::MoveTo:
         return QStringLiteral("moveTo");
-    case CmdType::Airstrike:
-        return QStringLiteral("airstrike");
     }
     return QStringLiteral("hold");
 }
@@ -335,11 +333,6 @@ QJsonObject snapshotToJson(const Snapshot &snapshot) {
     root.insert(QStringLiteral("redMines"), snapshot.redMines);
     root.insert(QStringLiteral("blueMines"), snapshot.blueMines);
     root.insert(QStringLiteral("redScore"), snapshot.redScore);
-    root.insert(QStringLiteral("hasAirstrike"), snapshot.hasAirstrike);
-    root.insert(QStringLiteral("airstrikeFromX"), snapshot.airstrikeFromX);
-    root.insert(QStringLiteral("airstrikeFromY"), snapshot.airstrikeFromY);
-    root.insert(QStringLiteral("airstrikeToX"), snapshot.airstrikeToX);
-    root.insert(QStringLiteral("airstrikeToY"), snapshot.airstrikeToY);
     root.insert(QStringLiteral("blueScore"), snapshot.blueScore);
     root.insert(QStringLiteral("finished"), snapshot.finished);
     root.insert(QStringLiteral("result"), resultToText(snapshot.result));
@@ -382,11 +375,6 @@ bool jsonToSnapshot(const QJsonObject &object, Snapshot *snapshot) {
     s.blueMines = object.value(QStringLiteral("blueMines")).toInt();
     s.redScore = object.value(QStringLiteral("redScore")).toInt();
     s.blueScore = object.value(QStringLiteral("blueScore")).toInt();
-    s.hasAirstrike = object.value(QStringLiteral("hasAirstrike")).toBool(false);
-    s.airstrikeFromX = object.value(QStringLiteral("airstrikeFromX")).toDouble(0.0);
-    s.airstrikeFromY = object.value(QStringLiteral("airstrikeFromY")).toDouble(0.0);
-    s.airstrikeToX = object.value(QStringLiteral("airstrikeToX")).toDouble(0.0);
-    s.airstrikeToY = object.value(QStringLiteral("airstrikeToY")).toDouble(0.0);
     s.finished = object.value(QStringLiteral("finished")).toBool();
     s.result = resultFromText(resultText);
 
@@ -455,8 +443,6 @@ QJsonObject commandToJson(const Command &command) {
     o.insert(QStringLiteral("targetId"), command.targetId);
     o.insert(QStringLiteral("pointX"), command.pointX);
     o.insert(QStringLiteral("pointY"), command.pointY);
-    o.insert(QStringLiteral("point2X"), command.point2X);
-    o.insert(QStringLiteral("point2Y"), command.point2Y);
     return o;
 }
 
@@ -470,8 +456,7 @@ bool jsonToCommand(const QJsonObject &object, Command *command) {
                           || cmdText == QLatin1String("setHeading")
                           || cmdText == QLatin1String("setTarget")
                           || cmdText == QLatin1String("clearOverride")
-                          || cmdText == QLatin1String("moveTo")
-                          || cmdText == QLatin1String("airstrike");
+                          || cmdText == QLatin1String("moveTo");
     if ((sideText != QLatin1String("red") && sideText != QLatin1String("blue")) || !cmdValid
         || !object.value(QStringLiteral("heading")).isDouble()
         || !object.value(QStringLiteral("pointX")).isDouble()
@@ -487,8 +472,6 @@ bool jsonToCommand(const QJsonObject &object, Command *command) {
     c.targetId = object.value(QStringLiteral("targetId")).toString();
     c.pointX = object.value(QStringLiteral("pointX")).toDouble();
     c.pointY = object.value(QStringLiteral("pointY")).toDouble();
-    c.point2X = object.value(QStringLiteral("point2X")).toDouble();
-    c.point2Y = object.value(QStringLiteral("point2Y")).toDouble();
 
     if (c.id.isEmpty() || c.unitId.isEmpty()) {
         return false;

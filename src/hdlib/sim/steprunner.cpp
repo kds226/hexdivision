@@ -453,8 +453,6 @@ void StepRunner::reset() {
     m_pendingStrikes.clear();
     m_receipts.clear();
     m_supplyCooldownUntil.clear();
-    m_bombCooldownUntil.clear();
-    m_airstrike = Airstrike();
     m_cash[0] = m_startingCash[0];
     m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
@@ -468,13 +466,6 @@ CommandReceipt StepRunner::submit(const Command &command) {
     CommandReceipt receipt;
     receipt.id = command.id;
     receipt.appliedStep = m_stepNo + 1;
-
-    // 空中打击不占场上单位：不给 unitId 也能提交，实际校验（现金/航线/是否已有打击）在 applyCommands 里做。
-    if (command.type == CmdType::Airstrike) {
-        m_pending.append(command);
-        receipt.accepted = true;
-        return receipt;
-    }
 
     Unit *unit = findUnit(command.unitId);
     if (unit == nullptr) {
@@ -549,16 +540,6 @@ void StepRunner::applyCommands() {
         receipt.id = cmd.id;
         receipt.appliedStep = m_stepNo;
 
-        if (cmd.type == CmdType::Airstrike) {
-            QString reason;
-            const bool ok = callAirstrike(cmd.side, Vec2{cmd.pointX, cmd.pointY},
-                                          Vec2{cmd.point2X, cmd.point2Y}, &reason);
-            receipt.accepted = ok;
-            if (!ok) receipt.reason = reason;
-            m_receipts.append(receipt);
-            continue;
-        }
-
         Unit *unit = findUnit(cmd.unitId);
         if (unit == nullptr || !unit->isAlive()) {
             receipt.reason = QString::fromUtf8("单元已不存在");
@@ -582,8 +563,6 @@ void StepRunner::applyCommands() {
             unit->clearOverrideTarget();
             unit->setHolding(false);
             break;
-        case CmdType::Airstrike:
-            break;   // 已在进入 switch 前处理
         case CmdType::MoveTo: {
             const Vec2 goal{cmd.pointX, cmd.pointY};
             if (unit->spec().type == QLatin1String("aircraft")) {
@@ -1527,7 +1506,6 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
-    phaseBombing();          // 飞机沿直线航线飞过时，对航线下方敌方地面单位投弹
     applyPendingStrikes();   // 之前发射的导弹/火箭/炮弹在此刻落地结算
     resupplyPass();   // 进基地圈/靠近补给车就补满，早于索敌开火
 
@@ -1652,11 +1630,6 @@ void StepRunner::phaseTarget() {
 
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive()) {
-            continue;
-        }
-        // 空中打击的轰炸机只沿红色航线飞过投弹，不自动锁敌停车（否则会在射程边缘停住，炸不到航线下方）。
-        if (m_airstrike.active && u->id() == m_airstrike.unitId) {
-            u->setTargetId(QString());
             continue;
         }
         if (!u->weapon()->isCombatant()) {
@@ -1850,109 +1823,6 @@ void StepRunner::phaseResolve() {
     }
 }
 
-// 飞机轰炸：攻击机/轰炸机按 MoveTo 直线航线飞行时，飞过敌方地面单位上空就投弹。
-// 命中范围就是红色航线两侧的走廊；无人机（无攻击力）不投弹；固定弹药数=炸弹数。
-void StepRunner::phaseBombing()
-{
-    static constexpr double kDetectRadius = 100.0;   // 航线两侧多近发现目标
-    static constexpr double kBlastRadius = 120.0;    // 炸弹覆盖半径（领域单位）
-    for (const std::unique_ptr<Unit> &u : m_units) {
-        if (!u->isAlive() || u->spec().type != QLatin1String("aircraft") || u->spec().attack <= 0) continue;
-        if (!u->hasMoveTo()) continue;               // 只沿玩家指定的直线航线轰炸；到点即停
-        if (u->ammo() <= 0) continue;
-        if (m_stepNo < m_bombCooldownUntil.value(u->id(), -1)) continue;
-
-        bool overEnemy = false;
-        for (const std::unique_ptr<Unit> &t : m_units) {
-            if (!t->isAlive() || t->side() == u->side()) continue;
-            if (t->spec().domain != UnitDomain::Ground) continue;
-            if (geometry::withinRange(u->position(), t->position(), kDetectRadius)) { overEnemy = true; break; }
-        }
-        if (!overEnemy) continue;
-
-        const int damage = qMax(20, u->spec().attack * 2);
-        int hits = 0;
-        for (const std::unique_ptr<Unit> &t : m_units) {
-            if (!t->isAlive() || t->side() == u->side()) continue;
-            if (t->spec().domain != UnitDomain::Ground) continue;
-            if (!geometry::withinRange(u->position(), t->position(), kBlastRadius)) continue;
-            const int dmg = qMin(damage, t->currentHp());
-            t->applyDamage(dmg);
-            ++hits;
-            if (m_log != nullptr) {
-                m_log->debug(QStringLiteral("bomb"),
-                             QString::fromUtf8("第 %1 步：%2 轰炸航线下的 %3，伤害 %4")
-                                 .arg(m_stepNo).arg(u->id(), t->id()).arg(dmg));
-            }
-        }
-        u->consumeAmmo();   // 消耗 1 枚炸弹（同时会触发渲染层的开火事件）
-        m_bombCooldownUntil.insert(u->id(), m_stepNo + kBombCooldownSteps);
-        if (hits == 0) {
-            // 检测圈里有目标但不在爆炸圈（正常不会发生），仍消耗一轮冷却
-        }
-    }
-    // 空中打击的轰炸机：飞到航线终点就离场，并清掉红色航线。
-    if (m_airstrike.active) {
-        Unit *au = findUnit(m_airstrike.unitId);
-        if (au == nullptr || !au->isAlive()) {
-            m_airstrike.active = false;
-        } else if (!au->hasMoveTo()) {
-            au->retire(DeathCause::Retired);
-            m_airstrike.active = false;
-        }
-    }
-}
-
-// 呼叫空中打击：花 250 现金，从 from 沿直线飞往 to，航线下方敌方地面单位挨炸；一次只能有一波。
-bool StepRunner::callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QString *reason, bool free)
-{
-    auto fail = [&](const QString &why) {
-        if (reason != nullptr) *reason = why;
-        if (m_log != nullptr) m_log->debug(QStringLiteral("airstrike"), why);
-        return false;
-    };
-    if (m_finished) return fail(QString::fromUtf8("推演已结束，无法呼叫空中打击"));
-    if (m_airstrike.active) return fail(QString::fromUtf8("上一波空中打击尚未结束"));
-    if (!m_field.contains(from) || !m_field.contains(to)) return fail(QString::fromUtf8("航线超出地图"));
-    const double dist = std::hypot(to.x - from.x, to.y - from.y);
-    if (dist < 150.0) return fail(QString::fromUtf8("航线太短（至少 150）"));
-    if (!free && cash(side) < kAirstrikeCost) {
-        return fail(QString::fromUtf8("金钱不足（空中打击需要 %1，现有 %2）")
-                        .arg(kAirstrikeCost).arg(cash(side)));
-    }
-    const int si = side == Side::Red ? 0 : 1;
-    if (!free) m_cash[si] -= kAirstrikeCost;
-    const QString id = QStringLiteral("%1-A%2").arg(side == Side::Red ? QStringLiteral("R") : QStringLiteral("B"))
-                           .arg(m_units.size());
-    const double heading = std::atan2(to.y - from.y, to.x - from.x) * 180.0 / 3.14159265358979323846;
-    Unit *u = spawnUnit(side, QStringLiteral("aircraft"), QStringLiteral("bomber"), from, heading, id);
-    if (u == nullptr) {
-        if (!free) m_cash[si] += kAirstrikeCost;
-        return fail(QString::fromUtf8("轰炸机生成失败"));
-    }
-    u->setMoveTo(to);
-    u->setHolding(false);
-    if (m_ai.contains(id)) {
-        m_ai[id].playerControlled = true;
-        m_ai[id].role = 1;
-        m_ai[id].scoutDone = true;
-    }
-    m_airstrike.active = true;
-    m_airstrike.side = side;
-    m_airstrike.from = from;
-    m_airstrike.to = to;
-    m_airstrike.unitId = id;
-    if (m_log != nullptr) {
-        m_log->debug(QStringLiteral("airstrike"),
-                     QString::fromUtf8("%1 呼叫空中打击：(%2,%3) → (%4,%5)，花费 %6")
-                         .arg(side == Side::Red ? QStringLiteral("红") : QStringLiteral("蓝"))
-                         .arg(from.x, 0, 'f', 0).arg(from.y, 0, 'f', 0)
-                         .arg(to.x, 0, 'f', 0).arg(to.y, 0, 'f', 0)
-                         .arg(free ? QStringLiteral("0（调试）") : QString::number(kAirstrikeCost)));
-    }
-    return true;
-}
-
 // 第四段之后：让已经飞到的导弹/火箭/炮弹落地，在命中时点重新裁决伤害。
 void StepRunner::applyPendingStrikes()
 {
@@ -2139,13 +2009,6 @@ Snapshot StepRunner::snapshot() const {
     }
     s.redScore = scoreOf(Side::Red);
     s.blueScore = scoreOf(Side::Blue);
-    if (m_airstrike.active) {
-        s.hasAirstrike = true;
-        s.airstrikeFromX = m_airstrike.from.x;
-        s.airstrikeFromY = m_airstrike.from.y;
-        s.airstrikeToX = m_airstrike.to.x;
-        s.airstrikeToY = m_airstrike.to.y;
-    }
     return s;
 }
 

@@ -89,7 +89,6 @@ public:
     int m_deployCellsCount = 0;
     QString m_autoPickType, m_autoPickModel;
     void debugSetAutoPick(const QString &type, const QString &model);
-    void debugAirstrikeTest();
     void debugClickDeploy();
     void debugClickPlay();
     void debugPlayState(const char *tag);
@@ -110,8 +109,6 @@ private:
     void clearDeploy();
     void exitSideSelect();
     void predeployOpponent(Side player);
-    void beginAirstrikePick();
-    void cancelAirstrikePick();
     void beginNetHostDeploy();
     void beginNetClientDeploy();
     void onNetDeployReceived(const QJsonArray &units);
@@ -140,11 +137,7 @@ private:
     QLabel *m_modeHint=nullptr;
     Side m_debugViewSide = Side::Red;
     QLabel *m_maxLabel=nullptr;
-    IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr,*m_btnDebugView=nullptr,*m_btnBackCover=nullptr,*m_btnAirstrike=nullptr;
-    bool m_airstrikePick=false;
-    bool m_airstrikeHaveStart=false;
-    Vec2 m_airstrikeStart;
-    bool m_airstrikeRouteShown=false;
+    IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr,*m_btnDebugView=nullptr,*m_btnBackCover=nullptr;
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     QWidget *m_labelOverlay=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;

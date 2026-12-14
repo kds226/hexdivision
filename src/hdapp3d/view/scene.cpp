@@ -2778,14 +2778,20 @@ void main(){
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     for (size_t i = 1; i < m_orderPath.size(); ++i) {
                         const float f = float(i) / float(qMax<size_t>(1, m_orderPath.size() - 1));
-                        if (i % 2 == 0) { continue; }
+                        if ((int(i) + int(m_time * 9.0f)) % 3 == 0) { continue; }
                         float a[2], b[2];
                         projectNd(m_orderPath[i - 1].x(), m_orderPath[i - 1].z(), a);
                         projectNd(m_orderPath[i].x(), m_orderPath[i].z(), b);
-                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.76f, 0.24f, 0.25f + 0.65f * f));
+                        const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (f - m_time * 0.5f));
+                        const float alpha = 0.18f + 0.70f * f * (0.45f + 0.55f * wave);
                         const float seg[] = {a[0], a[1], b[0], b[1]};
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.72f, 0.18f, alpha * 0.22f));
                         uploadOverlay(seg, 4);
-                        glLineWidth(1.8f);
+                        glLineWidth(4.0f);
+                        glDrawArrays(GL_LINES, 0, 2);
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.82f, 0.30f, alpha));
+                        uploadOverlay(seg, 4);
+                        glLineWidth(2.0f);
                         glDrawArrays(GL_LINES, 0, 2);
                     }
                     const QVector3D &dst = m_orderPath.back();
@@ -2851,18 +2857,28 @@ void main(){
                 auto drawDashedCircle = [&](const QVector3D &center, float radius,
                                              const QColor &base, float lineW, int phase) {
                     if (radius <= 0.0f) { return; }
-                    for (int k = 0; k < 48; k += 2) {
-                        const float a0 = 6.2831853f * float(k) / 48.0f;
-                        const float a1 = 6.2831853f * float(k + 1) / 48.0f;
+                    const int n = 72;
+                    const float spin = m_time * 0.22f;
+                    const int skip = int(m_time * 9.0f + phase);
+                    for (int k = 0; k < n; k += 2) {
+                        if (((k / 2) + skip) % 3 == 0) { continue; }
+                        const float a0 = 6.2831853f * float(k) / float(n);
+                        const float a1 = 6.2831853f * float(k + 1) / float(n);
                         float p0[2], p1[2];
                         projectNd(center.x() + std::cos(a0) * radius,
                                   center.z() + std::sin(a0) * radius, p0);
                         projectNd(center.x() + std::cos(a1) * radius,
                                   center.z() + std::sin(a1) * radius, p1);
-                        const float t = float((k + phase) % 48) / 48.0f;
-                        const float a = base.alphaF() * (0.25f + 0.75f * (0.5f + 0.5f * std::sin(6.2831853f * t - 1.5708f)));
-                        m_overlayProg.setUniformValue("uColor", QVector4D(base.redF(), base.greenF(), base.blueF(), a));
+                        const float t = float((k + phase) % n) / float(n);
+                        const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (t + spin));
+                        const float a = base.alphaF() * (0.18f + 0.82f * wave);
                         const float seg[] = {p0[0], p0[1], p1[0], p1[1]};
+                        // 外层辉光 + 内层亮线，形成流动的渐变虚线
+                        m_overlayProg.setUniformValue("uColor", QVector4D(base.redF(), base.greenF(), base.blueF(), a * 0.20f));
+                        uploadOverlay(seg, 4);
+                        glLineWidth(lineW + 2.4f);
+                        glDrawArrays(GL_LINES, 0, 2);
+                        m_overlayProg.setUniformValue("uColor", QVector4D(base.redF(), base.greenF(), base.blueF(), a));
                         uploadOverlay(seg, 4);
                         glLineWidth(lineW);
                         glDrawArrays(GL_LINES, 0, 2);
@@ -2880,14 +2896,19 @@ void main(){
                         QVector3D p = a + (b - a) * f;
                         p.setY(p.y() + peak * 4.0f * f * (1.0f - f));
                         const QPoint cur = projectToScreen(p);
-                        if (k > 0 && (k % 2) == 0) {
+                        if (k > 0 && ((k / 2 + int(m_time * 8.0f)) % 3) != 0) {
                             const float px0 = float(prev.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
                             const float py0 = 1.0f - float(prev.y()) / float(qMax(1, height())) * 2.0f;
                             const float px1 = float(cur.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
                             const float py1 = 1.0f - float(cur.y()) / float(qMax(1, height())) * 2.0f;
-                            const float alpha = 0.25f + 0.70f * f;
-                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.48f, 0.16f, alpha));
+                            const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (f - m_time * 0.55f));
+                            const float alpha = 0.18f + 0.78f * f * (0.45f + 0.55f * wave);
                             const float seg[] = {px0, py0, px1, py1};
+                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.42f, 0.10f, alpha * 0.22f));
+                            uploadOverlay(seg, 4);
+                            glLineWidth(4.2f);
+                            glDrawArrays(GL_LINES, 0, 2);
+                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.62f, 0.18f, alpha));
                             uploadOverlay(seg, 4);
                             glLineWidth(2.2f);
                             glDrawArrays(GL_LINES, 0, 2);
@@ -2911,8 +2932,8 @@ void main(){
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd() || !it.value().alive) { continue; }
                     const RenderUnit &u = it.value();
-                    drawDashedCircle(u.pos, u.range, QColor(255, 188, 66, 210), 2.0f, 0);
-                    drawDashedCircle(u.pos, sightOf(u), QColor(70, 190, 255, 190), 1.5f, 3);
+                    drawDashedCircle(u.pos, u.range, QColor(255, 196, 72, 235), 2.2f, 0);
+                    drawDashedCircle(u.pos, sightOf(u), QColor(82, 214, 255, 220), 1.8f, 3);
                     QString tid = m_targetPreviewId;
                     if (tid.isEmpty()) { tid = u.targetId; }
                     if (!tid.isEmpty() && m_ru.contains(tid) && m_ru.value(tid).alive) {

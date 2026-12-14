@@ -165,6 +165,7 @@ private:
     QSpinBox *m_spinMaxSteps = nullptr;
     // 结算面板：推演结束后盖在战场中央，展示双方战绩
     QFrame *m_resultPanel = nullptr;
+    QWidget *m_resultDim = nullptr;
     QLabel *m_resultTitle = nullptr;
     QLabel *m_resultBody = nullptr;
     bool m_resultShown = false;

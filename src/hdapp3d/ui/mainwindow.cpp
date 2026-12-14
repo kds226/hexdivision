@@ -4,6 +4,7 @@
 #include "core/assets.h"
 #include <QPropertyAnimation>
 #include <QGraphicsOpacityEffect>
+#include <QParallelAnimationGroup>
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -1760,6 +1761,13 @@ void MainWindow::buildResultPanel() {
     if (m_resultPanel != nullptr) {
         return;
     }
+    m_resultDim = new QWidget(this);
+    m_resultDim->setObjectName(QStringLiteral("resultDim"));
+    m_resultDim->setAttribute(Qt::WA_StyledBackground, true);
+    m_resultDim->setStyleSheet(QStringLiteral(
+        "QWidget#resultDim{background:rgba(2,6,9,190);}"));
+    m_resultDim->hide();
+
     auto *panel = new QFrame(this);
     panel->setObjectName(QStringLiteral("resultPanel"));
     panel->setStyleSheet(QStringLiteral(
@@ -1863,30 +1871,61 @@ void MainWindow::showResultPanel(const Snapshot &snap) {
     m_resultPanel->adjustSize();
     // 居中到战场区域（GL 控件在窗口里的位置），而不是整个窗口
     QRect view = m_gl != nullptr ? m_gl->widget()->geometry() : rect();
-    m_resultPanel->move(view.x() + (view.width() - m_resultPanel->width()) / 2,
-                        view.y() + (view.height() - m_resultPanel->height()) / 2);
-    m_resultPanel->raise();
+    const QRect target(view.x() + (view.width() - m_resultPanel->width()) / 2,
+                        view.y() + (view.height() - m_resultPanel->height()) / 2,
+                        m_resultPanel->width(), m_resultPanel->height());
+
+    m_resultShown = true;
+    // 第一步：整个游戏画面变暗
+    m_resultDim->setGeometry(rect());
+    m_resultDim->show();
+    m_resultDim->raise();
+    auto *dimEffect = new QGraphicsOpacityEffect(m_resultDim);
+    dimEffect->setOpacity(0.0);
+    m_resultDim->setGraphicsEffect(dimEffect);
+    auto *dimAnim = new QPropertyAnimation(dimEffect, "opacity", m_resultDim);
+    dimAnim->setDuration(320);
+    dimAnim->setStartValue(0.0);
+    dimAnim->setEndValue(1.0);
+    dimAnim->setEasingCurve(QEasingCurve::OutCubic);
+    dimAnim->start(QPropertyAnimation::DeleteWhenStopped);
+
+    // 第二步：结算牌从中心略微展开并淡入
+    m_resultPanel->setGeometry(target.adjusted(42, 30, -42, -30));
     m_resultPanel->show();
+    m_resultPanel->raise();
     auto *effect = new QGraphicsOpacityEffect(m_resultPanel);
     effect->setOpacity(0.0);
     m_resultPanel->setGraphicsEffect(effect);
-    auto *anim = new QPropertyAnimation(effect, "opacity", m_resultPanel);
-    anim->setDuration(260);
-    anim->setStartValue(0.0);
-    anim->setEndValue(1.0);
-    anim->setEasingCurve(QEasingCurve::OutCubic);
-    connect(anim, &QPropertyAnimation::finished, m_resultPanel, [this] {
-        if (m_resultPanel) m_resultPanel->setGraphicsEffect(nullptr);
+    QTimer::singleShot(150, this, [this, target] {
+        if (!m_resultShown || m_resultPanel == nullptr) return;
+        auto *opacity = new QPropertyAnimation(m_resultPanel->graphicsEffect(), "opacity", m_resultPanel);
+        opacity->setDuration(460);
+        opacity->setStartValue(0.0);
+        opacity->setEndValue(1.0);
+        opacity->setEasingCurve(QEasingCurve::OutCubic);
+        auto *expand = new QPropertyAnimation(m_resultPanel, "geometry", m_resultPanel);
+        expand->setDuration(560);
+        expand->setStartValue(m_resultPanel->geometry());
+        expand->setEndValue(target);
+        expand->setEasingCurve(QEasingCurve::OutCubic);
+        auto *group = new QParallelAnimationGroup(m_resultPanel);
+        group->addAnimation(opacity);
+        group->addAnimation(expand);
+        group->start(QAbstractAnimation::DeleteWhenStopped);
     });
-    anim->start(QPropertyAnimation::DeleteWhenStopped);
-    m_resultShown = true;
 }
 
 void MainWindow::hideResultPanel() {
+    m_resultShown = false;
     if (m_resultPanel != nullptr) {
+        m_resultPanel->setGraphicsEffect(nullptr);
         m_resultPanel->hide();
     }
-    m_resultShown = false;
+    if (m_resultDim != nullptr) {
+        m_resultDim->setGraphicsEffect(nullptr);
+        m_resultDim->hide();
+    }
 }
 
 void MainWindow::updateInfo() {        bool found=false;

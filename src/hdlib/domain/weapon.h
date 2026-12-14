@@ -153,6 +153,9 @@ class Engineer : public Army {};
 // 采矿车：支援类，火力等同步枪兵，用于在矿场内开采资源。
 class Miner : public Army {};
 
+// 补给车：支援类，不带武器，负责给缺弹药的友军补弹。
+class Supply : public Army {};
+
 // ===== 第三层：型号 =====
 
 class TankLight final : public Tank {
@@ -292,6 +295,12 @@ public:
 
 // 采矿车只做一个型号：造价、生命、速度均取中位，火力对齐步枪兵。
 class MinerStandard final : public Miner {
+public:
+    const ModelSpec &spec() const override;
+};
+
+// 补给车只做一个型号：不带武器、跑得比采矿车快一点，靠得足够近就给友军补弹。
+class SupplyTruck final : public Supply {
 public:
     const ModelSpec &spec() const override;
 };

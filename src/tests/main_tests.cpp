@@ -16,6 +16,7 @@
 #include "tst_scriptloader.h"
 #include "tst_steprunner.h"
 #include "tst_stepworker.h"
+#include "tst_supply.h"
 #include "tst_targeting.h"
 #include "tst_unit.h"
 #include "tst_weapon.h"
@@ -61,6 +62,9 @@ int main(int argc, char *argv[]) {
 
     TestStepRunner stepRunner;
     status |= QTest::qExec(&stepRunner, argc, argv);
+
+    TestSupply supply;
+    status |= QTest::qExec(&supply, argc, argv);
 
     TestStepWorker stepWorker;
     status |= QTest::qExec(&stepWorker, argc, argv);

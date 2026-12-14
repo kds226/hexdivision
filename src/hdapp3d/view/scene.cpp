@@ -1676,6 +1676,12 @@ public:
         m_dirty = true;
     }
 
+    void setBaseAreas(const std::vector<QVector3D> &centers, float radius) override {
+        m_baseCenters = centers;
+        m_baseRadius = radius > 1.0f ? radius : 1.0f;
+        m_dirty = true;
+    }
+
     void setSelected(const QString &id) override {
         m_selection.clear();
         if (!id.isEmpty()) {
@@ -2669,6 +2675,58 @@ void main(){
                 m_overlayProg.setUniformValue("uColor", QVector4D(0.96f, 0.80f, 0.26f, 0.24f));
                 uploadOverlay(mv.data(), int(mv.size()));
                 glDrawArrays(GL_TRIANGLES, 0, int(mv.size() / 2));
+            }
+            // 基地圈：红蓝各一张，颜色跟阵营一致，提示「打空弹药回这里补」
+            if (!m_baseCenters.empty()) {
+                const QVector4D tint[2] = {QVector4D(0.90f, 0.30f, 0.26f, 0.30f),
+                                           QVector4D(0.30f, 0.55f, 0.95f, 0.30f)};
+                const QVector4D edge[2] = {QVector4D(1.00f, 0.46f, 0.38f, 0.75f),
+                                           QVector4D(0.46f, 0.70f, 1.00f, 0.75f)};
+                const int kSegs = 40;
+                for (size_t idx = 0; idx < m_baseCenters.size(); ++idx) {
+                    const QVector3D &c = m_baseCenters[idx];
+                    std::vector<float> bv;
+                    for (int k = 0; k < kSegs; ++k) {
+                        const float a0 = float(k) * 6.2831853f / float(kSegs);
+                        const float a1 = float(k + 1) * 6.2831853f / float(kSegs);
+                        float p[3][2];
+                        projectNd(c.x(), c.z(), p[0]);
+                        projectNd(c.x() + std::cos(a0) * m_baseRadius,
+                                  c.z() + std::sin(a0) * m_baseRadius, p[1]);
+                        projectNd(c.x() + std::cos(a1) * m_baseRadius,
+                                  c.z() + std::sin(a1) * m_baseRadius, p[2]);
+                        for (int m = 0; m < 3; ++m) {
+                            bv.push_back(p[m][0]);
+                            bv.push_back(p[m][1]);
+                        }
+                    }
+                    m_overlayProg.setUniformValue("uColor", tint[idx % 2]);
+                    uploadOverlay(bv.data(), int(bv.size()));
+                    glDrawArrays(GL_TRIANGLES, 0, int(bv.size() / 2));
+
+                    // 圈边：让基地范围和地形、矿场一眼能分开
+                    std::vector<float> ring;
+                    const float w = m_baseRadius * 0.06f;
+                    for (int k = 0; k < kSegs; ++k) {
+                        const float a0 = float(k) * 6.2831853f / float(kSegs);
+                        const float a1 = float(k + 1) * 6.2831853f / float(kSegs);
+                        const float rIn = m_baseRadius - w;
+                        float p0[2], p1[2], p2[2], p3[2];
+                        projectNd(c.x() + std::cos(a0) * rIn, c.z() + std::sin(a0) * rIn, p0);
+                        projectNd(c.x() + std::cos(a0) * m_baseRadius, c.z() + std::sin(a0) * m_baseRadius, p1);
+                        projectNd(c.x() + std::cos(a1) * m_baseRadius, c.z() + std::sin(a1) * m_baseRadius, p2);
+                        projectNd(c.x() + std::cos(a1) * rIn, c.z() + std::sin(a1) * rIn, p3);
+                        const float quad[6][2] = {{p0[0],p0[1]},{p1[0],p1[1]},{p2[0],p2[1]},
+                                                  {p0[0],p0[1]},{p2[0],p2[1]},{p3[0],p3[1]}};
+                        for (int m = 0; m < 6; ++m) {
+                            ring.push_back(quad[m][0]);
+                            ring.push_back(quad[m][1]);
+                        }
+                    }
+                    m_overlayProg.setUniformValue("uColor", edge[idx % 2]);
+                    uploadOverlay(ring.data(), int(ring.size()));
+                    glDrawArrays(GL_TRIANGLES, 0, int(ring.size() / 2));
+                }
             }
             if (m_deploy && !m_deployCells.empty()) {
                 std::vector<float> v;
@@ -4913,6 +4971,8 @@ private:
     float m_orderPathLife = 0.0f;
     std::vector<QVector3D> m_deployCells;
     std::vector<QVector3D> m_mineCenters;
+    std::vector<QVector3D> m_baseCenters;
+    float m_baseRadius = 60.0f;
     float m_mineRadius = 20.0f;
     QSet<int> m_deployKeys;
 
@@ -5032,6 +5092,19 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
     }
 }
 
+// 双方基地：红方左上角、蓝方右下角各一块圆区，半径 240 领域单位。
+// 弹药打光的单位开回圈内即补满（结算在 StepRunner::resupplyPass）。
+void registerMapBases(Battlefield &field, BattleScene *scene) {
+    const double r = 240.0;
+    field.setBaseArea(Side::Red, Vec2{300.0, 300.0}, r);
+    field.setBaseArea(Side::Blue, Vec2{1700.0, 1700.0}, r);
+    if (scene != nullptr) {
+        scene->setBaseAreas({QVector3D(terrain::worldX(300.0), 0.0f, terrain::worldZ(300.0)),
+                             QVector3D(terrain::worldX(1700.0), 0.0f, terrain::worldZ(1700.0))},
+                            float(r / terrain::kDomainW * 600.0));
+    }
+}
+
 int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("tank")) return 0;
     if (type == QLatin1String("armor")) return 1;
@@ -5043,7 +5116,10 @@ int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("radar")) return 5;
     if (type == QLatin1String("infantry")) return 6;
     // 采矿车借用工程车辆的模型
-    if (type == QLatin1String("engineer") || type == QLatin1String("miner")) return 7;
+    if (type == QLatin1String("engineer") || type == QLatin1String("miner")
+        || type == QLatin1String("supply")) {
+        return 7;   // 补给车先复用工程车/采矿车的模型
+    }
     if (type == QLatin1String("aircraft")) return modelName == QLatin1String("uav") ? 9 : 8;
     return 1;
 }

@@ -29,6 +29,13 @@ struct MineField {
     double radius = 100.0;
 };
 
+// 基地：本方角落的圆形范围。弹药打光的单位开回区内即可补满（见 StepRunner）。
+struct BaseArea {
+    Vec2 center;
+    double radius = 200.0;
+    Side owner = Side::Red;
+};
+
 // 密林：圆形区域，林内单位默认不可被锁定，需要雷达/无人机或极近距离发现。
 struct ForestZone {
     Vec2 center;
@@ -89,6 +96,27 @@ public:
     // 点是否落在任一矿场内（矿场中立，不区分阵营）。
     bool isInMineField(const Vec2 &p) const;
 
+    void setBaseAreas(const QVector<BaseArea> &bases) { m_bases = bases; }
+    // 便捷接口：按阵营设一块基地，重复设置覆盖旧的。
+    void setBaseArea(Side side, const Vec2 &center, double radius) {
+        for (BaseArea &base : m_bases) {
+            if (base.owner == side) {
+                base.center = center;
+                base.radius = radius;
+                return;
+            }
+        }
+        BaseArea fresh;
+        fresh.center = center;
+        fresh.radius = radius;
+        fresh.owner = side;
+        m_bases.push_back(fresh);
+    }
+    const QVector<BaseArea> &baseAreas() const { return m_bases; }
+
+    // 点是否落在该阵营自己的基地范围内（没有配基地时返回 false）。
+    bool inOwnBase(Side side, const Vec2 &p) const;
+
 private:
     double m_width;
     double m_height;
@@ -97,4 +125,5 @@ private:
     QVector<Facility> m_facilities;
     QVector<MineField> m_mineFields;
     QVector<ForestZone> m_forests;
+    QVector<BaseArea> m_bases;
 };

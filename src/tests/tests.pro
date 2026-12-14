@@ -35,6 +35,7 @@ HEADERS += \
     tst_recordstore.h \
     tst_scriptloader.h \
     tst_steprunner.h \
+    tst_supply.h \
     tst_stepworker.h \
     tst_targeting.h \
     tst_unit.h \
@@ -54,6 +55,7 @@ SOURCES += \
     tst_recordstore.cpp \
     tst_scriptloader.cpp \
     tst_steprunner.cpp \
+    tst_supply.cpp \
     tst_stepworker.cpp \
     tst_targeting.cpp \
     tst_unit.cpp \

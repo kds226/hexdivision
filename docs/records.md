@@ -252,6 +252,7 @@
 | 采矿车在矿场外静止 | 无收入（收入只认 `isInMineField()`） |
 | 采矿车阵亡 | 收入立即减少 4/s，无需额外清理 |
 | 采矿车也是战斗单位 | 被贴近照常开火，不做免疫 |
+| 2026-12-14 | 弹药与补给 | 弹药打空改为回本方基地圈补满（不再原地自动装填）；新增支援兵种「补给车」（supply/truck，造价 100，半径 90 内补满友军弹药），AI 优先驶向弹药最少的友军；地图画出红蓝基地圈 | FR-SUP-01～04 |
 
 **影响**：`ModelSpec` 数量从 30 变为 31（`tst_weapon` 的 `catalogShape` 同步为
 31 个型号 / 11 个类型 / miner 1 个型号）；`Snapshot` 增加 `redCash/blueCash/redIncome/blueIncome`；

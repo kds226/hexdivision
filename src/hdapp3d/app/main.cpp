@@ -111,7 +111,12 @@ int main(int argc,char**argv){
             QTimer::singleShot(1700, w, [w]{ w->debugEnterReinforce(); });
             QTimer::singleShot(2000, w, [w]{ w->debugDumpUnits("in reinforce"); });
             QTimer::singleShot(2200, w, [w]{ w->debugPlaceAt(600.0, 900.0); });
+            QTimer::singleShot(2500, w, [w]{
+                w->debugSetAutoPick("supply", "truck");
+                w->debugPlaceAt(520.0, 520.0);
+            });
             QTimer::singleShot(2600, w, [w]{ w->debugDumpUnits("after reinforce"); });
+            QTimer::singleShot(6000, w, [w]{ w->debugDumpUnits("t=6s"); });
             // 开战前后连拍，看爆的是什么
             for (int k = 0; k < 6; ++k) {
                 QTimer::singleShot(880 + k * 90, w, [w, k]{

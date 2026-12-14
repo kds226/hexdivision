@@ -219,6 +219,14 @@ void StepRunner::buildUnits(const LoadResult &script) {
         }
         if (weapon == nullptr) {
             std::unique_ptr<Troops> created = registry.create(s.type, s.model);
+            if (created == nullptr) {
+                // 型号写错/未注册：跳过这个单位，别把空指针塞进容器（下一个单位会崩）
+                if (m_log != nullptr) {
+                    m_log->warn(QStringLiteral("build"),
+                                QString::fromUtf8("跳过未知型号 %1/%2").arg(s.type, s.model));
+                }
+                continue;
+            }
             weapon = created.get();
             m_weapons.push_back(std::move(created));
         }
@@ -232,6 +240,9 @@ void StepRunner::buildUnits(const LoadResult &script) {
         unit->setHeading(s.heading);
         unit->setBaseSpeed(s.speed);
         unit->setEnduranceSteps(s.endurance);
+        if (s.ammo >= 0) {
+            unit->setAmmo(s.ammo);
+        }
         // spawnStep 为 0 表示开局即在场（需求文档附录 B），构造时就置为行进态
         if (s.spawnStep <= 0) {
             unit->activate();
@@ -423,6 +434,66 @@ void StepRunner::setupAi()
         m_ai.insert(u->id(), order);
         if (order.role == 0) {
             u->setHolding(true);
+        }
+    }
+}
+
+void StepRunner::setBaseArea(Side side, const Vec2 &center, double radius)
+{
+    m_field.setBaseArea(side, center, radius);
+}
+
+bool StepRunner::hasBase(Side side) const
+{
+    return baseOf(side) != nullptr;
+}
+
+const BaseArea *StepRunner::baseOf(Side side) const
+{
+    const QVector<BaseArea> &bases = m_field.baseAreas();
+    for (const BaseArea &base : bases) {
+        if (base.owner == side) {
+            return &base;
+        }
+    }
+    return nullptr;
+}
+
+void StepRunner::resupplyPass()
+{
+    // 先收拢本方补给车的位置：同阵营的车互相不补给（车本来就没弹药）。
+    struct Truck {
+        Side side;
+        Vec2 pos;
+    };
+    QVector<Truck> trucks;
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (u->isAlive() && u->spec().type == QLatin1String("supply")) {
+            trucks.push_back(Truck{u->side(), u->position()});
+        }
+    }
+
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->weapon() == nullptr || !u->weapon()->isCombatant()) {
+            continue;
+        }
+        if (u->spec().maxAmmo <= 0 || u->ammo() >= u->maxAmmo()) {
+            continue;
+        }
+        bool supplied = m_field.inOwnBase(u->side(), u->position());
+        if (!supplied) {
+            for (const Truck &truck : trucks) {
+                if (truck.side != u->side()) {
+                    continue;
+                }
+                if (geometry::withinRange(truck.pos, u->position(), m_supplyRadius)) {
+                    supplied = true;
+                    break;
+                }
+            }
+        }
+        if (supplied) {
+            u->refillAmmo();
         }
     }
 }
@@ -634,6 +705,61 @@ void StepRunner::runAi()
                                  field.center.y + uy * (field.radius + 70.0)};
                 issueNavMove(unit, stage);
                 order.nextDecision = m_stepNo + 40;
+            }
+            continue;
+        }
+
+        // 补给车：不参战，去找「弹药比例最低」的友军，靠到作用半径内就会被 resupplyPass 补满。
+        if (unit->spec().type == QLatin1String("supply")) {
+            Unit *neediest = nullptr;
+            double worst = 1.0001;
+            for (const auto &mate : m_units) {
+                if (!mate->isAlive() || mate->side() != unit->side() || mate.get() == unit) {
+                    continue;
+                }
+                if (mate->weapon() == nullptr || !mate->weapon()->isCombatant() || mate->maxAmmo() <= 0) {
+                    continue;
+                }
+                const double ratio = double(mate->ammo()) / double(mate->maxAmmo());
+                if (ratio < worst) {
+                    worst = ratio;
+                    neediest = mate.get();
+                }
+            }
+            if (neediest == nullptr) {
+                // 全员弹药满：退回本方基地附近待命，等下一轮有人打空再出车。
+                const BaseArea *base = baseOf(unit->side());
+                if (base != nullptr
+                    && !geometry::withinRange(base->center, unit->position(), base->radius * 0.6)
+                    && m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, base->center);
+                    order.nextDecision = m_stepNo + 60;
+                } else {
+                    unit->setHolding(true);
+                }
+                continue;
+            }
+            const double dx = neediest->position().x - unit->position().x;
+            const double dy = neediest->position().y - unit->position().y;
+            const double dist = std::sqrt(dx * dx + dy * dy);
+            if (dist > m_supplyRadius * 0.8 && m_stepNo >= order.nextDecision) {
+                issueNavMove(unit, neediest->position());
+                order.nextDecision = m_stepNo + 30;
+            } else {
+                unit->setHolding(true);
+            }
+            continue;
+        }
+
+        // 弹药打光：不再找人打，先开回本方基地补满；基地圈内由 resupplyPass 直接补。
+        if (unit->spec().maxAmmo > 0 && unit->ammo() <= 0) {
+            const BaseArea *base = baseOf(unit->side());
+            if (base != nullptr && !m_field.inOwnBase(unit->side(), unit->position())
+                && m_stepNo >= order.nextDecision) {
+                issueNavMove(unit, base->center);
+                order.nextDecision = m_stepNo + 40;
+            } else if (base == nullptr) {
+                unit->setHolding(true);
             }
             continue;
         }
@@ -866,6 +992,8 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
+    resupplyPass();   // 进基地圈/靠近补给车就补满，早于索敌开火
+
     // 收入按推进后的位置结算：开进矿场当步就算，开出当步就断
     accrueIncome();
     phaseTarget();
@@ -974,7 +1102,7 @@ void StepRunner::phaseTarget() {
             continue;
         }
         // 打空一个基数后按补给周期补满，否则部队几秒哑火，后半场再无交火。
-        u->tickResupply(m_stepNo, u->weapon()->spec().resupplySteps());
+        // 弹药只在本方基地圈内或补给车旁边补满（见 resupplyPass）。
         if (u->ammo() <= 0) {
             u->setTargetId(QString());
             continue;

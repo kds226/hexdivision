@@ -93,6 +93,14 @@ public:
     void setEconomyEnabled(bool enabled) { m_economy = enabled; }
     bool economyEnabled() const { return m_economy; }
 
+    // ---- 基地补给 ----
+    // 弹药打光的单位开回本方基地圈内即补满；补给车靠到友军附近也会补。
+    void setBaseArea(Side side, const Vec2 &center, double radius);
+    bool hasBase(Side side) const;
+    const BaseArea *baseOf(Side side) const;
+    void setSupplyRadius(double radius) { m_supplyRadius = radius; }
+    double supplyRadius() const { return m_supplyRadius; }
+
 private:
     void buildUnits(const LoadResult &script);
     // 按当前战场与单元取舍现金：每步调用，累加矿场产出的零头。
@@ -123,6 +131,7 @@ private:
     };
     void setupAi();
     void runAi();
+    void resupplyPass();
     void issueNavMove(Unit *unit, const Vec2 &goal);
     QHash<QString, AiOrder> m_ai;
 
@@ -144,6 +153,7 @@ private:
     bool m_economy = true;
     int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
+    double m_supplyRadius = 90.0;   // 补给车的作用半径
     // 现金按 double 累计，兑换成像素级的整数余额对外暴露。
     double m_cash[2] = {0.0, 0.0};
     int m_startingCash[2] = {0, 0};

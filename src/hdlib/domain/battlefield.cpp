@@ -88,3 +88,12 @@ bool Battlefield::isInMineField(const Vec2 &p) const {
     }
     return false;
 }
+
+bool Battlefield::inOwnBase(Side side, const Vec2 &p) const {
+    for (const BaseArea &base : m_bases) {
+        if (base.owner == side && geometry::withinRange(base.center, p, base.radius)) {
+            return true;
+        }
+    }
+    return false;
+}

@@ -10,11 +10,11 @@
 void TestWeapon::catalogShape() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
 
-    QCOMPARE(reg.modelCount(), 32);
-    QCOMPARE(reg.types().size(), 11);
+    QCOMPARE(reg.modelCount(), 33);
+    QCOMPARE(reg.types().size(), 12);
     for (const QString &type : reg.types()) {
         // 采矿车只做一个型号；火炮多一个固定火箭炮；其余类型仍三型号
-        const int expected = type == QLatin1String("miner") ? 1
+        const int expected = (type == QLatin1String("miner") || type == QLatin1String("supply")) ? 1
                            : (type == QLatin1String("artillery") ? 4 : 3);
         QCOMPARE(reg.modelsOf(type).size(), expected);
     }

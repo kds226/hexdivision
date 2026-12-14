@@ -153,6 +153,9 @@ LoadResult ScriptLoader::parse(const QByteArray &json, const Battlefield &field)
             continue;
         }
 
+        const QJsonValue ammoValue = obj.value(QStringLiteral("ammo"));
+        unit.ammo = ammoValue.isDouble() ? ammoValue.toInt() : -1;
+
         const QJsonValue enduranceValue = obj.value(QStringLiteral("endurance"));
         unit.endurance = enduranceValue.isDouble() ? enduranceValue.toInt() : -1;
 

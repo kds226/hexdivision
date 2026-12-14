@@ -149,12 +149,14 @@ void TestCommand::setHeadingTakesEffectNextStep() {
     QVERIFY(r.accepted);
 
     // 提交后尚未推进，方向未变
-    const UnitSnapshot *before = find(runner.snapshot(), id);
+    const Snapshot snap1 = runner.snapshot();
+    const UnitSnapshot *before = find(snap1, id);
     QVERIFY(before != nullptr);
     QCOMPARE(before->heading, 0.0);
 
     runner.step();
-    const UnitSnapshot *after = find(runner.snapshot(), id);
+    const Snapshot snap2 = runner.snapshot();
+    const UnitSnapshot *after = find(snap2, id);
     QVERIFY(after != nullptr);
     QCOMPARE(after->heading, 270.0);
 }
@@ -165,7 +167,8 @@ void TestCommand::holdStopsMovement() {
     runner.setSeed(3);
 
     const QString id = redId(runner.snapshot(), 0);
-    const UnitSnapshot *before = find(runner.snapshot(), id);
+    const Snapshot snap3 = runner.snapshot();
+    const UnitSnapshot *before = find(snap3, id);
     QVERIFY(before != nullptr);
     const double x0 = before->pos.x;
 
@@ -175,7 +178,8 @@ void TestCommand::holdStopsMovement() {
     runner.step();
     runner.step();
 
-    const UnitSnapshot *after = find(runner.snapshot(), id);
+    const Snapshot snap4 = runner.snapshot();
+    const UnitSnapshot *after = find(snap4, id);
     QVERIFY(after != nullptr);
     QVERIFY(qAbs(after->pos.x - x0) < 1e-9);
 }
@@ -197,7 +201,8 @@ void TestCommand::setTargetOverridesAutoTargeting() {
 
     // 自动索敌应选中更近的那台
     runner.step();
-    const UnitSnapshot *autoTarget = find(runner.snapshot(), shooter);
+    const Snapshot snap5 = runner.snapshot();
+    const UnitSnapshot *autoTarget = find(snap5, shooter);
     QVERIFY(autoTarget != nullptr);
     const QString nearestId = autoTarget->targetId;
     QVERIFY(!nearestId.isEmpty());
@@ -216,7 +221,8 @@ void TestCommand::setTargetOverridesAutoTargeting() {
     QVERIFY(runner.submit(c).accepted);
 
     runner.step();
-    const UnitSnapshot *after = find(runner.snapshot(), shooter);
+    const Snapshot snap6 = runner.snapshot();
+    const UnitSnapshot *after = find(snap6, shooter);
     QVERIFY(after != nullptr);
     QCOMPARE(after->targetId, otherBlue);
 }
@@ -250,7 +256,8 @@ void TestCommand::overrideFallsBackWhenTargetDies() {
     // 推进到指定目标被击毁
     for (int i = 0; i < 200; ++i) {
         runner.step();
-        if (find(runner.snapshot(), picked) == nullptr || runner.finished()) {
+        const Snapshot snap7 = runner.snapshot();
+        if (find(snap7, picked) == nullptr || runner.finished()) {
             break;
         }
     }
@@ -260,7 +267,8 @@ void TestCommand::overrideFallsBackWhenTargetDies() {
         runner.step();
     }
 
-    const UnitSnapshot *after = find(runner.snapshot(), shooter);
+    const Snapshot snap8 = runner.snapshot();
+    const UnitSnapshot *after = find(snap8, shooter);
     if (after != nullptr && !runner.finished()) {
         QVERIFY(after->targetId != picked);
     }
@@ -292,7 +300,8 @@ void TestCommand::clearOverrideRestoresAutoTargeting() {
     runner.step();
 
     // 清除后应回到自动索敌，目标由距离决定而非被固定
-    const UnitSnapshot *after = find(runner.snapshot(), shooter);
+    const Snapshot snap9 = runner.snapshot();
+    const UnitSnapshot *after = find(snap9, shooter);
     QVERIFY(after != nullptr);
 }
 

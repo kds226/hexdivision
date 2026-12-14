@@ -85,6 +85,18 @@ public:
     // 消耗一发弹药。无弹药时返回 false。
     bool consumeAmmo();
 
+    // 想定里直接指定初始弹药（负数表示用型号满弹）。
+    void setAmmo(int value) {
+        m_ammo = value < 0 ? maxAmmo() : qBound(0, value, maxAmmo());
+        m_resupplyAtStep = -1;
+    }
+
+    // 回基地或被补给车照到：一次补满，并清掉「按周期补给」的计时。
+    void refillAmmo() {
+        m_ammo = maxAmmo();
+        m_resupplyAtStep = -1;
+    }
+
     // ---- 射速与补给 ----
     // 两步之间至少间隔的射击步数：同一时刻开了火，下一发要等够间隔。
     bool canFireAt(int step) const { return isAlive() && m_ammo > 0 && step >= m_nextFireStep; }

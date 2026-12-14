@@ -81,12 +81,16 @@ public:
     virtual void setForestReveal(bool on) = 0;
     // 矿场标记：圆心（场景坐标）与半径（场景单位）
     virtual void setMineFields(const std::vector<QVector3D> &centers, float radius) = 0;
+
+    // 双方基地圈：贴地圆盘，红蓝各一张；半径按世界单位给。
+    virtual void setBaseAreas(const std::vector<QVector3D> &centers, float radius) = 0;
 };
 
 BattleScene *createBattleScene();
 void registerMapObstacles(class Battlefield &field);
 // 把矿场位置同时写进领域层与渲染层（渲染层需要画标记）。
 void registerMapMines(class Battlefield &field, BattleScene *scene);
+void registerMapBases(Battlefield &field, BattleScene *scene);
 
 // 领域类型 + 型号 → 渲染模型下标。
 int unitModelIndex(const QString &type, const QString &modelName);

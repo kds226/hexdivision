@@ -503,7 +503,8 @@ void MainWindow::demoDeploy() {
             // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
             static const struct { const char *type; const char *model; } kShowcase[] = {
                 {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-                {"infantry","rifle"}
+                {"infantry","rifle"}, {"radar","short"}, {"aircraft","attacker"},
+                {"miner","standard"}, {"supply","truck"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
             for (int i=0; i<n; ++i) {
@@ -549,6 +550,7 @@ void MainWindow::loadScript(const QString &path) {
         registerMapObstacles(m_field);
         // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
         registerMapMines(m_field,m_gl);
+    registerMapBases(m_field,m_gl);
         m_battleStarted=false;   // 刚载入想定，还没开战
         m_script=ScriptLoader::load(path,m_field);
         if (!m_script.ok) {
@@ -738,7 +740,8 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
     // 先把常规兵种测稳：暂时只开放坦克、装甲、火炮、步兵；其余类型保留在领域层，后续再放出。
     static const Cat cats[] = {
         {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
-        {"radar","雷达"}, {"aircraft","飞机"}
+        {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"},
+        {"miner","采矿"}, {"supply","支援"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
     for (const Cat &c : cats) {
@@ -762,6 +765,8 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
             else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测密林"); }
             else if (ty == QLatin1String("aircraft")) { role = QString::fromUtf8("无人机：不攻击，近距离探测，无视地形"); }
+            else if (ty == QLatin1String("miner")) { role = QString::fromUtf8("采矿车：进矿场按秒产金"); }
+            else if (ty == QLatin1String("supply")) { role = QString::fromUtf8("补给车：靠近友军补满弹药，优先找最缺弹的"); }
             a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
             hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
             connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
@@ -1144,8 +1149,8 @@ void MainWindow::rebuildDeployView() {
 // 提示条文案：部署模式看剩余预算，增援模式看可用金钱。
 void MainWindow::updateDeployHint() {
     if (m_deployHint) {
-        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("采矿车")};
-        const QStringList types={"tank","armor","artillery","infantry","atgm","miner"};
+        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("雷达"),QString::fromUtf8("飞机"),QString::fromUtf8("采矿车"),QString::fromUtf8("补给车")};
+        const QStringList types={"tank","armor","artillery","infantry","atgm","radar","aircraft","miner","supply"};
         const int idx=qMax(0,types.indexOf(m_selType));
         const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
         if (m_reinforce) {

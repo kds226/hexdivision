@@ -38,6 +38,7 @@ enum SpecIndex {
     kEngineerBridge,
     kEngineerFortify,
     kMinerStandard,
+    kSupplyTruck,
     kSpecCount,
 };
 
@@ -154,6 +155,12 @@ const ModelSpec *specTable() {
         {QStringLiteral("miner"), QStringLiteral("standard"),
          QString::fromUtf8("采矿车"), 140, 110, 2.4, 8, 6, 125.0, 12, 130.0,
          AttackKind::Direct, UnitDomain::Ground},
+
+        // 补给车：支援单位，不带武器。速度略高于采矿车、视野更远，
+        // 靠到友军 90 以内就给它补满弹药（结算在 StepRunner::resupplyPass）。
+        {QStringLiteral("supply"), QStringLiteral("truck"),
+         QString::fromUtf8("补给车"), 100, 90, 3.0, 0, 4, 0.0, 0, 160.0,
+         AttackKind::None, UnitDomain::Ground},
     };
     return kSpecs;
 }
@@ -195,6 +202,7 @@ const Factory *factoryTable() {
         [] { return std::unique_ptr<Troops>(new EngineerBridge); },
         [] { return std::unique_ptr<Troops>(new EngineerFortify); },
         [] { return std::unique_ptr<Troops>(new MinerStandard); },
+        [] { return std::unique_ptr<Troops>(new SupplyTruck); },
     };
     return kFactories;
 }
@@ -322,6 +330,7 @@ const ModelSpec &EngineerCombat::spec() const { return specTable()[kEngineerComb
 const ModelSpec &EngineerBridge::spec() const { return specTable()[kEngineerBridge]; }
 const ModelSpec &EngineerFortify::spec() const { return specTable()[kEngineerFortify]; }
 const ModelSpec &MinerStandard::spec() const { return specTable()[kMinerStandard]; }
+const ModelSpec &SupplyTruck::spec() const { return specTable()[kSupplyTruck]; }
 
 // ===== 型号表与工厂 =====
 

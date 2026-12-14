@@ -2,10 +2,11 @@
 
 // 战场地形与静态布景。
 //
-// 世界坐标：x ∈ [-300, 300]，z ∈ [-300, 300]，y 向上，1 单位约合 0.5 m。
-// 推演坐标（domain）：x ∈ [0, 2000]，y ∈ [0, 2000]，两套坐标由 worldX/domainX 互转。
-// 地图为正方形：红方在左上角、蓝方在右下角，三个矿场落在两条对角线的中垂线上，
-// 因此双方到任一矿场的路程完全相等。
+// 世界坐标：x ∈ [-450, 450]，z ∈ [-450, 450]，y 向上，1 单位约合 0.5 m。
+// 推演坐标（domain）：x ∈ [0, 3000]，y ∈ [0, 3000]，两套坐标由 worldX/domainX 互转。
+// 大地图：红方在西北角、蓝方在东南角；北侧支流与南侧主河围出中央河谷，
+// 三处矿场落在西南—东北对角线上（红蓝到家矿与中央矿路程对称），
+// 东北、西南两角为山地与湖，西北/东南为双方基地。
 //
 // 本模块只做纯数据：高度场、颜色、水面、桥面、植被与建筑落点、障碍矩形。
 // 所有函数首次调用 build() 之后都是只读的，渲染层可以随意采样。
@@ -19,22 +20,22 @@
 
 namespace terrain {
 
-constexpr float kMinX = -300.0f;
-constexpr float kMaxX = 300.0f;
-constexpr float kMinZ = -300.0f;
-constexpr float kMaxZ = 300.0f;
+constexpr float kMinX = -450.0f;
+constexpr float kMaxX = 450.0f;
+constexpr float kMinZ = -450.0f;
+constexpr float kMaxZ = 450.0f;
 
-constexpr double kDomainW = 2000.0;
-constexpr double kDomainH = 2000.0;
+constexpr double kDomainW = 3000.0;
+constexpr double kDomainH = 3000.0;
 
-// 部署网格：50 × 50 格，格边长同为 12 个世界单位（= 40 个推演单位）。
+// 部署网格：50 × 50 格，格边长 18 个世界单位（= 60 个推演单位）。
 constexpr int kCells = 50;
 constexpr float kCellSize = (kMaxX - kMinX) / float(kCells);
 
-inline float worldX(double domainX) { return float(domainX * (600.0 / kDomainW) - 300.0); }
-inline float worldZ(double domainY) { return float(domainY * (600.0 / kDomainH) - 300.0); }
-inline double domainX(double worldXValue) { return (double(worldXValue) + 300.0) * (kDomainW / 600.0); }
-inline double domainZ(double worldZValue) { return (double(worldZValue) + 300.0) * (kDomainH / 600.0); }
+inline float worldX(double domainX) { return float(domainX * 0.3 - 450.0); }
+inline float worldZ(double domainY) { return float(domainY * 0.3 - 450.0); }
+inline double domainX(double worldXValue) { return (double(worldXValue) + 450.0) / 0.3; }
+inline double domainZ(double worldZValue) { return (double(worldZValue) + 450.0) / 0.3; }
 
 // 布景实例。model 是渲染层的模型下标。
 struct Plant {
@@ -105,6 +106,10 @@ const std::vector<Bridge> &bridges();
 
 // 障碍矩形（推演坐标），供 Battlefield 使用。
 QVector<Rect> obstacleRects();
+
+// 森林圆心（世界坐标），供密林隐蔽与场景树冠使用。
+struct ForestArea { float x, z, r; };
+const std::vector<ForestArea> &forests();
 
 // 水面网格：每顶点 6 个 float（位置 + 法线）。
 const std::vector<float> &waterVertices();

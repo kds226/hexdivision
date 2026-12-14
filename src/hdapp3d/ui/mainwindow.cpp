@@ -50,30 +50,30 @@ protected:
 };
 
 namespace {
-// 方形战场：2000 × 2000 个领域坐标，红方在左上角、蓝方在右下角，
-// 三处矿场落在两角连线的中垂线上，双方到任一矿场的路程相等。
+// 方形大地图：3000 × 3000 个领域坐标，红方西北角、蓝方东南角；
+// 北侧支流与南侧主河之间是中央河谷，三处矿场落在西南—东北对角线上。
 constexpr int kGridCount = 50;          // 每边 50 个网格，与 terrain::kCells 一致
-constexpr double kGridStep = 40.0;      // 每格 40 个领域单位
-constexpr double kMapMin = 20.0;        // 网格中心的最小坐标
-constexpr double kMapMax = 1980.0;      // 网格中心的最大坐标
-constexpr double kHalfLine = 1000.0;    // 中线，增援投放仍按半场判定
-constexpr double kCornerZone = 600.0;   // 角落部署区边长
+constexpr double kGridStep = 60.0;      // 每格 60 个领域单位
+constexpr double kMapMin = 30.0;        // 网格中心的最小坐标（每格中心）
+constexpr double kMapMax = 2970.0;      // 网格中心的最大坐标
+constexpr double kHalfLine = 1500.0;    // 中线，增援投放仍按半场判定
+constexpr double kCornerZone = 900.0;   // 角落部署区边长（大地图的 30% 角落）
 
-// 领域 2000×2000 ↔ 世界 600×600：世界坐标 = 领域 * 0.3 - 300。
+// 领域 3000×3000 ↔ 世界 900×900：世界坐标 = 领域 * 0.3 - 450。
 // 全程序只保留这一处换算，避免「鼠标指的格子、亮起来的格子、落下去的格子」三套坐标系。
-constexpr double kWorldPerDomain = 600.0 / 2000.0;
+constexpr double kWorldPerDomain = 0.3;
 
 QVector3D domainToWorld(double x, double y) {
-    return QVector3D(float(x * kWorldPerDomain - 300.0), 0.0f,
-                     float(y * kWorldPerDomain - 300.0));
+    return QVector3D(float(x * kWorldPerDomain - 450.0), 0.0f,
+                     float(y * kWorldPerDomain - 450.0));
 }
 
 Vec2 worldToDomain(const QVector3D &w) {
-    return Vec2{(double(w.x()) + 300.0) / kWorldPerDomain,
-                (double(w.z()) + 300.0) / kWorldPerDomain};
+    return Vec2{(double(w.x()) + 450.0) / kWorldPerDomain,
+                (double(w.z()) + 450.0) / kWorldPerDomain};
 }
 
-// 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
+// 角落部署区：红方西北角 (0,0)，蓝方东南角 (3000,3000)
 bool inDeployCorner(Side side, double x, double y) {
     if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
         return false;
@@ -131,7 +131,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnFog->setFixedWidth(132);
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
-        // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1200 ≈ 5 分钟）
+        // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（大地图默认 1800 ≈ 7.5 分钟）
         auto *maxLabel = new QLabel(QString::fromUtf8("上限"), this);
         maxLabel->setStyleSheet(QStringLiteral("color:#6f8092;font-size:11px;"));
         m_spinMaxSteps = new QSpinBox(this);
@@ -333,7 +333,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_gl->setOnBoxSelect([this](const QStringList &ids){ onBoxSelect(ids); });
         m_gl->setOnTogglePlay([this]{ togglePlay(); });
         m_gl->setViewSide(Side::Red);
-        m_gl->setCameraZoom(95.0f);
+        m_gl->setCameraZoom(140.0f);
         m_gl->widget()->setFocusPolicy(Qt::StrongFocus);
         if (m_mini) m_mini->setOnFocus([this](double dx,double dy){ focusCameraAt(dx,dy); });
         m_gl->setFogEnabled(true);
@@ -524,9 +524,9 @@ void MainWindow::demoDeploy() {
             setDeploySide(s);
             std::vector<QVector3D> cells;
             for (int gx=0; gx<kGridCount; ++gx) {
-                const double bx=gx*kGridStep+20.0;
+                const double bx=gx*kGridStep+kMapMin;
                 for (int gz=0; gz<kGridCount; ++gz) {
-                    const double by=gz*kGridStep+20.0;
+                    const double by=gz*kGridStep+kMapMin;
                     if (!inDeployCorner(s, bx, by)) continue;
                     if (m_field.blocked(Vec2{bx,by})) continue;
                     cells.push_back(domainToWorld(bx,by));
@@ -579,7 +579,7 @@ static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
 }
 
 void MainWindow::loadScript(const QString &path) {
-        m_field=Battlefield(2000.0,2000.0);
+        m_field=Battlefield(3000.0,3000.0);
         registerMapObstacles(m_field);
         // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
         registerMapMines(m_field,m_gl);
@@ -729,8 +729,8 @@ void MainWindow::startNetJoin(const QString &addr)
     m_battleStarted = true;
     if (m_gl) {
         m_gl->setViewSide(Side::Blue);
-        m_gl->focusAt(domainToWorld(1600.0, 1600.0));
-        m_gl->setCameraZoom(80.0f);
+        m_gl->focusAt(domainToWorld(2360.0, 2360.0));
+        m_gl->setCameraZoom(100.0f);
     }
     joinAt(addr);
     if (m_btnDeploy) m_btnDeploy->setEnabled(false);
@@ -1053,9 +1053,9 @@ void MainWindow::selectModel(const QString &model) {
 void MainWindow::refreshDeployCells() {
     std::vector<QVector3D> cells;
     for (int gx=0; gx<kGridCount; ++gx) {
-        const double bx=gx*kGridStep+20.0;
+        const double bx=gx*kGridStep+kMapMin;
         for (int gz=0; gz<kGridCount; ++gz) {
-            const double by=gz*kGridStep+20.0;
+            const double by=gz*kGridStep+kMapMin;
             // 增援按半场铺格子，初始部署只认角落部署区
             const bool inZone = m_reinforce
                 ? (m_depSide == Side::Blue ? bx >= kHalfLine : bx < kHalfLine)
@@ -1086,9 +1086,10 @@ void MainWindow::setDeploySide(Side s) {
 // 把镜头挪到当前部署方的角落，省得进去以后找不到自己的部署区
 void MainWindow::focusDeployZone() {
     if (!m_gl) return;
-    const double cx = (m_depSide==Side::Red) ? 320.0 : 1680.0;
+    // 镜头略向地图内侧收，基地仍在画面内，同时避免露出过多地图外空白
+    const double cx = (m_depSide==Side::Red) ? 640.0 : 2360.0;
     m_gl->focusAt(domainToWorld(cx, cx));
-    m_gl->setCameraZoom(80.0f);
+    m_gl->setCameraZoom(100.0f);
 }
 
 void MainWindow::autoDeploy() {
@@ -1101,9 +1102,9 @@ void MainWindow::autoDeploy() {
     };
     std::vector<QVector3D> cells;
     for (int gx=0; gx<kGridCount; ++gx) {
-        const double bx=gx*kGridStep+20.0;
+        const double bx=gx*kGridStep+kMapMin;
         for (int gz=0; gz<kGridCount; ++gz) {
-            const double by=gz*kGridStep+20.0;
+            const double by=gz*kGridStep+kMapMin;
             if (!inDeployCorner(m_depSide, bx, by)) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(domainToWorld(bx,by));
@@ -1227,7 +1228,7 @@ void MainWindow::debugEnterReinforce() {
     if (!m_reinforce) toggleReinforce();
     if (m_gl) {
         m_gl->focusAt(domainToWorld(520.0, 780.0));
-        m_gl->setCameraZoom(150.0f);
+        m_gl->setCameraZoom(220.0f);
     }
     // 走一遍真实投放路径（和点击地图同一入口），顺带验证金钱扣减与战报
     onGroundClick(domainToWorld(620.0, 900.0));
@@ -1475,7 +1476,7 @@ void MainWindow::onBoxSelect(const QStringList &ids) {
 
 void MainWindow::focusCameraAt(double domainX, double domainY) {
     if (!m_gl) return;
-    m_gl->focusAt(QVector3D(float(domainX*0.3-300.0),0.0f,float(domainY*0.3-180.0)));
+    m_gl->focusAt(domainToWorld(domainX, domainY));
 }
 
 void MainWindow::onGroundRightClick(const QVector3D &g) {

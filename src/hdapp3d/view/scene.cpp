@@ -1706,7 +1706,7 @@ public:
         m_targetGoal = QVector3D(world.x(), 0.0f, world.z());
     }
 
-    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(10.0f, zoom, 170.0f); }
+    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(10.0f, zoom, 330.0f); }
 
     QVector3D cameraCenter() const override { return m_target; }
     float cameraHalfHeight() const override { return m_zoom; }
@@ -4283,8 +4283,8 @@ private:
         }
 
         // ---- 外围荒地：低频起伏 + 斑驳色，远处交给大气雾 ----
-        const float xs[] = {-900.0f, -620.0f, -430.0f, -350.0f, -300.0f, 300.0f,
-                            350.0f, 430.0f, 620.0f, 900.0f};
+        const float xs[] = {-950.0f, -720.0f, -540.0f, -480.0f, -450.0f, 450.0f,
+                            480.0f, 540.0f, 720.0f, 950.0f};
         const int nxs = int(sizeof(xs) / sizeof(xs[0]));
         // 越往外抬得越高，和远山的山脚接上，地平线不再是刀切一样的一条
         auto groundY = [&](float x, float z) {
@@ -4308,8 +4308,8 @@ private:
             for (int j = 0; j + 1 < nxs; ++j) {
                 const float x0 = xs[i], x1 = xs[i + 1];
                 const float z0 = xs[j], z1 = xs[j + 1];
-                const bool insideX = x0 >= -300.0f && x1 <= 300.0f;
-                const bool insideZ = z0 >= -300.0f && z1 <= 300.0f;
+                const bool insideX = x0 >= terrain::kMinX && x1 <= terrain::kMaxX;
+                const bool insideZ = z0 >= terrain::kMinZ && z1 <= terrain::kMaxZ;
                 if (insideX && insideZ) {
                     continue;
                 }
@@ -4996,7 +4996,7 @@ private:
     QVector3D m_right{1, 0, 0};
     QVector3D m_up{0, 1, 0};
     QVector3D m_sunDir{-0.62f, 0.50f, -0.60f};
-    float m_zoom = 150.0f, m_zoomGoal = 150.0f;
+    float m_zoom = 205.0f, m_zoomGoal = 205.0f;
     float m_yaw = 90.0f, m_yawGoal = 90.0f;
     float m_pitch = 33.0f;
     float m_aspect = 16.0f / 9.0f;
@@ -5060,29 +5060,25 @@ BattleScene *createBattleScene() { return new BattleView; }
 
 void registerMapObstacles(Battlefield &field) {
     field.setObstacles(terrain::obstacleRects());
-    // 与 terrain 的森林圆心一致：世界坐标 (-300..300) 转领域坐标 (0..2000)
-    const struct { float x, z, r; } forests[] = {
-        {-246.f, -62.f, 54.f}, {-72.f, -148.f, 60.f}, {132.f, -78.f, 48.f},
-        {238.f, 106.f, 54.f}, {-124.f, 104.f, 44.f}, {-238.f, 74.f, 38.f},
-        {-232.f, -210.f, 52.f}, {-60.f, -246.f, 62.f}, {150.f, -214.f, 46.f},
-        {-196.f, 214.f, 56.f}, {40.f, 250.f, 58.f}, {232.f, 206.f, 44.f},
-    };
+    const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     QVector<ForestZone> zones;
-    for (const auto &f : forests) {
-        zones.append(ForestZone{Vec2{(f.x + 300.0f) / 0.3, (f.z + 300.0f) / 0.3}, f.r / 0.3});
+    for (const auto &f : terrain::forests()) {
+        zones.append(ForestZone{
+            Vec2{(f.x - terrain::kMinX) / worldPerDomain, (f.z - terrain::kMinZ) / worldPerDomain},
+            f.r / worldPerDomain});
     }
     field.setForestZones(zones);
 }
 
 void registerMapMines(Battlefield &field, BattleScene *scene) {
-    // 三处矿场：地图正中与另两个对角连线的中点，三处都落在「红方左上角—蓝方右下角」
-    // 这条对角线的中垂线上，因此红蓝双方到任一矿场的路程完全相等。
-    // 坐标是领域坐标（2000×2000），半径同为 100（= 25 个世界单位）。
+    // 三处矿场落在西南—东北对角线上：中央矿在河谷正中，两处家矿分别在东北、西南；
+    // 红蓝到中央矿等距，各自到家矿更近，但要去对方家矿必须过河。
     static const struct { double x, y, r; } kMines[] = {
-        {1800.0, 200.0, 100.0},
-        {200.0, 1800.0, 100.0},
-        {1000.0, 1000.0, 100.0},
+        {2400.0, 600.0, 150.0},
+        {600.0, 2400.0, 150.0},
+        {1500.0, 1500.0, 150.0},
     };
+    const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     QVector<MineField> mines;
     std::vector<QVector3D> markers;
     for (const auto &m : kMines) {
@@ -5094,20 +5090,20 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
     }
     field.setMineFields(mines);
     if (scene != nullptr) {
-        scene->setMineFields(markers, float(kMines[0].r / terrain::kDomainW * 600.0));
+        scene->setMineFields(markers, float(kMines[0].r * worldPerDomain));
     }
 }
 
-// 双方基地：红方左上角、蓝方右下角各一块圆区，半径 240 领域单位。
-// 弹药打光的单位开回圈内即补满（结算在 StepRunner::resupplyPass）。
+// 双方基地：红方西北角、蓝方东南角各一块圆区，半径 360 领域单位（大地图 12%）。
 void registerMapBases(Battlefield &field, BattleScene *scene) {
-    const double r = 240.0;
-    field.setBaseArea(Side::Red, Vec2{300.0, 300.0}, r);
-    field.setBaseArea(Side::Blue, Vec2{1700.0, 1700.0}, r);
+    const double r = 360.0;
+    field.setBaseArea(Side::Red, Vec2{400.0, 400.0}, r);
+    field.setBaseArea(Side::Blue, Vec2{2600.0, 2600.0}, r);
+    const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     if (scene != nullptr) {
-        scene->setBaseAreas({QVector3D(terrain::worldX(300.0), 0.0f, terrain::worldZ(300.0)),
-                             QVector3D(terrain::worldX(1700.0), 0.0f, terrain::worldZ(1700.0))},
-                            float(r / terrain::kDomainW * 600.0));
+        scene->setBaseAreas({QVector3D(terrain::worldX(400.0), 0.0f, terrain::worldZ(400.0)),
+                             QVector3D(terrain::worldX(2600.0), 0.0f, terrain::worldZ(2600.0))},
+                            float(r * worldPerDomain));
     }
 }
 

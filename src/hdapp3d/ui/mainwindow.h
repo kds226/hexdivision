@@ -117,7 +117,7 @@ private:
     StatChip *m_chipStep=nullptr,*m_chipRed=nullptr,*m_chipBlue=nullptr;
     IconButton *m_btnPlay=nullptr,*m_btnStep=nullptr,*m_btnReset=nullptr,*m_btnHold=nullptr,*m_btnTurn=nullptr,*m_btnTarget=nullptr,*m_btnClear=nullptr,*m_btnFog=nullptr,*m_btnEcon=nullptr;
     QTimer *m_timer=nullptr;
-    Battlefield m_field{3000.0,3000.0};
+    Battlefield m_field{2000.0,1200.0};
     LoadResult m_script;
     std::unique_ptr<StepRunner> m_runner;
     Snapshot m_snap;
@@ -162,7 +162,7 @@ private:
     // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
     bool m_battleStarted=false;
     // 推演步数上限：到点按积分判胜负，界面上的「上限」框直接改这里
-    int m_maxSteps = 1800;
+    int m_maxSteps = 1200;
     QSpinBox *m_spinMaxSteps = nullptr;
     // 结算面板：推演结束后盖在战场中央，展示双方战绩
     ResultPanel *m_resultPanel = nullptr;

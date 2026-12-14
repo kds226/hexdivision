@@ -53,18 +53,17 @@ struct Hill {
 };
 
 const Hill kHills[] = {
-    // 东北高地：蓝方基地背靠北/东两段山脊
-    {300.f, -312.f, 100.f, 11.f}, {372.f, -240.f, 82.f, 9.f}, {230.f, -382.f, 84.f, 9.f},
-    // 中央高台（中央矿所在，能俯瞰沼泽与湖）
-    {30.f, 30.f, 72.f, 9.f}, {-70.f, 45.f, 52.f, 4.f},
-    // 西北林山（低频、低矮，和东北石脊形成对比）
-    {-332.f, 140.f, 82.f, 6.f}, {-366.f, -40.f, 90.f, 7.f},
-    {-270.f, -190.f, 82.f, 7.f}, {-176.f, -300.f, 76.f, 6.f}, {-392.f, -282.f, 38.f, 5.f},
-    // 红方基地后的南侧缓丘
-    {-250.f, 340.f, 74.f, 4.5f}, {-120.f, 362.f, 60.f, 4.f},
-    // 湖盆与湿地的低洼
-    {205.f, 312.f, 80.f, 2.2f}, {150.f, 258.f, 55.f, 1.6f},
-    {120.f, -40.f, 55.f, 3.0f}, {-100.f, 80.f, 55.f, 3.5f},
+    {-256.f, -152.f, 64.f, 22.f}, {-152.f, -170.f, 78.f, 27.f}, {-44.f, -162.f, 68.f, 21.f},
+    {58.f, -172.f, 62.f, 17.f},   {160.f, -162.f, 74.f, 24.f},  {258.f, -150.f, 58.f, 18.f},
+    {-264.f, 146.f, 62.f, 21.f},  {-150.f, 164.f, 72.f, 19.f},  {170.f, 156.f, 64.f, 22.f},
+    {268.f, 118.f, 64.f, 26.f},   {6.f, 152.f, 52.f, 12.f},     {-252.f, 6.f, 46.f, 10.f},
+    {252.f, 34.f, 44.f, 9.f},     {16.f, -74.f, 48.f, 4.5f},    {-86.f, 34.f, 44.f, 3.4f},
+    {104.f, 32.f, 46.f, 3.8f},    {-160.f, -26.f, 40.f, 3.0f},
+    // 南北两条新增山带（正方形地图多出来的 ±180~±300 区）
+    {-238.f, -246.f, 62.f, 20.f}, {-96.f, -256.f, 76.f, 25.f},  {92.f, -250.f, 66.f, 22.f},
+    {244.f, -240.f, 58.f, 17.f},  {-232.f, 250.f, 64.f, 19.f},  {86.f, 254.f, 70.f, 21.f},
+    {238.f, 244.f, 56.f, 16.f},   {-80.f, 244.f, 46.f, 8.f},    {30.f, -196.f, 52.f, 9.f},
+    {0.f, 196.f, 50.f, 8.f},
 };
 const int kHillCount = int(sizeof(kHills) / sizeof(kHills[0]));
 
@@ -73,10 +72,12 @@ struct Village {
 };
 
 const Village kVillages[] = {
-    {-246.f, 164.f, 64.f, 38.f},   // 西侧果园村（红方基地外）
-    {108.f, -36.f, 68.f, 40.f},    // 中央路口村（主路岔口）
-    {168.f, 202.f, 62.f, 36.f},    // 湖滨村
-    {252.f, -188.f, 56.f, 34.f},   // 东北村（蓝方基地外）
+    {-192.f, -116.f, 74.f, 48.f},
+    {172.f, -108.f, 66.f, 44.f},
+    {52.f, 136.f, 78.f, 48.f},
+    // 新增两座村子，让南北两条新区域也有建筑与障碍
+    {-158.f, -238.f, 70.f, 44.f},
+    {176.f, 236.f, 64.f, 42.f},
 };
 const int kVillageCount = int(sizeof(kVillages) / sizeof(kVillages[0]));
 
@@ -85,54 +86,23 @@ struct Field {
 };
 
 const Field kFields[] = {
-    {-302.f, 136.f, 30.f, 20.f}, {-204.f, 160.f, 28.f, 18.f},
-    {72.f, -18.f, 30.f, 20.f}, {158.f, -58.f, 28.f, 18.f},
-    {142.f, 238.f, 28.f, 18.f}, {206.f, 168.f, 26.f, 16.f},
-    {48.f, -138.f, 28.f, 18.f}, {-52.f, -82.f, 26.f, 16.f},
-    {270.f, -214.f, 26.f, 16.f}, {-354.f, 210.f, 22.f, 16.f},
+    {-118.f, 16.f, 40.f, 26.f},
+    {146.f, 48.f, 38.f, 26.f},
+    {-36.f, -122.f, 34.f, 22.f},
+    {216.f, -36.f, 32.f, 26.f},
+    {-74.f, 120.f, 36.f, 22.f},
+    {222.f, 132.f, 30.f, 20.f},
+    {-236.f, -196.f, 36.f, 24.f},
+    {64.f, -206.f, 32.f, 22.f},
+    {-52.f, 208.f, 34.f, 24.f},
+    {228.f, 196.f, 30.f, 20.f},
 };
 const int kFieldCount = int(sizeof(kFields) / sizeof(kFields[0]));
 
-// 森林圆心（世界坐标）：西北林山、中央谷地、湖滨与沼泽外沿。
-const std::vector<ForestArea> gForestAreas = {
-    {-370.f, 80.f, 52.f}, {-330.f, -80.f, 54.f}, {-370.f, -230.f, 46.f},
-    {-280.f, -320.f, 46.f}, {-190.f, -220.f, 40.f}, {-250.f, 110.f, 38.f},
-    {-200.f, 240.f, 38.f}, {-130.f, -160.f, 38.f}, {-20.f, -230.f, 40.f},
-    {80.f, -260.f, 36.f}, {300.f, 60.f, 38.f}, {350.f, -60.f, 36.f},
-    {270.f, -160.f, 32.f}, {110.f, 120.f, 34.f}, {40.f, 150.f, 32.f},
-    {-30.f, 120.f, 30.f}, {170.f, 80.f, 30.f}, {320.f, 160.f, 32.f},
-    {-330.f, 250.f, 34.f}, {-90.f, 330.f, 32.f}, {70.f, 205.f, 44.f},
-    {130.f, 230.f, 40.f}, {30.f, 170.f, 34.f},
-};
-
-// 道路：一条主路从红方基地斜穿中央路口村到蓝方基地，另有两段绕湿地/湖的支路。
-struct RoadSeg { float ax, az, bx, bz; };
-const RoadSeg kRoads[] = {
-    // 主路：红方基地 → 西村 → 中央村 → 蓝方基地
-    {-300.f, 280.f, -258.f, 218.f}, {-258.f, 218.f, -212.f, 176.f},
-    {-212.f, 176.f, -146.f, 152.f}, {-146.f, 152.f, -94.f, 104.f},
-    {-94.f, 104.f, -52.f, 68.f}, {-52.f, 68.f, 2.f, 40.f},
-    {2.f, 40.f, 54.f, 18.f}, {54.f, 18.f, 112.f, -32.f},
-    {112.f, -32.f, 168.f, -82.f}, {168.f, -82.f, 210.f, -124.f},
-    {210.f, -124.f, 250.f, -188.f}, {250.f, -188.f, 300.f, -280.f},
-    // 西支路：红方基地 → 西村 → 红岸矿 → 湿地边
-    {-258.f, 218.f, -214.f, 228.f}, {-214.f, 228.f, -156.f, 214.f},
-    {-156.f, 214.f, -98.f, 184.f}, {-98.f, 184.f, -48.f, 150.f},
-    {-48.f, 150.f, -6.f, 96.f}, {-6.f, 96.f, 2.f, 80.f},
-    // 南支路：绕湿地北缘、经湖滨村接入主路
-    {-300.f, 280.f, -244.f, 248.f}, {-244.f, 248.f, -174.f, 246.f},
-    {-174.f, 246.f, -104.f, 252.f}, {-104.f, 252.f, -38.f, 238.f},
-    {-38.f, 238.f, 28.f, 226.f}, {28.f, 226.f, 92.f, 214.f},
-    {92.f, 214.f, 138.f, 196.f}, {138.f, 196.f, 160.f, 168.f},
-    {160.f, 168.f, 150.f, 112.f}, {150.f, 112.f, 128.f, 68.f},
-    {128.f, 68.f, 112.f, 28.f}, {112.f, 28.f, 112.f, 12.f},
-    // 东支路：蓝方基地 → 东侧高地下缘 → 湖滨村
-    {300.f, -280.f, 324.f, -206.f}, {324.f, -206.f, 336.f, -132.f},
-    {336.f, -132.f, 302.f, -56.f}, {302.f, -56.f, 278.f, 20.f},
-    {278.f, 20.f, 250.f, 82.f}, {250.f, 82.f, 228.f, 128.f},
-    {228.f, 128.f, 190.f, 158.f}, {190.f, 158.f, 168.f, 176.f},
-};
-const int kRoadCount = int(sizeof(kRoads) / sizeof(kRoads[0]));
+// 道路：两条主干道 + 斜穿村庄的一条乡道。
+float roadANearZ(float x) { return -104.f + 5.0f * std::sin(x * 0.017f); }
+float roadBNearX(float z) { return 68.f + 0.05f * z + 5.0f * std::sin(z * 0.02f); }
+const float kRoadCX0 = -205.f, kRoadCZ0 = -92.f, kRoadCX1 = 58.f, kRoadCZ1 = 136.f;
 
 float pointSegmentDistance(float px, float pz, float ax, float az, float bx, float bz) {
     const float vx = bx - ax, vz = bz - az;
@@ -143,74 +113,38 @@ float pointSegmentDistance(float px, float pz, float ax, float az, float bx, flo
     return std::sqrt(dx * dx + dz * dz);
 }
 
+float roadCDistance(float x, float z) {
+    return pointSegmentDistance(x, z, kRoadCX0, kRoadCZ0, kRoadCX1, kRoadCZ1);
+}
+
 float roadDistance(float x, float z) {
-    float d = 1e9f;
-    for (int i = 0; i < kRoadCount; ++i) {
-        const RoadSeg &r = kRoads[i];
-        d = std::min(d, pointSegmentDistance(x, z, r.ax, r.az, r.bx, r.bz));
-    }
-    return d;
+    const float a = std::fabs(z - roadANearZ(x));
+    const float b = std::fabs(x - roadBNearX(z)) * 0.95f;
+    return std::min(a, std::min(b, roadCDistance(x, z)));
 }
 
 // ---------- 水系 ----------
 
-// 纯陆军地图：没有河流与桥。东南是一片不规则大湖，湖的西北侧拖着一条浅水沼泽带；
-// 沼泽里的水只到脚踝，树能长在水里，单位可以穿行，但视线和机动都会受影响。
+// 水系移到战场范围之外，战场内保持一整块陆地，不再被河湖切成三块。
+float riverCenterZ(float x) { (void)x; return kMaxZ + 90.0f; }
+float riverBase(float x) { (void)x; return -2.0f; }
 
-struct LakeDef {
-    float x, z, rx, rz, base;
-};
-// 三块连在一起的湖盆，拼出不规则岸线。
-const LakeDef kLakes[] = {
-    {226.f, 316.f, 108.f, 72.f, 0.2f},
-    {300.f, 264.f, 66.f, 52.f, 0.2f},
-    {158.f, 356.f, 64.f, 42.f, 0.2f},
-};
-const int kLakeCount = int(sizeof(kLakes) / sizeof(kLakes[0]));
+float creekCenterZ(float x) { (void)x; return kMinZ - 90.0f; }
+float creekBase(float x) { (void)x; return -2.0f; }
 
-struct MarshPool {
-    float x, z, rx, rz;
-};
-// 浅水坑：只做视觉和踩水湿地，不做硬障碍；树可以直接种在水里。
-const MarshPool kMarshPools[] = {
-    {112.f, 238.f, 46.f, 28.f}, {56.f, 204.f, 38.f, 24.f},
-    {0.f, 170.f, 34.f, 22.f}, {-56.f, 140.f, 28.f, 18.f},
-    {70.f, 150.f, 32.f, 20.f}, {146.f, 172.f, 34.f, 22.f},
-    {188.f, 230.f, 32.f, 20.f}, {34.f, 252.f, 30.f, 18.f},
-    {-10.f, 118.f, 24.f, 16.f}, {100.f, 268.f, 34.f, 20.f},
-};
-const int kMarshCount = int(sizeof(kMarshPools) / sizeof(kMarshPools[0]));
+constexpr float kLakeX = kMaxX + 160.0f;
+constexpr float kLakeZ = kMinZ - 140.0f;
+constexpr float kLakeRX = 46.f;
+constexpr float kLakeRZ = 29.f;
+constexpr float kLakeBase = 0.2f;
 
-float lakeRadialAt(float x, float z, const LakeDef &l) {
-    const float lx = (x - l.x) / l.rx;
-    const float lz = (z - l.z) / l.rz;
-    return std::sqrt(lx * lx + lz * lz);
-}
+constexpr float kRiverHalf = 9.0f;
+constexpr float kCreekHalf = 5.0f;
 
 float lakeRadial(float x, float z) {
-    float r = 1000.0f;
-    for (int i = 0; i < kLakeCount; ++i) {
-        r = std::min(r, lakeRadialAt(x, z, kLakes[i]));
-    }
-    return r;
-}
-
-float marshRadialAt(float x, float z, const MarshPool &m) {
-    const float lx = (x - m.x) / m.rx;
-    const float lz = (z - m.z) / m.rz;
+    const float lx = (x - kLakeX) / kLakeRX;
+    const float lz = (z - kLakeZ) / kLakeRZ;
     return std::sqrt(lx * lx + lz * lz);
-}
-
-float marshRadial(float x, float z) {
-    float r = 1000.0f;
-    for (int i = 0; i < kMarshCount; ++i) {
-        r = std::min(r, marshRadialAt(x, z, kMarshPools[i]));
-    }
-    return r;
-}
-
-bool isMarsh(float x, float z) {
-    return marshRadial(x, z) < 1.15f;
 }
 
 // ---------- 高度场 ----------
@@ -266,21 +200,31 @@ float heightImpl(float x, float z) {
         }
     }
 
-    // 东南湖：压平湖盆并下切
-    for (int i = 0; i < kLakeCount; ++i) {
-        const LakeDef &l = kLakes[i];
-        const float r = lakeRadialAt(x, z, l);
-        const float corridor = 1.0f - smoothstep(0.84f, 1.22f, r);
-        h = lerpf(h, l.base, corridor * 0.92f);
-        const float depth = 1.0f - smoothstep(0.56f, 1.02f, r);
-        h -= depth * 3.0f;
+    // 主河道：先压平谷地，再下切河床
+    {
+        const float d = std::fabs(z - riverCenterZ(x));
+        const float corridor = 1.0f - smoothstep(14.0f, 48.0f, d);
+        h = lerpf(h, riverBase(x), corridor * 0.93f);
+        const float channel = 1.0f - smoothstep(8.0f, 15.0f, d);
+        h -= channel * 3.0f;
     }
 
-    // 湿地浅洼：水面只到脚踝，树能长在水里
+    // 支流
     {
-        const float mr = marshRadial(x, z);
-        const float corridor = 1.0f - smoothstep(0.72f, 1.42f, mr);
-        h = lerpf(h, -0.62f, corridor * 0.90f);
+        const float d = std::fabs(z - creekCenterZ(x));
+        const float corridor = 1.0f - smoothstep(9.0f, 34.0f, d);
+        h = lerpf(h, creekBase(x), corridor * 0.88f);
+        const float channel = 1.0f - smoothstep(4.5f, 10.0f, d);
+        h -= channel * 2.3f;
+    }
+
+    // 湖
+    {
+        const float r = lakeRadial(x, z);
+        const float corridor = 1.0f - smoothstep(0.86f, 1.22f, r);
+        h = lerpf(h, kLakeBase, corridor * 0.92f);
+        const float depth = 1.0f - smoothstep(0.58f, 1.02f, r);
+        h -= depth * 2.7f;
     }
 
     return h;
@@ -393,10 +337,12 @@ bool terrainUsable(float x, float z, float slopeLimit) {
     if (isWater(x, z)) {
         return false;
     }
-    if (lakeRadial(x, z) < 1.14f) {
+    const float dRiver = std::fabs(z - riverCenterZ(x));
+    const float dCreek = std::fabs(z - creekCenterZ(x));
+    if (dRiver < kRiverHalf + 5.0f || dCreek < kCreekHalf + 4.0f) {
         return false;
     }
-    if (marshRadial(x, z) < 1.18f) {
+    if (lakeRadial(x, z) < 1.14f) {
         return false;
     }
     if (roadDistance(x, z) < 6.0f) {
@@ -453,47 +399,60 @@ void buildWater() {
         return base;
     };
 
-    // 湖面：每块湖盆一个圆盘
-    for (int li = 0; li < kLakeCount; ++li) {
-        const LakeDef &l = kLakes[li];
-        const int seg = 40;
-        const int rings = 4;
-        std::vector<QVector3D> pts;
-        const float y = l.base - 1.1f;
-        for (int r = 0; r <= rings; ++r) {
-            const float k = float(r) / rings;
-            for (int i = 0; i < seg; ++i) {
-                const float a = float(i) / seg * 2.0f * kPi;
-                pts.push_back(QVector3D(l.x + std::cos(a) * l.rx * k * 0.98f, y,
-                                        l.z + std::sin(a) * l.rz * k * 0.98f));
-            }
+    // 主河
+    {
+        std::vector<QVector3D> left, right;
+        for (float x = kMinX - 12.0f; x <= kMaxX + 12.0f; x += 4.0f) {
+            const float z = riverCenterZ(x);
+            const float y = riverBase(x) - 1.15f;
+            left.push_back(QVector3D(x, y, z - kRiverHalf + 0.6f));
+            right.push_back(QVector3D(x, y, z + kRiverHalf - 0.6f));
         }
+        std::vector<QVector3D> pts;
+        pts.insert(pts.end(), left.begin(), left.end());
+        pts.insert(pts.end(), right.begin(), right.end());
         const unsigned int base = emitStrip(pts);
-        for (int r = 0; r < rings; ++r) {
-            for (int i = 0; i < seg; ++i) {
-                const int i2 = (i + 1) % seg;
-                const unsigned int a = base + r * seg + i;
-                const unsigned int b = base + r * seg + i2;
-                const unsigned int c = base + (r + 1) * seg + i;
-                const unsigned int d = base + (r + 1) * seg + i2;
-                gWaterIdx.insert(gWaterIdx.end(), {a, b, c, b, d, c});
-            }
+        const int n = int(left.size());
+        for (int i = 0; i < n - 1; ++i) {
+            const unsigned int a = base + i, b = base + i + 1;
+            const unsigned int c = base + n + i, d = base + n + i + 1;
+            gWaterIdx.insert(gWaterIdx.end(), {a, c, b, b, c, d});
         }
     }
 
-    // 沼泽浅水：薄薄一层水面，比湖面高，树会从水里长出来
-    for (int mi = 0; mi < kMarshCount; ++mi) {
-        const MarshPool &m = kMarshPools[mi];
-        const int seg = 28;
-        const int rings = 3;
+    // 支流
+    {
+        std::vector<QVector3D> left, right;
+        for (float x = kLakeX; x <= kMaxX + 12.0f; x += 4.0f) {
+            const float z = creekCenterZ(x);
+            const float y = creekBase(x) - 0.95f;
+            left.push_back(QVector3D(x, y, z - kCreekHalf + 0.4f));
+            right.push_back(QVector3D(x, y, z + kCreekHalf - 0.4f));
+        }
         std::vector<QVector3D> pts;
-        const float y = -0.34f;
+        pts.insert(pts.end(), left.begin(), left.end());
+        pts.insert(pts.end(), right.begin(), right.end());
+        const unsigned int base = emitStrip(pts);
+        const int n = int(left.size());
+        for (int i = 0; i < n - 1; ++i) {
+            const unsigned int a = base + i, b = base + i + 1;
+            const unsigned int c = base + n + i, d = base + n + i + 1;
+            gWaterIdx.insert(gWaterIdx.end(), {a, c, b, b, c, d});
+        }
+    }
+
+    // 湖：同心圆盘
+    {
+        const int seg = 40;
+        const int rings = 4;
+        std::vector<QVector3D> pts;
+        const float y = kLakeBase - 1.1f;
         for (int r = 0; r <= rings; ++r) {
             const float k = float(r) / rings;
             for (int i = 0; i < seg; ++i) {
                 const float a = float(i) / seg * 2.0f * kPi;
-                pts.push_back(QVector3D(m.x + std::cos(a) * m.rx * k * 0.92f, y,
-                                        m.z + std::sin(a) * m.rz * k * 0.92f));
+                pts.push_back(QVector3D(kLakeX + std::cos(a) * kLakeRX * k * 0.98f, y,
+                                        kLakeZ + std::sin(a) * kLakeRZ * k * 0.98f));
             }
         }
         const unsigned int base = emitStrip(pts);
@@ -514,8 +473,8 @@ void buildWater() {
 
 // ---------- 对外接口 ----------
 
-float riverZ(float x) { (void)x; return -1000.0f; }
-float creekZ(float x) { (void)x; return -1000.0f; }
+float riverZ(float x) { return riverCenterZ(x); }
+float creekZ(float x) { return creekCenterZ(x); }
 
 float height(float x, float z) { return heightImpl(x, z); }
 
@@ -529,19 +488,24 @@ QVector3D normal(float x, float z) {
 }
 
 bool isWater(float x, float z) {
-    for (int i = 0; i < kLakeCount; ++i) {
-        if (lakeRadialAt(x, z, kLakes[i]) < 0.98f) {
-            return true;
-        }
+    if (std::fabs(z - riverCenterZ(x)) < kRiverHalf) {
+        return true;
     }
-    return false;
+    if (std::fabs(z - creekCenterZ(x)) < kCreekHalf) {
+        return true;
+    }
+    return lakeRadial(x, z) < 0.98f;
 }
 
 float waterY(float x, float z) {
-    for (int i = 0; i < kLakeCount; ++i) {
-        if (lakeRadialAt(x, z, kLakes[i]) < 1.2f) {
-            return kLakes[i].base - 1.1f;
-        }
+    if (std::fabs(z - riverCenterZ(x)) < kRiverHalf + 2.0f) {
+        return riverBase(x) - 1.15f;
+    }
+    if (std::fabs(z - creekCenterZ(x)) < kCreekHalf + 2.0f) {
+        return creekBase(x) - 0.95f;
+    }
+    if (lakeRadial(x, z) < 1.2f) {
+        return kLakeBase - 1.1f;
     }
     return height(x, z);
 }
@@ -607,8 +571,8 @@ QVector3D color(float x, float z) {
 
     // 道路：外深内浅，两侧各留一道土肩。
     const float rd = roadDistance(x, z);
-    const float roadW = 1.0f - smoothstep(4.2f, 6.2f, rd);
-    const float shoulder = 1.0f - smoothstep(6.2f, 9.0f, rd);
+    const float roadW = 1.0f - smoothstep(3.4f, 5.0f, rd);
+    const float shoulder = 1.0f - smoothstep(5.0f, 7.4f, rd);
     if (shoulder > 0.0f) {
         const QVector3D shoulderCol(0.300f, 0.265f, 0.190f);
         col = QVector3D(lerpf(col.x(), shoulderCol.x(), shoulder * 0.55f),
@@ -624,30 +588,19 @@ QVector3D color(float x, float z) {
                         lerpf(col.z(), rc.z(), roadW));
     }
 
-    // 湖滩沙地
+    // 河滩沙地
+    const float dRiver = std::fabs(z - riverCenterZ(x));
+    const float dCreek = std::fabs(z - creekCenterZ(x));
+    const float shore = std::max(1.0f - smoothstep(kRiverHalf + 2.0f, kRiverHalf + 10.0f, dRiver),
+                                 1.0f - smoothstep(kCreekHalf + 1.0f, kCreekHalf + 7.0f, dCreek));
     const float lakeShore = 1.0f - smoothstep(0.90f, 1.16f, lakeRadial(x, z));
-    if (lakeShore > 0.0f) {
-        col = QVector3D(lerpf(col.x(), 0.505f, lakeShore * 0.9f),
-                        lerpf(col.y(), 0.455f, lakeShore * 0.9f),
-                        lerpf(col.z(), 0.330f, lakeShore * 0.9f));
+    const float sand = clampf(std::max(shore * 0.8f, lakeShore * 0.9f), 0.0f, 1.0f);
+    if (sand > 0.0f) {
+        col = QVector3D(lerpf(col.x(), 0.505f, sand), lerpf(col.y(), 0.455f, sand),
+                        lerpf(col.z(), 0.330f, sand));
     }
 
-    // 湿地：泥、芦苇、浅水混在一起
-    {
-        const float mr = marshRadial(x, z);
-        const float wet = 1.0f - smoothstep(0.62f, 1.28f, mr);
-        if (wet > 0.0f) {
-            const float m = fbm(x * 0.08f + 31.0f, z * 0.08f + 7.0f);
-            const QVector3D mud(0.255f + 0.05f * m, 0.235f + 0.04f * m, 0.135f + 0.03f * m);
-            const QVector3D shallow(0.125f + 0.03f * m, 0.195f + 0.035f * m, 0.155f + 0.03f * m);
-            const QVector3D target = (mr < 0.72f) ? shallow : mud;
-            col = QVector3D(lerpf(col.x(), target.x(), wet * 0.88f),
-                            lerpf(col.y(), target.y(), wet * 0.88f),
-                            lerpf(col.z(), target.z(), wet * 0.88f));
-        }
-    }
-
-    // 水下湖床
+    // 水下河床
     if (isWater(x, z)) {
         col = QVector3D(0.075f + 0.04f * fine, 0.105f + 0.04f * fine, 0.090f + 0.03f * fine);
     }
@@ -695,10 +648,10 @@ const std::vector<Bridge> &bridges() { return gBridges; }
 
 QVector<Rect> obstacleRects() {
     QVector<Rect> out;
-    const float sx = (kMaxX - kMinX) / float(kDomainW);
-    const float sz = (kMaxZ - kMinZ) / float(kDomainH);
-    auto addWorldRect = [&out, sx, sz](float cx, float cz, float w, float d) {
-        out.append(Rect{(cx - w * 0.5f - kMinX) / sx, (cz - d * 0.5f - kMinZ) / sz,
+    auto addWorldRect = [&out](float cx, float cz, float w, float d) {
+        const float sx = 600.0f / float(kDomainW);
+        const float sz = 600.0f / float(kDomainH);
+        out.append(Rect{(cx - w * 0.5f + 300.0f) / sx, (cz - d * 0.5f + 300.0f) / sz,
                         w / sx, d / sz});
     };
 
@@ -707,30 +660,42 @@ QVector<Rect> obstacleRects() {
         addWorldRect(h.x, h.z, h.w * c + h.d * s, h.w * s + h.d * c);
     }
 
-    // 东南湖：深水挡路；沼泽浅水不挡路
-    for (int li = 0; li < kLakeCount; ++li) {
-        const LakeDef &l = kLakes[li];
-        for (float x = l.x - l.rx; x <= l.x + l.rx; x += 9.0f) {
-            for (float z = l.z - l.rz; z <= l.z + l.rz; z += 9.0f) {
-                if (lakeRadialAt(x, z, l) < 0.82f) addWorldRect(x, z, 9.0f, 9.0f);
+    auto nearBridge = [](float x, float z, float radius) {
+        for (const Bridge &b : gBridges) {
+            const float dx = x - b.center.x(), dz = z - b.center.z();
+            if (dx * dx + dz * dz < radius * radius) {
+                return true;
             }
         }
+        return false;
+    };
+
+    for (float x = kMinX; x <= kMaxX; x += 8.0f) {
+        const float z = riverCenterZ(x);
+        if (nearBridge(x, z, 30.0f)) {
+            continue;
+        }
+        addWorldRect(x, z, 20.0f, 26.0f);
     }
-    // 近山山脚不可通行
-    for (const Mountain &m : gMountains) {
-        if (m.scale >= 62.0f) continue;
-        if (m.pos.x() < kMinX + 8.0f || m.pos.x() > kMaxX - 8.0f ||
-            m.pos.z() < kMinZ + 8.0f || m.pos.z() > kMaxZ - 8.0f) continue;
-        const float r = m.scale * 0.62f;
-        addWorldRect(m.pos.x(), m.pos.z(), r, r);
+    for (float x = kLakeX; x <= kMaxX; x += 8.0f) {
+        const float z = creekCenterZ(x);
+        if (nearBridge(x, z, 24.0f)) {
+            continue;
+        }
+        addWorldRect(x, z, 14.0f, 16.0f);
+    }
+    for (float x = kLakeX - kLakeRX; x <= kLakeX + kLakeRX; x += 9.0f) {
+        for (float z = kLakeZ - kLakeRZ; z <= kLakeZ + kLakeRZ; z += 9.0f) {
+            if (lakeRadial(x, z) < 0.82f) {
+                addWorldRect(x, z, 9.0f, 9.0f);
+            }
+        }
     }
     return out;
 }
 
 const std::vector<float> &waterVertices() { return gWaterVerts; }
 const std::vector<unsigned int> &waterIndices() { return gWaterIdx; }
-
-const std::vector<ForestArea> &forests() { return gForestAreas; }
 
 void sampleMiniMap(int w, int h, unsigned char *rgb) {
     for (int j = 0; j < h; ++j) {
@@ -761,6 +726,51 @@ void build() {
     ensureVillageBase();
 
     Rng rng;
+
+    // 桥：沿道路找过河点
+    {
+        float z = -4.0f;
+        float x = 68.0f;
+        for (int i = 0; i < 10; ++i) {
+            x = roadBNearX(z);
+            z = riverCenterZ(x);
+        }
+        const float dx = 0.05f + 5.0f * 0.02f * std::cos(z * 0.02f);
+        const float len = std::sqrt(dx * dx + 1.0f);
+        gBridges.push_back(makeBridge(x, z, dx / len, 1.0f / len, 21.0f, 7.2f));
+    }
+    {
+        float bestX = 0.0f;
+        float bestD = 1e9f;
+        for (float x = -70.0f; x <= 40.0f; x += 1.0f) {
+            const float rz = kRoadCZ0 + (x - kRoadCX0) * (kRoadCZ1 - kRoadCZ0) / (kRoadCX1 - kRoadCX0);
+            const float d = std::fabs(rz - creekCenterZ(x));
+            if (d < bestD) {
+                bestD = d;
+                bestX = x;
+            }
+        }
+        const float rz = kRoadCZ0 + (bestX - kRoadCX0) * (kRoadCZ1 - kRoadCZ0) / (kRoadCX1 - kRoadCX0);
+        const float dx = kRoadCX1 - kRoadCX0, dz = kRoadCZ1 - kRoadCZ0;
+        const float len = std::sqrt(dx * dx + dz * dz);
+        gBridges.push_back(makeBridge(bestX, rz, dx / len, dz / len, 17.0f, 6.0f));
+    }
+
+    // 桥梁桥面与栏杆
+    for (const Bridge &b : gBridges) {
+        const float deckLen = b.halfLen * 2.0f;
+        const float deckWide = b.halfWidth * 2.0f;
+        gBoxes.push_back(PropBox{QVector3D(b.center.x(), b.top - 0.85f, b.center.z()),
+                                 QVector3D(deckLen, 0.85f, deckWide), std::atan2(b.dirX, b.dirZ),
+                                 QVector3D(0.44f, 0.36f, 0.25f)});
+        for (int side = -1; side <= 1; side += 2) {
+            const float ox = -b.dirZ * b.halfWidth * side;
+            const float oz = b.dirX * b.halfWidth * side;
+            gBoxes.push_back(PropBox{QVector3D(b.center.x() + ox, b.top - 0.15f, b.center.z() + oz),
+                                     QVector3D(deckLen, 1.5f, 0.55f), std::atan2(b.dirX, b.dirZ),
+                                     QVector3D(0.32f, 0.26f, 0.19f)});
+        }
+    }
 
     // 村庄：十字街，房屋退到街道两侧
     for (int vi = 0; vi < kVillageCount; ++vi) {
@@ -829,8 +839,19 @@ void build() {
     }
 
     // 树林：以若干林心做密度场，拒绝采样
-    const std::vector<ForestArea> &forests = gForestAreas;
-    const int forestCount = int(forests.size());
+    struct Forest {
+        float x, z, r, strength;
+    };
+    const Forest forests[] = {
+        {-246.f, -62.f, 54.f, 0.95f}, {-72.f, -148.f, 60.f, 0.85f}, {132.f, -78.f, 48.f, 0.75f},
+        {238.f, 106.f, 54.f, 0.85f},  {-124.f, 104.f, 44.f, 0.7f},  {204.f, 12.f, 38.f, 0.5f},
+        {-238.f, 74.f, 38.f, 0.6f},   {22.f, -66.f, 30.f, 0.34f},   {92.f, 74.f, 32.f, 0.3f},
+        {-52.f, 46.f, 26.f, 0.26f},
+        // 南北两条新区域：让角上的出生地不全是空草地
+        {-232.f, -210.f, 52.f, 0.9f}, {-60.f, -246.f, 62.f, 0.8f},  {150.f, -214.f, 46.f, 0.7f},
+        {-196.f, 214.f, 56.f, 0.85f}, {40.f, 250.f, 58.f, 0.75f},    {232.f, 206.f, 44.f, 0.65f},
+    };
+    const int forestCount = int(sizeof(forests) / sizeof(forests[0]));
 
     // 树种：高处和北侧偏针叶，低处偏阔叶，偶尔插一棵枯树。
     auto treeModel = [&](float x, float z) {
@@ -848,9 +869,9 @@ void build() {
     auto forestMask = [&](float x, float z) {
         float m = 0.0f;
         for (int i = 0; i < forestCount; ++i) {
-            const ForestArea &f = forests[i];
+            const Forest &f = forests[i];
             const float dx = (x - f.x) / f.r, dz = (z - f.z) / f.r;
-            m = std::max(m, 0.9f * std::exp(-(dx * dx + dz * dz) * 2.0f));
+            m = std::max(m, f.strength * std::exp(-(dx * dx + dz * dz) * 2.0f));
         }
         return m;
     };
@@ -931,34 +952,36 @@ void build() {
         }
     }
 
-    // 湿地里长在水中的树、芦苇与灌木：这是全图最有辨识度的地形之一
-    for (int i = 0; i < 2600 && int(gPlants.size()) < 13000; ++i) {
-        const float x = rng.range(-110.0f, 230.0f);
-        const float z = rng.range(90.0f, 300.0f);
-        if (!isMarsh(x, z) || lakeRadial(x, z) < 1.08f) {
+    // 河岸芦苇与灌木
+    for (int i = 0; i < 1400 && int(gPlants.size()) < 6000; ++i) {
+        const float x = rng.range(kMinX + 8.0f, kMaxX - 8.0f);
+        const float side = rng.next() < 0.5f ? -1.0f : 1.0f;
+        const float z = riverCenterZ(x) + side * rng.range(kRiverHalf + 2.5f, kRiverHalf + 8.0f);
+        if (z < kMinZ + 5.0f || z > kMaxZ - 5.0f) {
             continue;
         }
-        if (inVillageRect(x, z, 3.0f)) {
+        const float size = rng.range(1.2f, 2.8f);
+        gPlants.push_back(Plant{rng.next() < 0.35f ? 4 : 3,
+                                QVector3D(x, height(x, z) - 0.1f, z), rng.range(0.0f, 6.28f), size,
+                                0.8f + rng.range(0.0f, 0.4f)});
+        occupy(x, z, size * 0.2f);
+    }
+
+    // 河岸行道树
+    for (int i = 0; i < 640; ++i) {
+        const float x = rng.range(kMinX + 8.0f, kMaxX - 8.0f);
+        const float side = rng.next() < 0.5f ? -1.0f : 1.0f;
+        const float z = riverCenterZ(x) + side * rng.range(kRiverHalf + 7.0f, kRiverHalf + 17.0f);
+        if (z < kMinZ + 6.0f || z > kMaxZ - 6.0f || !terrainUsable(x, z, 0.42f)) {
             continue;
         }
-        const float roll = rng.next();
-        if (roll < 0.42f) {
-            // 水中的树：树根在浅水里，树冠露出水面
-            const float size = rng.range(4.8f, 8.8f);
-            if (!spotFree(x, z, size * 0.22f)) continue;
-            gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.15f, z),
-                                    rng.range(0.0f, 6.28f), size, 0.78f + rng.range(0.0f, 0.32f)});
-            occupy(x, z, size * 0.22f);
-        } else if (roll < 0.78f) {
-            const float size = rng.range(1.6f, 3.2f);
-            gPlants.push_back(Plant{rng.next() < 0.5f ? 4 : 3,
-                                    QVector3D(x, height(x, z) + 0.05f, z),
-                                    rng.range(0.0f, 6.28f), size, 0.8f + rng.range(0.0f, 0.35f)});
-        } else {
-            const float size = rng.range(2.6f, 4.4f);
-            gPlants.push_back(Plant{7, QVector3D(x, height(x, z) - 0.05f, z),
-                                    rng.range(0.0f, 6.28f), size, 0.85f + rng.range(0.0f, 0.25f)});
+        if (!spotFree(x, z, 2.0f)) {
+            continue;
         }
+        const float size = rng.range(6.0f, 10.0f);
+        gPlants.push_back(Plant{treeModel(x, z), QVector3D(x, height(x, z) - 0.25f, z),
+                                rng.range(0.0f, 6.28f), size, 0.75f + rng.range(0.0f, 0.35f)});
+        occupy(x, z, size * 0.22f);
     }
 
     // 岩石
@@ -999,36 +1022,32 @@ void build() {
         occupy(x, z, size * 0.3f);
     }
 
-    // 山脊：东北侧连续北/东弧（蓝方背靠石山），西北只留低矮林山与远峰，南侧敞开；
-    // 只有红方基地后南缘留几块低矮露岩，避免整圈镜像。
-    auto addMountain = [&](float x, float z, float sc) {
-        gMountains.push_back(Mountain{QVector3D(x, -4.0f, z), rng.range(0.0f, 6.28f), sc,
-                                      int(rng.range(0.0f, 1.99f))});
-    };
-    for (float x = -160.0f; x <= 430.0f; x += 26.0f) {
-        if (x > -58.0f && x < 8.0f) continue;   // 北侧隘口
-        addMountain(x + rng.range(-8.0f, 8.0f), -414.0f + rng.range(0.0f, 20.0f), rng.range(34.0f, 48.0f));
-        addMountain(x + rng.range(-24.0f, 24.0f), -528.0f - rng.range(0.0f, 58.0f), rng.range(64.0f, 98.0f));
+    // 远山：边界环。两圈——近坡矮而密，远峰高而疏，中间留一段荒地，
+    // 从地图里看出去才有纵深，而不是一堵贴着边界的纸山。
+    for (float x = -320.0f; x <= 320.0f; x += 24.0f) {
+        for (int side = -1; side <= 1; side += 2) {
+            const float z1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            gMountains.push_back(Mountain{QVector3D(x + rng.range(-11.0f, 11.0f), -4.0f, z1),
+                                          rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+            const float z2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            gMountains.push_back(Mountain{QVector3D(x + rng.range(-26.0f, 26.0f), -4.0f, z2),
+                                          rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+        }
     }
-    for (float z = -414.0f; z <= 80.0f; z += 26.0f) {
-        const float t = clampf((z + 414.0f) / 494.0f, 0.0f, 1.0f);
-        addMountain(414.0f + rng.range(0.0f, 20.0f), z + rng.range(-8.0f, 8.0f),
-                    34.0f + 16.0f * (1.0f - t) + rng.range(0.0f, 4.0f));
-        addMountain(528.0f + rng.range(0.0f, 58.0f), z + rng.range(-24.0f, 24.0f),
-                    62.0f + 34.0f * (1.0f - t));
+    for (float z = -320.0f; z <= 320.0f; z += 26.0f) {
+        for (int side = -1; side <= 1; side += 2) {
+            const float x1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            gMountains.push_back(Mountain{QVector3D(x1, -4.0f, z + rng.range(-11.0f, 11.0f)),
+                                          rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+            const float x2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            gMountains.push_back(Mountain{QVector3D(x2, -4.0f, z + rng.range(-26.0f, 26.0f)),
+                                          rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
+                                          int(rng.range(0.0f, 1.99f))});
+        }
     }
-    // 西北与西南的远峰：只在地图外，不形成第二圈近山
-    for (float x = -440.0f; x <= -40.0f; x += 32.0f) {
-        addMountain(x + rng.range(-20.0f, 20.0f), -540.0f - rng.range(0.0f, 50.0f), rng.range(64.0f, 92.0f));
-        addMountain(x + rng.range(-24.0f, 24.0f), 540.0f + rng.range(0.0f, 48.0f), rng.range(58.0f, 84.0f));
-    }
-    for (float z = -360.0f; z <= 440.0f; z += 32.0f) {
-        addMountain(-540.0f - rng.range(0.0f, 50.0f), z + rng.range(-20.0f, 20.0f), rng.range(64.0f, 92.0f));
-    }
-    // 红方基地后南缘的几块低矮露岩
-    addMountain(-372.0f, 420.0f, 24.0f);
-    addMountain(-312.0f, 426.0f, 21.0f);
-    addMountain(-238.0f, 428.0f, 19.0f);
 
     buildShade();
     buildWater();

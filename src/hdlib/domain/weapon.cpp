@@ -75,9 +75,9 @@ const ModelSpec *specTable() {
          QString::fromUtf8("重型自行炮"), 380, 170, 1.3, 40, 14, 800.0, 4, 120.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
-        // 固定火箭炮：四发一轮、射程覆盖全图（3000×3000 对角线约 4243），只能手动指定目标。
+        // 固定火箭炮：四发一轮、射程覆盖大半战场，只能手动指定目标。
         {QStringLiteral("artillery"), QStringLiteral("rocket"),
-         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 5000.0, 4, 700.0,
+         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 3000.0, 4, 700.0,
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),
@@ -111,13 +111,13 @@ const ModelSpec *specTable() {
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("radar"), QStringLiteral("short"),
-         QString::fromUtf8("近程雷达"), 100, 50, 1.5, 0, 3, 0.0, 0, 600.0,
+         QString::fromUtf8("近程雷达"), 100, 50, 1.5, 0, 3, 0.0, 0, 400.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("medium"),
-         QString::fromUtf8("中程雷达"), 180, 70, 1.2, 0, 4, 0.0, 0, 825.0,
+         QString::fromUtf8("中程雷达"), 180, 70, 1.2, 0, 4, 0.0, 0, 550.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("long"),
-         QString::fromUtf8("远程雷达"), 280, 90, 1.0, 0, 5, 0.0, 0, 1050.0,
+         QString::fromUtf8("远程雷达"), 280, 90, 1.0, 0, 5, 0.0, 0, 700.0,
          AttackKind::None, UnitDomain::Ground},
 
         {QStringLiteral("aircraft"), QStringLiteral("attacker"),
@@ -127,7 +127,7 @@ const ModelSpec *specTable() {
          QString::fromUtf8("战斗轰炸机"), 400, 120, 5.2, 44, 14, 200.0, 4, 250.0,
          AttackKind::Direct, UnitDomain::Air},
         {QStringLiteral("aircraft"), QStringLiteral("uav"),
-         QString::fromUtf8("无人机"), 150, 50, 5.5, 0, 5, 0.0, 0, 525.0,
+         QString::fromUtf8("无人机"), 150, 50, 5.5, 0, 5, 0.0, 0, 350.0,
          AttackKind::None, UnitDomain::Air},
 
         {QStringLiteral("antiair"), QStringLiteral("portable"),

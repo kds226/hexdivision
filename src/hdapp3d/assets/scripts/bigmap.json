@@ -1,145 +1,20 @@
 {
   "budget": 2400,
   "units": [
-    {
-      "side": "red",
-      "type": "tank",
-      "model": "medium",
-      "x": 430,
-      "y": 2520,
-      "speed": 2.0,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "tank",
-      "model": "heavy",
-      "x": 540,
-      "y": 2620,
-      "speed": 1.8,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "armor",
-      "model": "ifv",
-      "x": 350,
-      "y": 2700,
-      "speed": 3.0,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "artillery",
-      "model": "light",
-      "x": 520,
-      "y": 2440,
-      "speed": 1.6,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "infantry",
-      "model": "rifle",
-      "x": 300,
-      "y": 2460,
-      "speed": 1.4,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "atgm",
-      "model": "portable",
-      "x": 620,
-      "y": 2760,
-      "speed": 2.2,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "red",
-      "type": "miner",
-      "model": "standard",
-      "x": 460,
-      "y": 2820,
-      "speed": 2.4,
-      "heading": 45,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "tank",
-      "model": "light",
-      "x": 2570,
-      "y": 480,
-      "speed": 2.4,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "tank",
-      "model": "medium",
-      "x": 2460,
-      "y": 380,
-      "speed": 2.0,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "armor",
-      "model": "scout",
-      "x": 2650,
-      "y": 300,
-      "speed": 3.4,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "artillery",
-      "model": "light",
-      "x": 2500,
-      "y": 560,
-      "speed": 1.6,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "infantry",
-      "model": "rifle",
-      "x": 2740,
-      "y": 440,
-      "speed": 1.4,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "armor",
-      "model": "ifv",
-      "x": 2380,
-      "y": 300,
-      "speed": 3.0,
-      "heading": 225,
-      "spawnStep": 0
-    },
-    {
-      "side": "blue",
-      "type": "miner",
-      "model": "standard",
-      "x": 2600,
-      "y": 240,
-      "speed": 2.4,
-      "heading": 225,
-      "spawnStep": 0
-    }
+    {"side":"red","type":"tank","model":"medium","x":320,"y":220,"speed":2.0,"heading":45,"spawnStep":0},
+    {"side":"red","type":"tank","model":"heavy","x":430,"y":360,"speed":1.8,"heading":45,"spawnStep":0},
+    {"side":"red","type":"armor","model":"ifv","x":260,"y":380,"speed":3.0,"heading":45,"spawnStep":0},
+    {"side":"red","type":"artillery","model":"light","x":330,"y":470,"speed":1.6,"heading":45,"spawnStep":0},
+    {"side":"red","type":"infantry","model":"rifle","x":200,"y":260,"speed":1.4,"heading":45,"spawnStep":0},
+    {"side":"red","type":"atgm","model":"portable","x":460,"y":240,"speed":2.2,"heading":45,"spawnStep":0},
+    {"side":"red","type":"miner","model":"standard","x":380,"y":300,"speed":2.4,"heading":45,"spawnStep":0},
+
+    {"side":"blue","type":"tank","model":"light","x":1680,"y":1780,"speed":2.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"tank","model":"medium","x":1560,"y":1650,"speed":2.0,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"armor","model":"scout","x":1740,"y":1620,"speed":3.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"artillery","model":"light","x":1660,"y":1520,"speed":1.6,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"infantry","model":"rifle","x":1800,"y":1800,"speed":1.4,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"armor","model":"ifv","x":1520,"y":1740,"speed":3.0,"heading":225,"spawnStep":0},
+    {"side":"blue","type":"miner","model":"standard","x":1640,"y":1700,"speed":2.4,"heading":225,"spawnStep":0}
   ]
 }

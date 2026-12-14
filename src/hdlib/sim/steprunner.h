@@ -106,6 +106,9 @@ public:
         if (!enabled) holdManualUnits();
     }
     void setManualSide(Side side) { setAiSideEnabled(side, false); }
+    // 采矿队按路自动往返；阵亡后每路单独冷却，冷却结束补一支，不花经济、不重复生成。
+    static constexpr int kMinerRespawnSteps = 120;   // 4 步/秒 → 30 秒
+    void setMinerWavesEnabled(bool on);
     bool aiSideEnabled(Side side) const { return m_aiEnabled && m_aiSide[side == Side::Red ? 0 : 1]; }
 
     // ---- 基地补给 ----
@@ -171,6 +174,9 @@ private:
     void setupAi();
     void runAi();
     void holdManualUnits();
+    void registerMinerSlots();
+    void assignMinerLane(Unit *unit, int lane);
+    void phaseMinerWaves();
     void resupplyPass();
     void issueNavMove(Unit *unit, const Vec2 &goal);
     QHash<QString, AiOrder> m_ai;
@@ -194,6 +200,10 @@ private:
     bool m_economy = true;
     bool m_aiEnabled = true;
     bool m_aiSide[2] = {true, true};
+    bool m_minerWaves = false;
+    QHash<QString, int> m_minerLane;          // 采矿队 unitId → 所属路（矿场下标）
+    QHash<int, QString> m_laneMiner[2];       // 阵营 → 路 → 当前采矿队 unitId
+    QHash<int, int> m_minerRespawnAt[2];      // 阵营 → 路 → 下一波生成步号
     int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
     double m_supplyRadius = 90.0;   // 补给车的作用半径

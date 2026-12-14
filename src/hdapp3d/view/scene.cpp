@@ -1631,6 +1631,10 @@ public:
         m_dirty = true;
     }
     bool fogEnabled() const override { return m_fog; }
+    void clearFogMemory() override {
+        std::fill(m_seen.begin(), m_seen.end(), 0);
+        invalidateFog();
+    }
     void setLaneGuide(bool on) override { m_laneGuide = on; m_dirty = true; }
     bool unitVisibleById(const QString &id) const override {
         auto it = m_ru.constFind(id);
@@ -4153,8 +4157,8 @@ private:
         }
         std::fill(m_vis.begin(), m_vis.end(), 0.0f);
         if (!m_fog) {
+            // 部署/上帝视角只是“当前全亮”，不能写进已探索记忆；否则回到战斗时全图都留半亮。
             std::fill(m_vis.begin(), m_vis.end(), 1.0f);
-            std::fill(m_seen.begin(), m_seen.end(), 1);
             m_fogDirty = false;
             return;
         }

@@ -45,6 +45,8 @@ public:
     virtual void setUnitsSilent() = 0;
     virtual void setFogEnabled(bool on) = 0;
     virtual bool fogEnabled() const = 0;
+    /// 新开一局/换方时清空“已探索”记忆，避免上一局或部署态把全图留成半亮。
+    virtual void clearFogMemory() {}
     /// 开局三路指引（己方基地 → 三处矿场）；进入战斗后打开。
     virtual void setLaneGuide(bool on) = 0;
     /// 渲染层当前是否看得见该单位；战争迷雾下用于隐藏敌人标签。

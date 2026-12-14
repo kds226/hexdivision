@@ -204,7 +204,10 @@ int main(int argc,char**argv){
     if (!cameraSpec.isEmpty()) {
         const QStringList p = cameraSpec.split(',');
         if (p.size() == 3) {
-            w->debugCamera(p[0].toDouble(), p[1].toDouble(), p[2].toFloat());
+            // 部署/选方会在 0~1.4 秒内做对焦；--camera 延后应用，避免被 focusDeployZone 覆盖。
+            QTimer::singleShot(1400, w, [w, p]{
+                w->debugCamera(p[0].toDouble(), p[1].toDouble(), p[2].toFloat());
+            });
         }
     }
 

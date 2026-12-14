@@ -192,6 +192,60 @@ void TestEconomy::oneSidedMineIsOwned() {
     QCOMPARE(runner.cash(Side::Red), 2);
 }
 
+// 采矿队波次：三路各一支；阵亡后该路冷却 30 秒（120 步）补一支；不花钱、不重复生成。
+void TestEconomy::minerWavesRespawnPerLane() {
+    Battlefield f(2000.0, 2000.0);
+    QVector<MineField> mines;
+    for (const Vec2 &c : {Vec2{1800.0, 200.0}, Vec2{200.0, 1800.0}, Vec2{1000.0, 1000.0}}) {
+        MineField m; m.center = c; m.radius = 100.0; mines.push_back(m);
+    }
+    f.setMineFields(mines);
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "miner", "model": "standard", "x": 260, "y": 260, "heading": 0},
+        {"side": "red", "type": "miner", "model": "standard", "x": 340, "y": 260, "heading": 0},
+        {"side": "red", "type": "miner", "model": "standard", "x": 420, "y": 260, "heading": 0},
+        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1900, "heading": 180}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+
+    StepRunner runner(f, script);
+    runner.setSeed(11);
+    runner.setStartingCash(100, 100);
+    runner.setMinerWavesEnabled(true);
+
+    const auto redMiners = [&runner]() {
+        int n = 0;
+        for (const UnitSnapshot &u : runner.snapshot().units) {
+            if (u.side == Side::Red && u.type == QLatin1String("miner")) ++n;
+        }
+        return n;
+    };
+    QCOMPARE(redMiners(), 3);
+    for (int i = 0; i < 60; ++i) runner.step();
+    QCOMPARE(redMiners(), 3);   // 三路各一支，不会重复生成
+
+    QString victim;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.side == Side::Red && u.type == QLatin1String("miner")) { victim = u.id; break; }
+    }
+    QVERIFY(!victim.isEmpty());
+    QVERIFY(runner.damageUnit(victim, 999));
+    runner.step();              // 该步登记冷却
+    QCOMPARE(redMiners(), 2);
+    for (int i = 0; i < StepRunner::kMinerRespawnSteps - 2; ++i) runner.step();
+    QCOMPARE(redMiners(), 2);   // 冷却期间不补
+    runner.step();
+    QCOMPARE(redMiners(), 2);
+    runner.step();              // 到点：该路补一支
+    QCOMPARE(redMiners(), 3);
+    QCOMPARE(runner.cash(Side::Red), 100);   // 补采矿队不花经济
+    for (int i = 0; i < 40; ++i) runner.step();
+    QCOMPARE(redMiners(), 3);   // 每路最多一支，不会多补
+}
+
 // 增援要花钱：钱不够就拒绝，钱够就扣款并给出单元编号。
 void TestEconomy::reinforcementCostsCash() {
     const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);

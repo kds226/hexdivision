@@ -303,8 +303,142 @@ void StepRunner::holdManualUnits()
 {
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive() || u->state() == UnitState::Waiting) continue;
+        // 采矿队始终自动去矿场，不纳入“手操静止”；其余单位开局驻停。
+        if (u->spec().type == QLatin1String("miner")) continue;
         if (!aiSideEnabled(u->side()) && !u->hasPath() && !u->hasMoveTo()) {
             u->setHolding(true);
+        }
+    }
+}
+
+void StepRunner::setMinerWavesEnabled(bool on)
+{
+    m_minerWaves = on;
+    m_minerLane.clear();
+    for (int i = 0; i < 2; ++i) { m_laneMiner[i].clear(); m_minerRespawnAt[i].clear(); }
+    if (on) registerMinerSlots();
+}
+
+// 开局登记：每方三支采矿队按 setupAi 分到的路各占一个槽位；每路最多一支。
+void StepRunner::registerMinerSlots()
+{
+    if (!m_minerWaves) return;
+    m_minerLane.clear();
+    for (int i = 0; i < 2; ++i) { m_laneMiner[i].clear(); m_minerRespawnAt[i].clear(); }
+    const int laneCount = m_field.mineFields().size();
+    if (laneCount <= 0) return;
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->spec().type != QLatin1String("miner")) continue;
+        const int si = u->side() == Side::Red ? 0 : 1;
+        int lane = m_ai.value(u->id()).routeMine;
+        if (lane < 0 || lane >= laneCount || m_laneMiner[si].contains(lane)) {
+            lane = -1;
+            for (int k = 0; k < laneCount; ++k) {
+                if (!m_laneMiner[si].contains(k)) { lane = k; break; }
+            }
+        }
+        if (lane < 0) continue;   // 路已满：绝不重复生成
+        m_minerLane.insert(u->id(), lane);
+        m_laneMiner[si].insert(lane, u->id());
+    }
+}
+
+// 给新生成的采矿队绑定路线（含角落路的黄色车道中途点），随后由 runAi 自动开往矿场。
+void StepRunner::assignMinerLane(Unit *unit, int lane)
+{
+    if (unit == nullptr) return;
+    const QVector<MineField> &mines = m_field.mineFields();
+    if (lane < 0 || lane >= mines.size()) return;
+    const int si = unit->side() == Side::Red ? 0 : 1;
+    AiOrder order = m_ai.value(unit->id());
+    order.role = 0;
+    order.routeMine = lane;
+    order.scout = unit->position();
+    order.scoutDone = true;
+    order.laneMidDone = false;
+    order.hasLaneMid = false;
+    order.nextDecision = m_stepNo + 20;
+    order.retreating = false;
+    order.playerControlled = false;
+
+    int neMine = -1, swMine = -1;
+    double neD = 1e18, swD = 1e18;
+    for (int i = 0; i < mines.size(); ++i) {
+        const double dNe = geometry::distanceSquared(mines[i].center,
+            Vec2{m_field.width() * 0.9, m_field.height() * 0.1});
+        const double dSw = geometry::distanceSquared(mines[i].center,
+            Vec2{m_field.width() * 0.1, m_field.height() * 0.9});
+        if (dNe < neD) { neD = dNe; neMine = i; }
+        if (dSw < swD) { swD = dSw; swMine = i; }
+    }
+    if (lane == neMine || lane == swMine) {
+        const BaseArea *base = baseOf(unit->side());
+        const Vec2 baseC = base != nullptr ? base->center
+            : Vec2{unit->side() == Side::Red ? 300.0 : m_field.width() - 300.0,
+                   unit->side() == Side::Red ? 300.0 : m_field.height() - 300.0};
+        const Vec2 endC = mines[lane].center;
+        const double ddx = endC.x - baseC.x;
+        const double ddy = endC.y - baseC.y;
+        const double dl = std::sqrt(ddx * ddx + ddy * ddy);
+        if (dl > 1.0) {
+            const double bend = (lane == neMine) ? 0.085 : -0.085;
+            const double ctrlX = (baseC.x + endC.x) * 0.5 + (-ddy / dl) * dl * bend;
+            const double ctrlY = (baseC.y + endC.y) * 0.5 + (ddx / dl) * dl * bend;
+            order.laneMid = Vec2{0.25 * baseC.x + 0.5 * ctrlX + 0.25 * endC.x,
+                                 0.25 * baseC.y + 0.5 * ctrlY + 0.25 * endC.y};
+            order.hasLaneMid = true;
+        }
+    }
+    m_ai.insert(unit->id(), order);
+    m_minerLane.insert(unit->id(), lane);
+    m_laneMiner[si].insert(lane, unit->id());
+    m_minerRespawnAt[si].remove(lane);
+}
+
+// 每一路单独计时：该路采矿队阵亡后开始冷却，冷却结束且该路仍无存活采矿队才补一支。
+void StepRunner::phaseMinerWaves()
+{
+    if (!m_minerWaves || m_finished) return;
+    const QVector<MineField> &mines = m_field.mineFields();
+    static const double offs[3][2] = {{-90.0, 24.0}, {44.0, -96.0}, {112.0, 96.0}};
+    for (Side side : {Side::Red, Side::Blue}) {
+        const int si = side == Side::Red ? 0 : 1;
+        for (int lane = 0; lane < mines.size(); ++lane) {
+            Unit *cur = findUnit(m_laneMiner[si].value(lane));
+            if (cur != nullptr && cur->isAlive()) {
+                m_minerRespawnAt[si].remove(lane);
+                continue;
+            }
+            if (!m_minerRespawnAt[si].contains(lane)) {
+                m_minerRespawnAt[si].insert(lane, m_stepNo + kMinerRespawnSteps);
+                if (m_log != nullptr) {
+                    m_log->debug(QStringLiteral("economy"),
+                                 QString::fromUtf8("第 %1 步：%2 第 %3 路采矿队阵亡，%4 秒后补员")
+                                     .arg(m_stepNo).arg(side == Side::Red ? QStringLiteral("红") : QStringLiteral("蓝"))
+                                     .arg(lane + 1).arg(kMinerRespawnSteps / 4));
+                }
+                continue;
+            }
+            if (m_stepNo < m_minerRespawnAt[si].value(lane)) continue;
+            const BaseArea *base = baseOf(side);
+            const Vec2 bc = base != nullptr ? base->center
+                : Vec2{side == Side::Red ? 300.0 : m_field.width() - 300.0,
+                       side == Side::Red ? 300.0 : m_field.height() - 300.0};
+            const Vec2 pos{qBound(70.0, bc.x + offs[lane % 3][0], m_field.width() - 70.0),
+                           qBound(70.0, bc.y + offs[lane % 3][1], m_field.height() - 70.0)};
+            const QString id = QStringLiteral("%1-%2").arg(side == Side::Red ? QStringLiteral("R") : QStringLiteral("B"))
+                                   .arg(m_units.size());
+            Unit *nu = spawnUnit(side, QStringLiteral("miner"), QStringLiteral("standard"),
+                                 pos, side == Side::Red ? 0.0 : 180.0, id);
+            if (nu != nullptr) {
+                assignMinerLane(nu, lane);
+                if (m_log != nullptr) {
+                    m_log->debug(QStringLiteral("economy"),
+                                 QString::fromUtf8("第 %1 步：%2 第 %3 路下一波采矿队 %4 已在基地生成")
+                                     .arg(m_stepNo).arg(side == Side::Red ? QStringLiteral("红") : QStringLiteral("蓝"))
+                                     .arg(lane + 1).arg(nu->id()));
+                }
+            }
         }
     }
 }
@@ -322,6 +456,9 @@ void StepRunner::reset() {
     m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
     holdManualUnits();
+    m_minerLane.clear();
+    for (int i = 0; i < 2; ++i) { m_laneMiner[i].clear(); m_minerRespawnAt[i].clear(); }
+    if (m_minerWaves) registerMinerSlots();
 }
 
 CommandReceipt StepRunner::submit(const Command &command) {
@@ -678,9 +815,8 @@ void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
 
 void StepRunner::runAi()
 {
-    if (!m_aiEnabled || (!m_aiSide[0] && !m_aiSide[1])) {
-        return;
-    }
+    // 不能因 AI 关闭就整段跳过：采矿队在任何模式下都由 AI 自动往返矿场。
+    const bool anyAi = m_aiEnabled && (m_aiSide[0] || m_aiSide[1]);
     // 矿场态势：每处矿场里双方各有多少辆车、多少个战斗单位。
     // 收入规则是「同场即停产」，所以「占了几处」= 有本方采矿车且没有对方采矿车的矿场数。
     struct MineInfo {
@@ -730,8 +866,11 @@ void StepRunner::runAi()
         }
         AiOrder &order = it.value();
         if (order.playerControlled) continue;
-        // 玩家手操方：AI 不接管移动/采矿/追击/撤退，只保留自动索敌与开火。
-        if (!m_aiSide[unit->side() == Side::Red ? 0 : 1]) continue;
+        // 玩家手操方：AI 不接管战斗单位的移动/追击/撤退/补给跟随/采买，只保留自动索敌与开火。
+        // 采矿队例外：类似 MOBA 小兵，始终自动前往自己那一路矿场。
+        const bool isMinerUnit = unit->spec().type == QLatin1String("miner");
+        const bool aiSide = m_aiEnabled && m_aiSide[unit->side() == Side::Red ? 0 : 1];
+        if (!aiSide && !isMinerUnit) continue;
 
         // 抢占态势：自己占的矿场不比对面少就转入防御（守住已有的），
         // 少了就去抢「距离近、守备弱」的矿场。
@@ -1146,7 +1285,7 @@ void StepRunner::runAi()
         }
     }
 
-    aiSpendCash();
+    if (anyAi) aiSpendCash();
 }
 
 // AI 花掉攒下的钱：预算够就按固定顺序补一辆兵，投在自己的角上。
@@ -1312,6 +1451,7 @@ void StepRunner::step() {
     phaseTarget();
     phaseResolve();
     phaseCleanup();
+    phaseMinerWaves();   // 采矿队阵亡后按路冷却补员（不耗经济）
 }
 
 // 第一段：投放到场的单元。

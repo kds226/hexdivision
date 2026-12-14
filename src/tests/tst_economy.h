@@ -14,6 +14,7 @@ private slots:
     void contestedMineGivesNoIncome();
     void oneSidedMineIsOwned();
     void minerWalksToMine();
+    void minerWavesRespawnPerLane();
     void reinforcementCostsCash();
     void reinforcementRejectsForeignHalf();
     void reinforcementAddsUnitToBattlefield();

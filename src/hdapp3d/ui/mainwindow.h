@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QTimer>
 #include <QLabel>
+#include <QSpinBox>
 #include <QTextEdit>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,6 +26,7 @@
 #include "ui/widgets.h"
 
 class QPainter;
+class QSpinBox;
 class GameClient;
 class RecordStore;
 class GameServer;
@@ -158,6 +160,18 @@ private:
     bool m_silentSwap=false;   // 下一次 setUnits 视为换一拨兵，不要爆炸特效
     // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
     bool m_battleStarted=false;
+    // 推演步数上限：到点按积分判胜负，界面上的「上限」框直接改这里
+    int m_maxSteps = 1200;
+    QSpinBox *m_spinMaxSteps = nullptr;
+    // 结算面板：推演结束后盖在战场中央，展示双方战绩
+    QFrame *m_resultPanel = nullptr;
+    QLabel *m_resultTitle = nullptr;
+    QLabel *m_resultBody = nullptr;
+    bool m_resultShown = false;
+    void buildResultPanel();
+    void showResultPanel(const Snapshot &snap);
+    void hideResultPanel();
+
     int m_lastLoggedUnits=-1;
     QLabel *m_budgetLabel=nullptr;
     QLabel *m_deployHint=nullptr;

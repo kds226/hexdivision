@@ -18,4 +18,10 @@ private slots:
     void indirectWeaponIgnoresLine();
     void noAmmoNoTarget();
     void nonCombatantNeverTargets();
+
+    // 战术打分：命中克制、价值、残血三种加成
+    void smartPrefersArmorForAtgm();
+    void smartPrefersAircraftForAntiair();
+    void smartPrefersWeakTarget();
+    void smartStillRespectsRange();
 };

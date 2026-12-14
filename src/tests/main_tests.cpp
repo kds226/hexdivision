@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QtTest>
 
+#include "tst_ai.h"
 #include "tst_battlefield.h"
 #include "tst_combat.h"
 #include "tst_command.h"
@@ -26,6 +27,9 @@ int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
 
     int status = 0;
+
+    TestAi ai;
+    status |= QTest::qExec(&ai, argc, argv);
 
     TestBattlefield battlefield;
     status |= QTest::qExec(&battlefield, argc, argv);

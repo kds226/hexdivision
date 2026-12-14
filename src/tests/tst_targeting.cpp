@@ -178,3 +178,48 @@ void TestTargeting::nonCombatantNeverTargets() {
 
     QVERIFY(TargetSelector::nearest(*radar, all, field, visible) == nullptr);
 }
+
+// 反坦克导弹车：身边站着步兵、稍远站着装甲，打装甲而不是最近的那个。
+void TestTargeting::smartPrefersArmorForAtgm() {
+    auto atgm = makeUnit(QStringLiteral("r1"), Side::Red, "atgm", "vehicle", 100.0, 100.0);
+    auto infantry = makeUnit(QStringLiteral("b1"), Side::Blue, "infantry", "rifle", 180.0, 100.0);
+    auto armor = makeUnit(QStringLiteral("b2"), Side::Blue, "armor", "ifv", 300.0, 100.0);
+    const QVector<Unit *> all{atgm.get(), infantry.get(), armor.get()};
+    const Battlefield field = emptyField();
+
+    QCOMPARE(TargetSelector::nearest(*atgm, all, field, visible), infantry.get());
+    QCOMPARE(TargetSelector::smart(*atgm, all, field, visible), armor.get());
+}
+
+// 步枪兵：射程内既有坦克也有飞机时，先打唯一能打下的飞机。
+void TestTargeting::smartPrefersAircraftForAntiair() {
+    auto aa = makeUnit(QStringLiteral("r1"), Side::Red, "antiair", "portable", 100.0, 100.0);
+    auto tank = makeUnit(QStringLiteral("b1"), Side::Blue, "tank", "light", 150.0, 100.0);
+    auto plane = makeUnit(QStringLiteral("b2"), Side::Blue, "aircraft", "attacker", 200.0, 100.0);
+    const QVector<Unit *> all{aa.get(), tank.get(), plane.get()};
+    const Battlefield field = emptyField();
+
+    QCOMPARE(TargetSelector::smart(*aa, all, field, visible), plane.get());
+}
+
+// 两个同型号目标：残血的那个优先，即便远一点。
+void TestTargeting::smartPrefersWeakTarget() {
+    auto tank = makeUnit(QStringLiteral("r1"), Side::Red, "tank", "medium", 100.0, 100.0);
+    auto near = makeUnit(QStringLiteral("b1"), Side::Blue, "tank", "medium", 200.0, 100.0);
+    auto far = makeUnit(QStringLiteral("b2"), Side::Blue, "tank", "medium", 260.0, 100.0);
+    far->applyDamage(far->maxHp() * 4 / 5);   // 只剩 20%
+    const QVector<Unit *> all{tank.get(), near.get(), far.get()};
+    const Battlefield field = emptyField();
+
+    QCOMPARE(TargetSelector::smart(*tank, all, field, visible), far.get());
+}
+
+// 打分不会绕过射程：远处高分目标宁可放弃。
+void TestTargeting::smartStillRespectsRange() {
+    auto tank = makeUnit(QStringLiteral("r1"), Side::Red, "tank", "medium", 100.0, 100.0);
+    auto armor = makeUnit(QStringLiteral("b1"), Side::Blue, "armor", "ifv", 900.0, 100.0);
+    const QVector<Unit *> all{tank.get(), armor.get()};
+    const Battlefield field = emptyField();
+
+    QVERIFY(TargetSelector::smart(*tank, all, field, visible) == nullptr);
+}

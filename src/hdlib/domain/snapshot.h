@@ -26,6 +26,9 @@ struct UnitSnapshot {
     double targetX = 0.0;    // 目标位置；即使目标不在快照里也保留
     double targetY = 0.0;
     bool hasTargetPos = false;
+    double moveToX = 0.0;    // AI 当前下达的行进点，观战与回归测试都要用
+    double moveToY = 0.0;
+    bool hasMoveTo = false;
     UnitState state = UnitState::Waiting;
     DeathCause deathCause = DeathCause::None;
     int spawnStep = 0;
@@ -49,4 +52,7 @@ struct Snapshot {
     int blueMines = 0;        // 蓝方占住的矿场数
     bool finished = false;
     Result result = Result::None;
+    // 超时判胜负用的积分：剩余造价 + 矿场×300 + 现金×0.2。
+    int redScore = 0;
+    int blueScore = 0;
 };

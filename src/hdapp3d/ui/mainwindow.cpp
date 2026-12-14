@@ -128,6 +128,27 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnFog->setFixedWidth(132);
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
+        // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1200 ≈ 5 分钟）
+        auto *maxLabel = new QLabel(QString::fromUtf8("上限"), this);
+        maxLabel->setStyleSheet(QStringLiteral("color:#6f8092;font-size:11px;"));
+        m_spinMaxSteps = new QSpinBox(this);
+        m_spinMaxSteps->setRange(200, 20000);
+        m_spinMaxSteps->setSingleStep(100);
+        m_spinMaxSteps->setValue(m_maxSteps);
+        m_spinMaxSteps->setFixedWidth(84);
+        m_spinMaxSteps->setToolTip(QString::fromUtf8("推演步数上限，到点按积分（兵力造价 + 矿场×300 + 现金×0.2）判胜负"));
+        m_spinMaxSteps->setStyleSheet(QStringLiteral(
+            "QSpinBox{background:#0d151d;color:#cfdae6;border:1px solid #22303e;"
+            "border-radius:5px;padding:2px 4px;font-size:12px;}"
+            "QSpinBox::up-button,QSpinBox::down-button{width:14px;background:#16212b;"
+            "border:1px solid #22303e;}"));
+        connect(m_spinMaxSteps, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v){
+            m_maxSteps = v;
+            if (m_runner && !m_runner->finished()) {
+                m_runner->setMaxSteps(v);
+            }
+        });
+        top->addWidget(maxLabel); top->addWidget(m_spinMaxSteps);
         m_chipStep = new StatChip(QString::fromUtf8("步数"), QColor(0x6f,0x8f,0xb0));
         m_chipRed = new StatChip(QString::fromUtf8("红方"), QColor(0xd0,0x4a,0x3a));
         m_chipBlue = new StatChip(QString::fromUtf8("蓝方"), QColor(0x3f,0x78,0xd0));
@@ -337,13 +358,18 @@ void MainWindow::syncLabelOverlay() {
     if (glw == nullptr) { return; }
     const QRect r(glw->mapTo(this, QPoint(0, 0)), glw->size());
     if (m_labelOverlay->geometry() != r) { m_labelOverlay->setGeometry(r); }
+    // 结算牌显示时把标签层压下去，否则悬停卡每帧 raise 会盖在结算牌上面
+    if (m_resultShown) {
+        m_labelOverlay->hide();
+        return;
+    }
     if (!m_labelOverlay->isVisible()) { m_labelOverlay->show(); }
     m_labelOverlay->raise();
     m_labelOverlay->update();
 }
 
 void MainWindow::paintWorldLabels(QPainter &p) {
-    if (m_gl == nullptr) { return; }
+    if (m_gl == nullptr || m_resultShown) { return; }
     auto drawUnitLabel = [&](const UnitSnapshot &u, bool selectedStyle) {
         const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model);
         const QString title = spec ? spec->name : u.type;
@@ -572,6 +598,7 @@ void MainWindow::loadScript(const QString &path) {
         m_scriptEconomy = m_script.economy;
         m_runner.reset(new StepRunner(m_field,m_script));
         m_runner->setSeed(7);
+        m_runner->setMaxSteps(m_maxSteps);
         m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
         if (!m_scriptEconomy && m_btnEcon) {
             m_btnEcon->setLabel(QString::fromUtf8("经济 关"));
@@ -1546,6 +1573,8 @@ void MainWindow::startDeployRun() {
         m_runner->setSeed(7);
         // 没花完的部署预算转成开局现金，战斗中用来买增援
         m_runner->setStartingCash(qMax(0,m_budgetRedLeft),qMax(0,m_budgetBlueLeft));
+        m_runner->setMaxSteps(m_maxSteps);
+        hideResultPanel();
         m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
         m_reinforce=false;
         m_selected.clear();
@@ -1709,6 +1738,14 @@ void MainWindow::refresh() {
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(m_snap.redAlive).arg(m_snap.redCost));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(m_snap.blueAlive).arg(m_snap.blueCost));
         refreshDeployButtons();
+        // 打完就弹结算面板；重开一局时自动收起
+        if (m_snap.finished && !m_resultShown) {
+            showResultPanel(m_snap);
+        } else if (m_snap.finished && m_resultShown && m_resultPanel != nullptr) {
+            m_resultPanel->raise();   // 悬停提示卡每帧都会 raise，这里抢回最上层
+        } else if (!m_snap.finished && m_resultShown) {
+            hideResultPanel();
+        }
     if (m_reinforce && m_budgetLabel) {
             m_budgetLabel->setText(QString::fromUtf8("金钱 红 %1 · 蓝 %2")
                 .arg(m_snap.redCash).arg(m_snap.blueCash));
@@ -1716,8 +1753,108 @@ void MainWindow::refresh() {
         updateInfo();
     }
 
-void MainWindow::updateInfo() {
-        bool found=false;
+// 结算面板：推演结束后盖在战场中央的一块牌子，说明谁赢、凭什么赢。
+// 做成子控件而不是对话框，是为了让用户还能看到背后的战场，截图也好看。
+void MainWindow::buildResultPanel() {
+    if (m_resultPanel != nullptr) {
+        return;
+    }
+    // 挂到窗口上而不是 GL 控件上：GL 自己绘制的悬停信息卡会覆盖子控件，但盖不住兄弟控件
+    auto *panel = new QFrame(this);
+    panel->setObjectName(QStringLiteral("resultPanel"));
+    panel->setStyleSheet(QStringLiteral(
+        "QFrame#resultPanel{background:rgba(9,14,20,252);border:1px solid #2d4256;"
+        "border-radius:10px;}"
+        "QLabel{background:transparent;}"));
+    auto *lay = new QVBoxLayout(panel);
+    lay->setContentsMargins(22, 18, 22, 16);
+    lay->setSpacing(10);
+
+    m_resultTitle = new QLabel(panel);
+    m_resultTitle->setAlignment(Qt::AlignCenter);
+    m_resultTitle->setStyleSheet(QStringLiteral(
+        "color:#f0c15a;font-size:22px;font-weight:bold;letter-spacing:2px;"));
+    lay->addWidget(m_resultTitle);
+
+    m_resultBody = new QLabel(panel);
+    m_resultBody->setTextFormat(Qt::RichText);
+    m_resultBody->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_resultBody->setStyleSheet(QStringLiteral("color:#c8d2dd;font-size:12px;line-height:160%;"));
+    lay->addWidget(m_resultBody);
+
+    auto *close = makeButton(panel, QString(), QString::fromUtf8("继续看战场"));
+    close->setFixedWidth(150);
+    connect(close, &QAbstractButton::clicked, this, [this]{ hideResultPanel(); });
+    lay->addWidget(close, 0, Qt::AlignCenter);
+
+    panel->setFixedWidth(430);
+    panel->hide();
+    m_resultPanel = panel;
+}
+
+void MainWindow::showResultPanel(const Snapshot &snap) {
+    buildResultPanel();
+    if (m_resultPanel == nullptr) {
+        return;
+    }
+    QString title;
+    QString color;
+    if (snap.result == Result::RedWin) {
+        title = QString::fromUtf8("红 方 胜 利");
+        color = QStringLiteral("#e06a5a");
+    } else if (snap.result == Result::BlueWin) {
+        title = QString::fromUtf8("蓝 方 胜 利");
+        color = QStringLiteral("#5a8ae0");
+    } else {
+        title = QString::fromUtf8("平 局");
+        color = QStringLiteral("#8fa3b8");
+    }
+    m_resultTitle->setText(title);
+    m_resultTitle->setStyleSheet(
+        QStringLiteral("color:%1;font-size:22px;font-weight:bold;letter-spacing:2px;").arg(color));
+
+    // 双方战绩对照：兵力 / 造价 / 矿场 / 现金 / 积分 + 结束原因
+    const QString row = QStringLiteral(
+        "<table cellspacing='0' cellpadding='3' width='100%'>"
+        "<tr><td></td><td align='center' style='color:#e06a5a'>红方</td>"
+        "<td align='center' style='color:#5a8ae0'>蓝方</td></tr>"
+        "<tr><td style='color:#7f92a5'>剩余兵力</td><td align='center'>%1</td><td align='center'>%2</td></tr>"
+        "<tr><td style='color:#7f92a5'>剩余造价</td><td align='center'>%3</td><td align='center'>%4</td></tr>"
+        "<tr><td style='color:#7f92a5'>矿场</td><td align='center'>%5</td><td align='center'>%6</td></tr>"
+        "<tr><td style='color:#7f92a5'>现金</td><td align='center'>%7</td><td align='center'>%8</td></tr>"
+        "<tr><td style='color:#7f92a5'>积分</td><td align='center'>%9</td><td align='center'>%10</td></tr>"
+        "</table>");
+    QString text = row.arg(snap.redAlive).arg(snap.blueAlive)
+                       .arg(snap.redCost).arg(snap.blueCost)
+                       .arg(snap.redMines).arg(snap.blueMines)
+                       .arg(snap.redCash).arg(snap.blueCash)
+                       .arg(snap.redScore).arg(snap.blueScore);
+    text += QStringLiteral("<div style='height:6px'></div>"
+                           "<span style='color:#7f92a5'>结束于第 %1 步 · 积分 = 剩余造价 + 矿场×300 + 现金×0.2</span>")
+                .arg(snap.stepNo);
+    if (m_runner && snap.stepNo >= m_maxSteps) {
+        text += QStringLiteral("<br><span style='color:#7f92a5'>到达步数上限，按积分判定</span>");
+    }
+    m_resultBody->setText(text);
+
+    m_resultPanel->adjustSize();
+    // 居中到战场区域（GL 控件在窗口里的位置），而不是整个窗口
+    QRect view = m_gl != nullptr ? m_gl->widget()->geometry() : rect();
+    m_resultPanel->move(view.x() + (view.width() - m_resultPanel->width()) / 2,
+                        view.y() + (view.height() - m_resultPanel->height()) / 2);
+    m_resultPanel->raise();
+    m_resultPanel->show();
+    m_resultShown = true;
+}
+
+void MainWindow::hideResultPanel() {
+    if (m_resultPanel != nullptr) {
+        m_resultPanel->hide();
+    }
+    m_resultShown = false;
+}
+
+void MainWindow::updateInfo() {        bool found=false;
         for (const auto &u : m_snap.units) {
             if (u.id!=m_selected) continue;
             m_card->setUnit(u);

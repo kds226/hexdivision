@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <functional>
 #include <memory>
 #include <vector>
 #include "domain/battlefield.h"
@@ -64,12 +65,14 @@ public:
     void startDebugMode();
     enum class UiMode { Single, Net, Debug };
     void setUiMode(UiMode mode);
+    void setOnBackToCover(std::function<void()> fn) { m_onBackToCover = std::move(fn); }
     void selectFirstUnit();
     void onBoxSelect(const QStringList &ids);
     void focusCameraAt(double domainX, double domainY);
     void moveTest();
     void startDeployRun();
     void applyUiMode();
+    void exitNetLobby();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
@@ -116,6 +119,7 @@ private:
     void beginTargetPick();
     void sendTargetCommand(const QString &targetId);
     UiMode m_uiMode = UiMode::Single;
+    std::function<void()> m_onBackToCover;
     QLabel *m_modeTag=nullptr;
     QLabel *m_maxLabel=nullptr;
     IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr;

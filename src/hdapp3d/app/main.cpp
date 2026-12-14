@@ -84,6 +84,13 @@ int main(int argc,char**argv){
             });
             anim->start(QPropertyAnimation::DeleteWhenStopped);
         });
+        // 联机大厅/等待页按 Esc 或点“返回封面”：清掉联机状态并重新显示封面。
+        w->setOnBackToCover([cover, w] {
+            if (cover == nullptr) return;
+            cover->setGeometry(w->rect());
+            cover->reopen();
+            cover->raise();
+        });
 
         if (!coverShot.isEmpty()) {
             // 只截封面

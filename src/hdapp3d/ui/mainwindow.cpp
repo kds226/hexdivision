@@ -640,7 +640,46 @@ void MainWindow::showNetLobby()
         disconnectNet();
         if (m_netLobby) m_netLobby->hideWaiting();
     });
+    connect(m_netLobby, &NetLobby::exitRequested, this, [this] {
+        exitNetLobby();
+    });
     m_netLobby->setFocus();
+}
+
+// 未正式开战前从联机大厅/等待页退出：断开房间和客户端，清掉联机状态，回到封面。
+void MainWindow::exitNetLobby()
+{
+    disconnectNet();
+    if (m_netLobby) {
+        m_netLobby->hide();
+        m_netLobby->deleteLater();
+        m_netLobby = nullptr;
+    }
+    if (m_timer) m_timer->stop();
+    m_battleStarted = false;
+    m_externalSnapshot = false;
+    m_sideChosen = false;
+    m_deploy = false;
+    m_reinforce = false;
+    m_deps.clear();
+    m_selected.clear();
+    m_selection.clear();
+    if (m_gl) {
+        m_gl->setDeployMode(false);
+        m_gl->setViewSide(Side::Red);
+        m_gl->setFogEnabled(true);
+        m_gl->setLaneGuide(false);
+    }
+    if (m_btnPlay) { m_btnPlay->setEnabled(true); m_btnPlay->setLabel(QString::fromUtf8("开始")); }
+    if (m_btnReset) m_btnReset->setEnabled(true);
+    if (m_btnDeploy) m_btnDeploy->setEnabled(true);
+    if (m_btnAuto) m_btnAuto->setEnabled(true);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(true);
+    if (m_btnExport) m_btnExport->setEnabled(true);
+    setWindowTitle(QString::fromUtf8("3D 战场"));
+    setUiMode(UiMode::Single);
+    refresh();
+    if (m_onBackToCover) m_onBackToCover();
 }
 
 void MainWindow::beginRoomScan()

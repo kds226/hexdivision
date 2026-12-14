@@ -20,6 +20,7 @@ class CoverWindow : public QWidget {
 public:
     enum class Mode { Single, Net, Debug };
     explicit CoverWindow(QWidget *parent = nullptr);
+    void reopen();   // 从联机大厅退出时重新显示封面
 
 signals:
     void modeChosen(CoverWindow::Mode mode);

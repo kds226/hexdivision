@@ -82,6 +82,23 @@ void CoverWindow::resizeEvent(QResizeEvent *event)
     layoutCards();
 }
 
+void CoverWindow::reopen()
+{
+    m_leaving = false;
+    m_emitted = false;
+    m_leaveT = 0.0;
+    m_hint.clear();
+    m_hintLife = 0.0;
+    m_hover = -1;
+    m_time = 0.0;
+    setGraphicsEffect(nullptr);
+    layoutCards();
+    show();
+    raise();
+    setFocus();
+    update();
+}
+
 void CoverWindow::layoutCards()
 {
     const int margin = qMax(46, int(width() * 0.062));

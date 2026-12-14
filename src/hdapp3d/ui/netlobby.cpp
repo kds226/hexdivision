@@ -19,6 +19,8 @@
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
 #include <QMouseEvent>
+#include <QShortcut>
+#include <QKeySequence>
 #include <cmath>
 #include <functional>
 
@@ -212,7 +214,16 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     content->addLayout(rightCol, 4);
     menuOuter->addLayout(content, 1);
 
-    auto *foot = new QLabel(QString::fromUtf8("主机端口自动选择 · 房间自动广播 · 等待对手就位后开局"), m_menuPage);
+    auto *backRow = new QHBoxLayout;
+    auto *backCover = new QPushButton(QString::fromUtf8("← 返回封面（Esc）"), m_menuPage);
+    backCover->setStyleSheet(btnStyle(false));
+    backCover->setCursor(Qt::PointingHandCursor);
+    connect(backCover, &QPushButton::clicked, this, &NetLobby::exitRequested);
+    backRow->addWidget(backCover);
+    backRow->addStretch();
+    menuOuter->addLayout(backRow);
+    menuOuter->addSpacing(8);
+    auto *foot = new QLabel(QString::fromUtf8("主机端口自动选择 · 房间自动广播 · 等待对手就位后开局 · Esc 返回封面"), m_menuPage);
     foot->setStyleSheet("color:#5f7a86;background:transparent;font:11px 'Microsoft YaHei';");
     menuOuter->addWidget(foot);
 
@@ -323,6 +334,16 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     auto *wCancel = new QPushButton(QString::fromUtf8("取消房间"), wcard);
     wCancel->setStyleSheet(btnStyle(false));
     connect(wCancel, &QPushButton::clicked, this, &NetLobby::cancelRequested);
+    auto *wExit = new QPushButton(QString::fromUtf8("退出联机"), wcard);
+    wExit->setStyleSheet(btnStyle(false));
+    connect(wExit, &QPushButton::clicked, this, &NetLobby::exitRequested);
+    auto *wHint = new QLabel(QString::fromUtf8("按 Esc 直接退出联机并返回封面；取消房间会留在本页"), wcard);
+    wHint->setStyleSheet("color:#6f8a96;background:transparent;font:11px 'Microsoft YaHei';");
+    auto *wBtnRow = new QHBoxLayout;
+    wBtnRow->setSpacing(10);
+    wBtnRow->addWidget(wCancel);
+    wBtnRow->addWidget(wExit);
+    wBtnRow->addStretch();
     wv->addWidget(wIndex);
     wv->addWidget(m_waitTitle);
     wv->addWidget(m_waitAddr);
@@ -330,7 +351,8 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     wv->addWidget(m_waitStatus);
     wv->addWidget(m_waitPlayers);
     wv->addSpacing(8);
-    wv->addWidget(wCancel, 0, Qt::AlignLeft);
+    wv->addLayout(wBtnRow);
+    wv->addWidget(wHint);
     wl->addStretch();
     wl->addWidget(wcard, 0, Qt::AlignHCenter);
     wl->addStretch();
@@ -348,8 +370,26 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     });
     m_anim->start();
 
+    // Esc：等待页/主菜单直接退出联机回封面；房间浏览页先返回大厅。
+    auto *esc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    esc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(esc, &QShortcut::activated, this, [this] { handleEscape(); });
+
     resizeEvent(nullptr);
     QTimer::singleShot(120, this, &NetLobby::beginScan);
+}
+
+void NetLobby::handleEscape()
+{
+    if (m_wait && m_wait->isVisible()) {
+        emit exitRequested();
+        return;
+    }
+    if (m_browserPage && m_browserPage->isVisible()) {
+        hideBrowser();
+        return;
+    }
+    emit exitRequested();
 }
 
 void NetLobby::resizeEvent(QResizeEvent *event)

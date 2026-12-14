@@ -15,6 +15,11 @@
 
 ![hexdivision 演示](assets/images/demo.gif)
 
+## 快速启动
+
+- Windows：双击根目录《启动游戏.lnk》（等价于运行 `build/hdapp3d/release/hddivision3d.exe`，Qt 运行库已部署在 exe 同目录）。
+- 联机对战在正式开战前（大厅、房间浏览、等待对手/加入中）按 `Esc` 或点「返回封面」可退出联机并回到封面；等待页另有「退出联机」按钮。
+
 ## 特性
 
 | 模块 | 说明 |

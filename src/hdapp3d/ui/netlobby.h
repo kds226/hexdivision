@@ -21,6 +21,7 @@ signals:
     void hostRequested();
     void joinRequested(const QString &address);
     void cancelRequested();
+    void exitRequested();   // Esc / 返回封面：未开战前退出联机，回到封面
 
 public:
     void showWaitingRoom(const QString &address);
@@ -39,6 +40,7 @@ private:
     void joinSelected();
     void showBrowser();
     void hideBrowser();
+    void handleEscape();
 
     QMovie *m_bgMovie = nullptr;
     QPixmap m_bgFrame;

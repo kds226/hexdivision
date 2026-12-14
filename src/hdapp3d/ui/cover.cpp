@@ -8,8 +8,6 @@
 #include <QTimer>
 #include <QMouseEvent>
 #include <QResizeEvent>
-#include <QMovie>
-#include <QFile>
 #include <QKeyEvent>
 #include <QFontMetrics>
 #include <QtMath>
@@ -45,19 +43,7 @@ CoverWindow::CoverWindow(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     m_mouse = QPointF(640, 400);
-    m_bg.load(asset("images/cover_hero.png"));
-    const QString moviePath = asset("images/cover_loop.gif");
-    if (QFile::exists(moviePath)) {
-        m_movie = new QMovie(moviePath, QByteArray(), this);
-        m_movie->setCacheMode(QMovie::CacheAll);
-        connect(m_movie, &QMovie::frameChanged, this, [this] {
-            m_movieFrame = m_movie->currentPixmap();
-            update();
-        });
-        if (m_movie->isValid()) {
-            m_movie->start();
-        }
-    }
+    m_bg.load(asset("images/cover_rocket_bg.png"));
 
     m_anim = new QTimer(this);
     connect(m_anim, &QTimer::timeout, this, [this] {
@@ -100,47 +86,35 @@ void CoverWindow::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
     drawBackground(p);
-    drawHexGrid(p);
-    drawRadar(p);
-    drawParticles(p);
-    drawTacticalRoutes(p);
     drawFrame(p);
-    drawTitle(p, qMin<qreal>(1.0, m_time / 0.9));
-    drawCards(p, qMin<qreal>(1.0, qMax<qreal>(0.0, (m_time - 0.30) / 0.70)));
+    drawTitle(p, 1.0);
+    drawCards(p, 1.0);
     drawHud(p);
-    drawIntro(p);
     drawTransition(p);
 }
 
 void CoverWindow::drawBackground(QPainter &p)
 {
     p.fillRect(rect(), QColor(6, 12, 18));
-    const QPixmap &source = !m_movieFrame.isNull() ? m_movieFrame : m_bg;
-    if (!source.isNull()) {
-        const qreal intro = qBound<qreal>(0.0, m_time / 2.2, 1.0);
-        const qreal ease = 1.0 - std::pow(1.0 - intro, 3.0);
-        const qreal zoom = (1.18 - 0.18 * ease) * (1.0 + 0.010 * std::sin(m_time * 0.12));
-        const QSize target(qMax(1, int(width() * zoom)), qMax(1, int(height() * zoom)));
-        const QPixmap scaled = source.scaled(target, Qt::KeepAspectRatioByExpanding,
-                                             Qt::SmoothTransformation);
-        const qreal px = (m_mouse.x() / qMax(1, width()) - 0.5) * 16.0;
-        const qreal py = (m_mouse.y() / qMax(1, height()) - 0.5) * 10.0;
-        const int sx = qBound(0, (scaled.width() - width()) / 2 + int(px), qMax(0, scaled.width() - width()));
-        const int sy = qBound(0, (scaled.height() - height()) / 2 + int(py), qMax(0, scaled.height() - height()));
+    if (!m_bg.isNull()) {
+        const QPixmap scaled = m_bg.scaled(size(), Qt::KeepAspectRatioByExpanding,
+                                           Qt::SmoothTransformation);
+        const int sx = (scaled.width() - width()) / 2;
+        const int sy = (scaled.height() - height()) / 2;
         p.drawPixmap(0, 0, scaled, sx, sy, width(), height());
     }
 
     // 左侧压暗，保证标题可读；右下角保留亮部
     QLinearGradient left(0, 0, width(), 0);
-    left.setColorAt(0.0, QColor(4, 9, 13, 238));
-    left.setColorAt(0.42, QColor(4, 9, 13, 196));
-    left.setColorAt(0.70, QColor(4, 9, 13, 70));
-    left.setColorAt(1.0, QColor(4, 9, 13, 118));
+    left.setColorAt(0.0, QColor(4, 9, 13, 170));
+    left.setColorAt(0.42, QColor(4, 9, 13, 115));
+    left.setColorAt(0.70, QColor(4, 9, 13, 30));
+    left.setColorAt(1.0, QColor(4, 9, 13, 72));
     p.fillRect(rect(), left);
     QLinearGradient down(0, 0, 0, height());
-    down.setColorAt(0.0, QColor(3, 8, 12, 160));
-    down.setColorAt(0.55, QColor(3, 8, 12, 30));
-    down.setColorAt(1.0, QColor(2, 6, 10, 225));
+    down.setColorAt(0.0, QColor(3, 8, 12, 100));
+    down.setColorAt(0.55, QColor(3, 8, 12, 10));
+    down.setColorAt(1.0, QColor(2, 6, 10, 175));
     p.fillRect(rect(), down);
     QLinearGradient tint(width() * 0.25, 0, width(), height() * 0.7);
     tint.setColorAt(0.0, QColor(20, 70, 66, 0));

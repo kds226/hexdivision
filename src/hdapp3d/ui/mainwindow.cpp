@@ -53,26 +53,24 @@ namespace {
 // 方形战场：2000 × 2000 个领域坐标，红方在左上角、蓝方在右下角，
 // 三处矿场落在两角连线的中垂线上，双方到任一矿场的路程相等。
 constexpr int kGridCount = 50;          // 每边 50 个网格，与 terrain::kCells 一致
-constexpr double kGridStep = 60.0;      // 每格 60 个领域单位
-constexpr double kMapMin = 30.0;
-constexpr double kMapMax = 2970.0;
-constexpr double kHalfLine = 1500.0;    // 中线，增援投放仍按半场判定
+constexpr double kGridStep = 40.0;      // 每格 40 个领域单位
+constexpr double kMapMin = 20.0;        // 网格中心的最小坐标
+constexpr double kMapMax = 1980.0;      // 网格中心的最大坐标
+constexpr double kHalfLine = 1000.0;    // 中线，增援投放仍按半场判定
+constexpr double kCornerZone = 600.0;   // 角落部署区边长
 
-// 原版地图在中央 500..2500；两角部署区围绕原基地展开。
-constexpr double kDeployA = 500.0;
-constexpr double kDeployB = 1100.0;
-
-// 领域 3000×3000 ↔ 世界 900×900：世界坐标 = 领域 * 0.3 - 450。
-constexpr double kWorldPerDomain = 0.3;
+// 领域 2000×2000 ↔ 世界 600×600：世界坐标 = 领域 * 0.3 - 300。
+// 全程序只保留这一处换算，避免「鼠标指的格子、亮起来的格子、落下去的格子」三套坐标系。
+constexpr double kWorldPerDomain = 600.0 / 2000.0;
 
 QVector3D domainToWorld(double x, double y) {
-    return QVector3D(float(x * kWorldPerDomain - 450.0), 0.0f,
-                     float(y * kWorldPerDomain - 450.0));
+    return QVector3D(float(x * kWorldPerDomain - 300.0), 0.0f,
+                     float(y * kWorldPerDomain - 300.0));
 }
 
 Vec2 worldToDomain(const QVector3D &w) {
-    return Vec2{(double(w.x()) + 450.0) / kWorldPerDomain,
-                (double(w.z()) + 450.0) / kWorldPerDomain};
+    return Vec2{(double(w.x()) + 300.0) / kWorldPerDomain,
+                (double(w.z()) + 300.0) / kWorldPerDomain};
 }
 
 // 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
@@ -80,11 +78,10 @@ bool inDeployCorner(Side side, double x, double y) {
     if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
         return false;
     }
-    const double lo = kDeployA, hi = kDeployB;
     if (side == Side::Red) {
-        return x >= lo && x <= hi && y >= lo && y <= hi;
+        return x <= kCornerZone && y <= kCornerZone;
     }
-    return x >= 3000.0 - hi && x <= 3000.0 - lo && y >= 3000.0 - hi && y <= 3000.0 - lo;
+    return x >= kHalfLine * 2.0 - kCornerZone && y >= kHalfLine * 2.0 - kCornerZone;
 }
 }  // namespace
 
@@ -336,7 +333,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_gl->setOnBoxSelect([this](const QStringList &ids){ onBoxSelect(ids); });
         m_gl->setOnTogglePlay([this]{ togglePlay(); });
         m_gl->setViewSide(Side::Red);
-        m_gl->setCameraZoom(110.0f);
+        m_gl->setCameraZoom(95.0f);
         m_gl->widget()->setFocusPolicy(Qt::StrongFocus);
         if (m_mini) m_mini->setOnFocus([this](double dx,double dy){ focusCameraAt(dx,dy); });
         m_gl->setFogEnabled(true);
@@ -582,7 +579,7 @@ static void sanitizeSpawns(QVector<ScriptUnit> &units, Battlefield &field) {
 }
 
 void MainWindow::loadScript(const QString &path) {
-        m_field=Battlefield(3000.0,3000.0);
+        m_field=Battlefield(2000.0,2000.0);
         registerMapObstacles(m_field);
         // 矿场属于地图本身，与障碍物一起注册（领域层 + 渲染层各存一份）
         registerMapMines(m_field,m_gl);
@@ -732,8 +729,8 @@ void MainWindow::startNetJoin(const QString &addr)
     m_battleStarted = true;
     if (m_gl) {
         m_gl->setViewSide(Side::Blue);
-        m_gl->focusAt(domainToWorld(2200.0, 2200.0));
-        m_gl->setCameraZoom(110.0f);
+        m_gl->focusAt(domainToWorld(1600.0, 1600.0));
+        m_gl->setCameraZoom(80.0f);
     }
     joinAt(addr);
     if (m_btnDeploy) m_btnDeploy->setEnabled(false);
@@ -906,8 +903,8 @@ void MainWindow::openSideMenu() {
     menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
                        "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
                        "QMenu::item:selected{background:#1d3346;}");
-    QAction *red = menu.addAction(QString::fromUtf8("红方　西北基地部署区"));
-    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　东南基地部署区"));
+    QAction *red = menu.addAction(QString::fromUtf8("红方　左上部署区"));
+    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　右下部署区"));
     QAction *picked = menu.exec(QCursor::pos());
     if (picked == nullptr) return;
     const Side s = (picked == red) ? Side::Red : ((picked == blue) ? Side::Blue : m_depSide);
@@ -1089,9 +1086,9 @@ void MainWindow::setDeploySide(Side s) {
 // 把镜头挪到当前部署方的角落，省得进去以后找不到自己的部署区
 void MainWindow::focusDeployZone() {
     if (!m_gl) return;
-    const double cx = (m_depSide==Side::Red) ? 800.0 : 2200.0;
+    const double cx = (m_depSide==Side::Red) ? 320.0 : 1680.0;
     m_gl->focusAt(domainToWorld(cx, cx));
-    m_gl->setCameraZoom(110.0f);
+    m_gl->setCameraZoom(80.0f);
 }
 
 void MainWindow::autoDeploy() {
@@ -1230,7 +1227,7 @@ void MainWindow::debugEnterReinforce() {
     if (!m_reinforce) toggleReinforce();
     if (m_gl) {
         m_gl->focusAt(domainToWorld(520.0, 780.0));
-        m_gl->setCameraZoom(190.0f);
+        m_gl->setCameraZoom(150.0f);
     }
     // 走一遍真实投放路径（和点击地图同一入口），顺带验证金钱扣减与战报
     onGroundClick(domainToWorld(620.0, 900.0));
@@ -1345,7 +1342,7 @@ void MainWindow::updateDeployHint() {
             m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
                 .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash));
         } else {
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方西北、蓝方东南）的绿色网格内点击放置，右键删除；放好后点「开战」")
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
                 .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
         }
         m_deployHint->adjustSize();
@@ -1366,7 +1363,7 @@ void MainWindow::onGroundClick(const QVector3D &g) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在%1</span>")
                 .arg(m_reinforce
                          ? (rightHalf?QString::fromUtf8("蓝方半场"):QString::fromUtf8("红方半场"))
-                         : (rightHalf?QString::fromUtf8("蓝方东南基地部署区"):QString::fromUtf8("红方西北基地部署区"))));
+                         : (rightHalf?QString::fromUtf8("蓝方右下角部署区"):QString::fromUtf8("红方左上角部署区"))));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {

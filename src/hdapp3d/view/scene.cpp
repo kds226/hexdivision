@@ -5071,12 +5071,12 @@ void registerMapObstacles(Battlefield &field) {
 }
 
 void registerMapMines(Battlefield &field, BattleScene *scene) {
-    // 三处矿场围绕中央河湾：河心洲一处，红岸/蓝岸各一处。
-    // 双方各守岸矿、争河心洲；岸矿离河湾近，交火会自然围绕中央展开。
+    // 三处矿场不共线：中央高台一处，红方西侧果园一处，蓝方东侧干地一处。
+    // 红蓝到家矿距离接近，到中央矿距离接近，但三处地形完全不同。
     static const struct { double x, y, r; } kMines[] = {
-        {1500.0, 1500.0, 150.0},
-        {1100.0, 2067.0, 150.0},
-        {1900.0, 933.0, 150.0},
+        {1600.0, 1600.0, 150.0},   // 中央高台（世界 30,30）
+        {1000.0, 2167.0, 150.0},   // 红岸果园（世界 -150,200）
+        {2200.0, 1100.0, 150.0},   // 蓝岸干地（世界 210,-120）
     };
     const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     QVector<MineField> mines;

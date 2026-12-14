@@ -61,6 +61,10 @@ int main(int argc,char**argv){
         cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
             if (mode == CoverWindow::Mode::Ai) return;
+            if (mode == CoverWindow::Mode::Net) {
+                w->showNetLobby();
+                cover->raise();
+            }
             auto *effect = new QGraphicsOpacityEffect(cover);
             effect->setOpacity(1.0);
             cover->setGraphicsEffect(effect);
@@ -72,11 +76,7 @@ int main(int argc,char**argv){
             QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w, mode]{
                 cover->hide();
                 cover->setGraphicsEffect(nullptr);
-                if (mode == CoverWindow::Mode::Net) {
-                    w->showNetLobby();
-                } else {
-                    w->setFocus();
-                }
+                w->setFocus();
             });
             anim->start(QPropertyAnimation::DeleteWhenStopped);
         });

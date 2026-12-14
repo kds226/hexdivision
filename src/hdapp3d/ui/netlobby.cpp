@@ -1,5 +1,6 @@
 #include "ui/netlobby.h"
 #include "net/discovery.h"
+#include "core/assets.h"
 
 #include <QPainter>
 #include <QLinearGradient>
@@ -12,17 +13,20 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QStyle>
+#include <QMovie>
+#include <QPainterPath>
 
 namespace {
 QString btnStyle(bool primary = false)
 {
     return primary
-        ? "QPushButton{background:#8d6a32;color:#f4e6c8;border:1px solid #d2ae72;"
+        ? "QPushButton{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+          "stop:0 #8d6a32,stop:1 #b18442);color:#f7edda;border:1px solid #e2bc76;"
           "border-radius:6px;padding:11px 22px;font:600 14px 'Microsoft YaHei';}"
-          "QPushButton:hover{background:#a17a38;}"
-        : "QPushButton{background:#101f29;color:#cfe0e6;border:1px solid #345263;"
+          "QPushButton:hover{background:#c39a50;color:#fff8e8;}"
+        : "QPushButton{background:rgba(12,28,36,230);color:#cfe0e6;border:1px solid #3d5f70;"
           "border-radius:6px;padding:10px 18px;font:13px 'Microsoft YaHei';}"
-          "QPushButton:hover{background:#18303d;border-color:#5b8ea3;}";
+          "QPushButton:hover{background:#193540;border-color:#7cb3c2;}";
 }
 }
 
@@ -30,7 +34,17 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     setFocusPolicy(Qt::StrongFocus);
-    setStyleSheet("QLabel{background:transparent;}");
+    setStyleSheet("NetLobby{background:#071018;} QLabel{background:transparent;}"
+                  "QFrame#netCard{background:rgba(7,19,25,235);border:1px solid #35525f;"
+                  "border-left:4px solid #d8b26a;border-radius:10px;}");
+    m_bgMovie = new QMovie(asset("images/cover_loop.gif"), QByteArray(), this);
+    if (m_bgMovie->isValid()) {
+        connect(m_bgMovie, &QMovie::frameChanged, this, [this] {
+            m_bgFrame = m_bgMovie->currentPixmap();
+            update();
+        });
+        m_bgMovie->start();
+    }
 
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(84, 62, 84, 52);
@@ -40,9 +54,15 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     eyebrow->setStyleSheet("color:#62c6d8;background:transparent;font:600 11px 'Microsoft YaHei';letter-spacing:1px;");
     outer->addWidget(eyebrow);
 
-    auto *title = new QLabel(QString::fromUtf8("联机对战"), this);
-    title->setStyleSheet("color:#f0d29a;background:transparent;font:700 36px 'Microsoft YaHei';");
+    auto *title = new QLabel(QString::fromUtf8("HEX DIVISION  /  联机对战"), this);
+    title->setStyleSheet("color:#f0d29a;background:transparent;font:700 34px 'Microsoft YaHei';"
+                         "letter-spacing:1px;");
     outer->addWidget(title);
+    auto *rule = new QFrame(this);
+    rule->setFixedHeight(1);
+    rule->setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+                        "stop:0 #d8b26a,stop:0.55 #d8b26a,stop:1 transparent);border:none;");
+    outer->addWidget(rule);
 
     auto *sub = new QLabel(QString::fromUtf8("创建房间后自动广播；同一局域网下点「扫描」即可发现并加入。"), this);
     sub->setStyleSheet("color:#8fa8b3;background:transparent;font:13px 'Microsoft YaHei';");
@@ -53,7 +73,7 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
 
     auto makePanel = [&](const QString &heading) {
         auto *panel = new QFrame(this);
-        panel->setStyleSheet("QFrame{background:rgba(8,20,27,230);border:1px solid #294251;border-radius:10px;}");
+        panel->setObjectName("netCard");
         auto *v = new QVBoxLayout(panel);
         v->setContentsMargins(22, 20, 22, 20);
         v->setSpacing(12);
@@ -169,14 +189,33 @@ void NetLobby::joinSelected()
 void NetLobby::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    if (!m_bgFrame.isNull()) {
+        const QPixmap scaled = m_bgFrame.scaled(size(), Qt::KeepAspectRatioByExpanding,
+                                                Qt::SmoothTransformation);
+        const int sx = (scaled.width() - width()) / 2;
+        const int sy = (scaled.height() - height()) / 2;
+        p.drawPixmap(0, 0, scaled, sx, sy, width(), height());
+    }
     QLinearGradient g(0, 0, width(), height());
-    g.setColorAt(0.0, QColor(4, 10, 14));
-    g.setColorAt(0.55, QColor(7, 18, 24));
-    g.setColorAt(1.0, QColor(10, 26, 31));
+    g.setColorAt(0.0, QColor(3, 8, 12, 220));
+    g.setColorAt(0.55, QColor(4, 12, 17, 165));
+    g.setColorAt(1.0, QColor(3, 10, 14, 210));
     p.fillRect(rect(), g);
+    QLinearGradient left(0, 0, width(), 0);
+    left.setColorAt(0.0, QColor(3, 8, 12, 210));
+    left.setColorAt(0.55, QColor(3, 8, 12, 80));
+    left.setColorAt(1.0, QColor(3, 8, 12, 120));
+    p.fillRect(rect(), left);
     p.setPen(QPen(QColor(78, 140, 155, 30), 1.0));
     for (int x = 0; x < width(); x += 56) p.drawLine(x, 0, x, height());
     for (int y = 0; y < height(); y += 56) p.drawLine(0, y, width(), y);
+    p.setPen(QPen(QColor(216, 178, 106, 110), 1.0));
+    const int m = 38;
+    p.drawLine(m, m + 22, m, m); p.drawLine(m, m, m + 22, m);
+    p.drawLine(width() - m - 22, m, width() - m, m); p.drawLine(width() - m, m, width() - m, m + 22);
+    p.drawLine(m, height() - m - 22, m, height() - m); p.drawLine(m, height() - m, m + 22, height() - m);
+    p.drawLine(width() - m - 22, height() - m, width() - m, height() - m);
+    p.drawLine(width() - m, height() - m, width() - m, height() - m - 22);
     QRadialGradient v(rect().center(), qMax(width(), height()) * 0.72);
     v.setColorAt(0.55, QColor(0, 0, 0, 0));
     v.setColorAt(1.0, QColor(0, 0, 0, 180));

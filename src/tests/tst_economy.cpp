@@ -192,7 +192,7 @@ void TestEconomy::oneSidedMineIsOwned() {
     QCOMPARE(runner.cash(Side::Red), 2);
 }
 
-// 采矿队波次：三路各一支；阵亡后该路冷却 30 秒（120 步）补一支；不花钱、不重复生成。
+// 采矿队波次：三路各一支；阵亡后该路冷却 10 秒（40 步）补一支；不花钱、不重复生成。
 void TestEconomy::minerWavesRespawnPerLane() {
     Battlefield f(2000.0, 2000.0);
     QVector<MineField> mines;

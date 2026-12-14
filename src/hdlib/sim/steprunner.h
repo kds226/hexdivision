@@ -107,7 +107,7 @@ public:
     }
     void setManualSide(Side side) { setAiSideEnabled(side, false); }
     // 采矿队按路自动往返；阵亡后每路单独冷却，冷却结束补一支，不花经济、不重复生成。
-    static constexpr int kMinerRespawnSteps = 120;   // 4 步/秒 → 30 秒
+    static constexpr int kMinerRespawnSteps = 40;    // 4 步/秒 → 10 秒
     void setMinerWavesEnabled(bool on);
     bool aiSideEnabled(Side side) const { return m_aiEnabled && m_aiSide[side == Side::Red ? 0 : 1]; }
 

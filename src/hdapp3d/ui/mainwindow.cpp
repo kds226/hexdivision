@@ -2070,7 +2070,7 @@ void MainWindow::applyUiMode() {
     if (m_modeHint) {
         if (single) {
             m_modeHint->setText(m_sideChosen
-                ? QString::fromUtf8("单人：己方作战单位开局静止，右键地面/改向，开火自动；采矿队自动去矿场、阵亡后每路 30 秒补员；对手 AI 行动")
+                ? QString::fromUtf8("单人：己方作战单位开局静止，右键地面/改向，开火自动；采矿队自动去矿场、阵亡后每路 10 秒补员；对手 AI 行动")
                 : QString::fromUtf8("请在选方界面选择红方或蓝方"));
         } else if (net) {
             if (m_netDeploy && !m_battleStarted && !m_netDeploySent) {
@@ -2084,7 +2084,7 @@ void MainWindow::applyUiMode() {
             } else if (m_netClient && m_netDeploySent && !m_battleStarted) {
                 m_modeHint->setText(QString::fromUtf8("联机：蓝方部署已发送，等待主机开战"));
             } else if (m_battleStarted) {
-                m_modeHint->setText(QString::fromUtf8("联机对战：双方作战单位手操移动（右键/改向），开火自动；采矿队自动往返、每路 30 秒补员；断开可退出"));
+                m_modeHint->setText(QString::fromUtf8("联机对战：双方作战单位手操移动（右键/改向），开火自动；采矿队自动往返、每路 10 秒补员；断开可退出"));
             } else {
                 m_modeHint->setText(QString::fromUtf8("开房 / 加入后双方各自手动部署己方单位；开战前按 Esc 返回封面"));
             }
@@ -2220,7 +2220,7 @@ void MainWindow::startDeployRun() {
         } else if (m_uiMode == UiMode::Net) {
             m_runner->setAiEnabled(false);
         }
-        m_runner->setMinerWavesEnabled(true);   // 三路采矿队自动往返 + 阵亡后每路 30 秒补员
+        m_runner->setMinerWavesEnabled(true);   // 三路采矿队自动往返 + 阵亡后每路 10 秒补员
         hdTrace(QString("new runner %1 units=%2").arg(quintptr(m_runner.get()), 0, 16)
                     .arg(m_runner->snapshot().units.size()));
         // 这里就换了一套单位（id 会重排），旧 id 快照必须现在清；
@@ -2267,9 +2267,9 @@ void MainWindow::startDeployRun() {
                     .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
         if (m_log) {
             if (m_uiMode == UiMode::Single) {
-                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>己方作战单位开局静止：右键地面移动、或用「改向 / 待命 / 指定目标」；索敌与开火自动（固定火箭炮需手动指定目标）。采矿队自动前往三路矿场，每路最多 1 支，阵亡后该路 30 秒补员、不耗经济。</span>"));
+                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>己方作战单位开局静止：右键地面移动、或用「改向 / 待命 / 指定目标」；索敌与开火自动（固定火箭炮需手动指定目标）。采矿队自动前往三路矿场，每路最多 1 支，阵亡后该路 10 秒补员、不耗经济。</span>"));
             } else if (m_uiMode == UiMode::Net) {
-                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>联机对战：双方作战单位都由玩家手动移动（右键地面 / 改向 / 待命），索敌与开火自动；采矿队自动往返，阵亡后每路 30 秒补员。</span>"));
+                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>联机对战：双方作战单位都由玩家手动移动（右键地面 / 改向 / 待命），索敌与开火自动；采矿队自动往返，阵亡后每路 10 秒补员。</span>"));
             } else {
                 m_log->append(QString::fromUtf8("<span style='color:#8fa3b8'>调试模式：双方仍由 AI 自动行动，便于观察对局。</span>"));
             }

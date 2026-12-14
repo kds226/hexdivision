@@ -77,7 +77,7 @@ const ModelSpec *specTable() {
 
         // 固定火箭炮：四发一轮、射程覆盖大半战场，只能手动指定目标。
         {QStringLiteral("artillery"), QStringLiteral("rocket"),
-         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 3000.0, 4, 700.0,
+         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 5000.0, 4, 700.0,
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),

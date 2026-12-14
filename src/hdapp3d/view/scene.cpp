@@ -1706,7 +1706,7 @@ public:
         m_targetGoal = QVector3D(world.x(), 0.0f, world.z());
     }
 
-    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(10.0f, zoom, 170.0f); }
+    void setCameraZoom(float zoom) override { m_zoomGoal = qBound(10.0f, zoom, 300.0f); }
 
     QVector3D cameraCenter() const override { return m_target; }
     float cameraHalfHeight() const override { return m_zoom; }
@@ -1917,22 +1917,20 @@ uniform vec3 uCamPos;
 out vec4 FragColor;
 void main(){
   vec2 p = vW.xz;
-  float w = sin(p.x * 1.7 + uTime * 1.9) * 0.5
-          + sin(p.y * 2.3 - uTime * 1.4) * 0.35
-          + sin((p.x + p.y) * 1.1 + uTime * 0.8) * 0.25
-          + sin((p.x - p.y) * 3.7 - uTime * 2.2) * 0.12;
-  vec3 n = normalize(vec3(w * 0.020, 1.0, w * 0.016));
+  float w = sin(p.x * 0.13 + uTime * 0.35) * 0.10
+          + sin(p.y * 0.17 - uTime * 0.28) * 0.07
+          + sin((p.x + p.y) * 0.07 + uTime * 0.16) * 0.05;
+  vec3 n = normalize(vec3(w * 0.004, 1.0, w * 0.003));
   vec3 viewDir = normalize(uCamPos - vW);
-  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-  vec3 deep = vec3(0.028, 0.085, 0.105);
-  vec3 shallow = vec3(0.065, 0.175, 0.195);
-  vec3 col = mix(deep, shallow, 0.55 + 0.12 * w);
-  col = mix(col, uSkyColor * 0.72, 0.10 + 0.30 * fres);
-  float spec = pow(max(dot(reflect(-uSunDir, n), viewDir), 0.0), 220.0);
-  col += uSunColor * spec * 0.35;
+  float fres = pow(1.0 - max(dot(n, viewDir), 0.0), 2.0);
+  vec3 deep = vec3(0.050, 0.115, 0.122);
+  vec3 shallow = vec3(0.115, 0.245, 0.238);
+  vec3 col = mix(deep, shallow, 0.62 + 0.04 * w);
+  col = mix(col, uSkyColor * 0.70, 0.08 + 0.22 * fres);
+  col += uSunColor * 0.012;
   float d = length(vW.xz - uCamPos.xz);
   col = mix(col, uHazeColor, clamp((d - 430.0) / 720.0, 0.0, 0.42));
-  FragColor = vec4(col, 0.94);
+  FragColor = vec4(col, 1.0);
 }
 )");
         m_waterProg.link();
@@ -2661,24 +2659,34 @@ void main(){
             // 矿场标记：贴地圆盘，非部署态也画，让玩家看得见去哪挖矿
             if (!m_mineCenters.empty()) {
                 std::vector<float> mv;
-                const int kSegs = 24;
+                const int kSegs = 36;
                 for (const QVector3D &c : m_mineCenters) {
                     for (int k = 0; k < kSegs; ++k) {
+                        if ((k % 3) != 0) continue;   // 断续矿界，不要跑道圈
                         const float a0 = float(k) * 6.2831853f / float(kSegs);
                         const float a1 = float(k + 1) * 6.2831853f / float(kSegs);
-                        float p[3][2];
-                        projectNd(c.x(), c.z(), p[0]);
+                        float o0[2], o1[2], i0[2], i1[2];
                         projectNd(c.x() + std::cos(a0) * m_mineRadius,
-                                  c.z() + std::sin(a0) * m_mineRadius, p[1]);
+                                  c.z() + std::sin(a0) * m_mineRadius, o0);
                         projectNd(c.x() + std::cos(a1) * m_mineRadius,
-                                  c.z() + std::sin(a1) * m_mineRadius, p[2]);
-                        for (int m = 0; m < 3; ++m) {
-                            mv.push_back(p[m][0]);
-                            mv.push_back(p[m][1]);
+                                  c.z() + std::sin(a1) * m_mineRadius, o1);
+                        projectNd(c.x() + std::cos(a0) * m_mineRadius * 0.88f,
+                                  c.z() + std::sin(a0) * m_mineRadius * 0.88f, i0);
+                        projectNd(c.x() + std::cos(a1) * m_mineRadius * 0.88f,
+                                  c.z() + std::sin(a1) * m_mineRadius * 0.88f, i1);
+                        const float ring[4][2] = {{o0[0],o0[1]},{o1[0],o1[1]},{i1[0],i1[1]},{i0[0],i0[1]}};
+                        for (int m = 0; m < 4; ++m) {
+                            mv.push_back(ring[m][0]);
+                            mv.push_back(ring[m][1]);
+                        }
+                        const float extra[2][2] = {{ring[0][0],ring[0][1]},{ring[2][0],ring[2][1]}};
+                        for (int m = 0; m < 2; ++m) {
+                            mv.push_back(extra[m][0]);
+                            mv.push_back(extra[m][1]);
                         }
                     }
                 }
-                m_overlayProg.setUniformValue("uColor", QVector4D(0.96f, 0.80f, 0.26f, 0.24f));
+                m_overlayProg.setUniformValue("uColor", QVector4D(0.98f, 0.82f, 0.30f, 0.42f));
                 uploadOverlay(mv.data(), int(mv.size()));
                 glDrawArrays(GL_TRIANGLES, 0, int(mv.size() / 2));
             }
@@ -4283,8 +4291,8 @@ private:
         }
 
         // ---- 外围荒地：低频起伏 + 斑驳色，远处交给大气雾 ----
-        const float xs[] = {-900.0f, -620.0f, -430.0f, -350.0f, -300.0f, 300.0f,
-                            350.0f, 430.0f, 620.0f, 900.0f};
+        const float xs[] = {-950.0f, -720.0f, -540.0f, -480.0f, -450.0f, 450.0f,
+                            480.0f, 540.0f, 720.0f, 950.0f};
         const int nxs = int(sizeof(xs) / sizeof(xs[0]));
         // 越往外抬得越高，和远山的山脚接上，地平线不再是刀切一样的一条
         auto groundY = [&](float x, float z) {
@@ -4308,8 +4316,8 @@ private:
             for (int j = 0; j + 1 < nxs; ++j) {
                 const float x0 = xs[i], x1 = xs[i + 1];
                 const float z0 = xs[j], z1 = xs[j + 1];
-                const bool insideX = x0 >= -300.0f && x1 <= 300.0f;
-                const bool insideZ = z0 >= -300.0f && z1 <= 300.0f;
+                const bool insideX = x0 >= terrain::kMinX && x1 <= terrain::kMaxX;
+                const bool insideZ = z0 >= terrain::kMinZ && z1 <= terrain::kMaxZ;
                 if (insideX && insideZ) {
                     continue;
                 }
@@ -4996,7 +5004,7 @@ private:
     QVector3D m_right{1, 0, 0};
     QVector3D m_up{0, 1, 0};
     QVector3D m_sunDir{-0.62f, 0.50f, -0.60f};
-    float m_zoom = 150.0f, m_zoomGoal = 150.0f;
+    float m_zoom = 190.0f, m_zoomGoal = 190.0f;
     float m_yaw = 90.0f, m_yawGoal = 90.0f;
     float m_pitch = 33.0f;
     float m_aspect = 16.0f / 9.0f;
@@ -5066,10 +5074,13 @@ void registerMapObstacles(Battlefield &field) {
         {238.f, 106.f, 54.f}, {-124.f, 104.f, 44.f}, {-238.f, 74.f, 38.f},
         {-232.f, -210.f, 52.f}, {-60.f, -246.f, 62.f}, {150.f, -214.f, 46.f},
         {-196.f, 214.f, 56.f}, {40.f, 250.f, 58.f}, {232.f, 206.f, 44.f},
+        {-392.f, -74.f, 46.f}, {-372.f, 126.f, 50.f}, {-330.f, 286.f, 42.f},
+        {-258.f, -342.f, 46.f}, {-126.f, 392.f, 50.f}, {36.f, 406.f, 46.f},
+        {176.f, 404.f, 40.f}, {326.f, 366.f, 34.f},
     };
     QVector<ForestZone> zones;
     for (const auto &f : forests) {
-        zones.append(ForestZone{Vec2{(f.x + 300.0f) / 0.3, (f.z + 300.0f) / 0.3}, f.r / 0.3});
+        zones.append(ForestZone{Vec2{(f.x + 450.0f) / 0.3, (f.z + 450.0f) / 0.3}, f.r / 0.3});
     }
     field.setForestZones(zones);
 }
@@ -5079,9 +5090,9 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
     // 这条对角线的中垂线上，因此红蓝双方到任一矿场的路程完全相等。
     // 坐标是领域坐标（2000×2000），半径同为 100（= 25 个世界单位）。
     static const struct { double x, y, r; } kMines[] = {
-        {1800.0, 200.0, 100.0},
-        {200.0, 1800.0, 100.0},
-        {1000.0, 1000.0, 100.0},
+        {2300.0, 700.0, 100.0},
+        {700.0, 2300.0, 100.0},
+        {1500.0, 1500.0, 100.0},
     };
     QVector<MineField> mines;
     std::vector<QVector3D> markers;
@@ -5094,7 +5105,7 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
     }
     field.setMineFields(mines);
     if (scene != nullptr) {
-        scene->setMineFields(markers, float(kMines[0].r / terrain::kDomainW * 600.0));
+        scene->setMineFields(markers, float(kMines[0].r * (terrain::kMaxX - terrain::kMinX) / terrain::kDomainW));
     }
 }
 
@@ -5102,12 +5113,12 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
 // 弹药打光的单位开回圈内即补满（结算在 StepRunner::resupplyPass）。
 void registerMapBases(Battlefield &field, BattleScene *scene) {
     const double r = 240.0;
-    field.setBaseArea(Side::Red, Vec2{300.0, 300.0}, r);
-    field.setBaseArea(Side::Blue, Vec2{1700.0, 1700.0}, r);
+    field.setBaseArea(Side::Red, Vec2{800.0, 800.0}, r);
+    field.setBaseArea(Side::Blue, Vec2{2200.0, 2200.0}, r);
     if (scene != nullptr) {
-        scene->setBaseAreas({QVector3D(terrain::worldX(300.0), 0.0f, terrain::worldZ(300.0)),
-                             QVector3D(terrain::worldX(1700.0), 0.0f, terrain::worldZ(1700.0))},
-                            float(r / terrain::kDomainW * 600.0));
+        scene->setBaseAreas({QVector3D(terrain::worldX(800.0), 0.0f, terrain::worldZ(800.0)),
+                             QVector3D(terrain::worldX(2200.0), 0.0f, terrain::worldZ(2200.0))},
+                            float(r * (terrain::kMaxX - terrain::kMinX) / terrain::kDomainW));
     }
 }
 

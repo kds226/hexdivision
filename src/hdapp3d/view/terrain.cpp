@@ -78,6 +78,10 @@ const Village kVillages[] = {
     // 新增两座村子，让南北两条新区域也有建筑与障碍
     {-158.f, -238.f, 70.f, 44.f},
     {176.f, 236.f, 64.f, 42.f},
+    // 三处矿场做成小型矿村：房屋围出矿场，但中心留空放矿场标记
+    {0.f, 0.f, 46.f, 30.f},
+    {240.f, -240.f, 46.f, 30.f},
+    {-240.f, 240.f, 46.f, 30.f},
 };
 const int kVillageCount = int(sizeof(kVillages) / sizeof(kVillages[0]));
 
@@ -120,7 +124,12 @@ float roadCDistance(float x, float z) {
 float roadDistance(float x, float z) {
     const float a = std::fabs(z - roadANearZ(x));
     const float b = std::fabs(x - roadBNearX(z)) * 0.95f;
-    return std::min(a, std::min(b, roadCDistance(x, z)));
+    float d = std::min(a, std::min(b, roadCDistance(x, z)));
+    // 三条矿村支路，把矿场接回主路网
+    d = std::min(d, pointSegmentDistance(x, z, 0.f, 0.f, 68.f, 6.f));
+    d = std::min(d, pointSegmentDistance(x, z, 240.f, -240.f, 240.f, -104.f));
+    d = std::min(d, pointSegmentDistance(x, z, -240.f, 240.f, -240.f, -104.f));
+    return d;
 }
 
 // ---------- 水系 ----------
@@ -146,6 +155,40 @@ float lakeRadial(float x, float z) {
     const float lz = (z - kLakeZ) / kLakeRZ;
     return std::sqrt(lx * lx + lz * lz);
 }
+
+// ---------- 外环浅湖/湿地 ----------
+// 原版 600×600 地图不动，只在地图东北新增外环里铺一大片浅水。
+// 用多个椭圆 + 噪声叠出不规则岸线；水很浅，单位可以涉水，不设障碍和桥。
+
+struct WetBlob { float x, z, rx, rz; };
+const WetBlob kWetBlobs[] = {
+    {360.f, -286.f, 128.f, 105.f},
+    {382.f, -302.f, 86.f, 82.f}, {322.f, -236.f, 72.f, 58.f},
+    {420.f, -392.f, 66.f, 50.f}, {332.f, -382.f, 78.f, 52.f},
+    {272.f, -312.f, 44.f, 52.f}, {400.f, -182.f, 62.f, 48.f},
+    {444.f, -260.f, 40.f, 58.f},
+};
+const int kWetCount = int(sizeof(kWetBlobs) / sizeof(kWetBlobs[0]));
+
+float shallowMask(float x, float z) {
+    float m = 0.0f;
+    for (int i = 0; i < kWetCount; ++i) {
+        const WetBlob &b = kWetBlobs[i];
+        const float dx = (x - b.x) / b.rx;
+        const float dz = (z - b.z) / b.rz;
+        m = std::max(m, std::exp(-(dx * dx + dz * dz) * 1.35f));
+    }
+    m += (fbm(x * 0.032f + 19.0f, z * 0.032f + 7.0f) - 0.5f) * 0.22f;
+    m += (fbm(x * 0.11f + 3.0f, z * 0.11f + 11.0f) - 0.5f) * 0.07f;
+    return m;
+}
+
+bool isShallowWater(float x, float z) {
+    if (x < 230.0f || x > 450.0f || z < -450.0f || z > -90.0f) return false;
+    return shallowMask(x, z) > 0.55f;
+}
+
+float shallowWaterY() { return -0.16f; }
 
 // ---------- 高度场 ----------
 
@@ -225,6 +268,12 @@ float heightImpl(float x, float z) {
         h = lerpf(h, kLakeBase, corridor * 0.92f);
         const float depth = 1.0f - smoothstep(0.58f, 1.02f, r);
         h -= depth * 2.7f;
+    }
+
+    // 外环浅湖：只压出很浅的盆底，水面只到脚踝
+    {
+        const float wet = smoothstep(0.34f, 0.78f, shallowMask(x, z));
+        h = lerpf(h, -0.52f, wet * 0.92f);
     }
 
     return h;
@@ -467,6 +516,40 @@ void buildWater() {
             }
         }
     }
+
+    // 外环浅湖：共享顶点的网格水面，避免逐格拼接产生接缝
+    {
+        const float step = 3.0f;
+        const float x0 = 230.0f, x1 = 450.0f;
+        const float z0 = -450.0f, z1 = -90.0f;
+        const int nx = int((x1 - x0) / step) + 1;
+        const int nz = int((z1 - z0) / step) + 1;
+        const unsigned int base = static_cast<unsigned int>(gWaterVerts.size() / 6);
+        const float y = shallowWaterY();
+        for (int iz = 0; iz < nz; ++iz) {
+            for (int ix = 0; ix < nx; ++ix) {
+                gWaterVerts.push_back(x0 + ix * step);
+                gWaterVerts.push_back(y);
+                gWaterVerts.push_back(z0 + iz * step);
+                gWaterVerts.push_back(0.0f);
+                gWaterVerts.push_back(1.0f);
+                gWaterVerts.push_back(0.0f);
+            }
+        }
+        for (int iz = 0; iz + 1 < nz; ++iz) {
+            for (int ix = 0; ix + 1 < nx; ++ix) {
+                const float cx = x0 + (ix + 0.5f) * step;
+                const float cz = z0 + (iz + 0.5f) * step;
+                if (!isShallowWater(cx, cz)) continue;
+                const unsigned int a = base + iz * nx + ix;
+                const unsigned int b = a + 1;
+                const unsigned int c = a + nx;
+                const unsigned int d = c + 1;
+                gWaterIdx.insert(gWaterIdx.end(), {a, c, b, b, c, d});
+            }
+        }
+    }
+
 }
 
 }  // namespace
@@ -494,7 +577,10 @@ bool isWater(float x, float z) {
     if (std::fabs(z - creekCenterZ(x)) < kCreekHalf) {
         return true;
     }
-    return lakeRadial(x, z) < 0.98f;
+    if (lakeRadial(x, z) < 0.98f) {
+        return true;
+    }
+    return isShallowWater(x, z);
 }
 
 float waterY(float x, float z) {
@@ -506,6 +592,9 @@ float waterY(float x, float z) {
     }
     if (lakeRadial(x, z) < 1.2f) {
         return kLakeBase - 1.1f;
+    }
+    if (isShallowWater(x, z)) {
+        return shallowWaterY();
     }
     return height(x, z);
 }
@@ -598,6 +687,21 @@ QVector3D color(float x, float z) {
     if (sand > 0.0f) {
         col = QVector3D(lerpf(col.x(), 0.505f, sand), lerpf(col.y(), 0.455f, sand),
                         lerpf(col.z(), 0.330f, sand));
+    }
+
+    // 外环浅湖：沙洲、浅水、泥滩
+    {
+        const float m = shallowMask(x, z);
+        const float wet = smoothstep(0.30f, 0.62f, m);
+        if (wet > 0.0f) {
+            const float n = fbm(x * 0.07f + 41.0f, z * 0.07f + 13.0f);
+            const QVector3D mud(0.30f + 0.04f * n, 0.27f + 0.04f * n, 0.17f + 0.03f * n);
+            const QVector3D shallow(0.10f + 0.03f * n, 0.22f + 0.04f * n, 0.21f + 0.03f * n);
+            const QVector3D target = (m > 0.55f) ? shallow : mud;
+            col = QVector3D(lerpf(col.x(), target.x(), wet * 0.9f),
+                            lerpf(col.y(), target.y(), wet * 0.9f),
+                            lerpf(col.z(), target.z(), wet * 0.9f));
+        }
     }
 
     // 水下河床
@@ -838,6 +942,64 @@ void build() {
         }
     }
 
+    // 矿场做成小矿村：房屋、栅栏围在矿场外圈，留出进矿道路
+    {
+        const struct { float x, z; int openDir; } hamlets[] = {
+            {0.f, 0.f, 0},       // 东侧是主路支线
+            {240.f, -240.f, 1},  // 南侧接主路
+            {-240.f, 240.f, 2},  // 北侧接主路
+        };
+        for (const auto &h : hamlets) {
+            for (int k = 0; k < 6; ++k) {
+                const float a = kPi * 2.0f * k / 6.0f + 0.25f;
+                const float cx = std::cos(a), cz = std::sin(a);
+                // 对应方向留出道路入口
+                if ((h.openDir == 0 && cx > 0.55f) ||
+                    (h.openDir == 1 && cz > 0.55f) ||
+                    (h.openDir == 2 && cz < -0.55f)) {
+                    continue;
+                }
+                const float r = 52.0f + rng.range(-5.0f, 10.0f);
+                const float x = h.x + cx * r;
+                const float z = h.z + cz * r;
+                if (isWater(x, z)) continue;
+                const float yaw = std::atan2(h.x - x, h.z - z);
+                addHouse(x, z, rng.range(10.0f, 14.0f), rng.range(7.5f, 10.0f), yaw,
+                         (k % 2 == 0) ? 2 : 5, 0.9f + rng.range(0.0f, 0.15f));
+            }
+            // 矿场主仓/工棚：放在背水、背离路口的一侧，让矿场看起来是矿村
+            {
+                const struct { float x, z; } sheds[] = {
+                    {h.x - 48.f, h.z - 34.f}, {h.x - 42.f, h.z + 34.f},
+                    {h.x + 44.f, h.z + 10.f},
+                };
+                for (const auto &sh : sheds) {
+                    const float x = sh.x + rng.range(-4.0f, 4.0f);
+                    const float z = sh.z + rng.range(-4.0f, 4.0f);
+                    if (isWater(x, z)) continue;
+                    addHouse(x, z, rng.range(17.0f, 22.0f), rng.range(11.0f, 14.0f),
+                             rng.range(-0.35f, 0.35f), (rng.next() < 0.5f) ? 2 : 5,
+                             0.88f + rng.range(0.0f, 0.15f));
+                }
+            }
+            // 矿场围栏，和房子一起把这里读成"矿村"
+            for (int k = 0; k < 14; ++k) {
+                const float a = kPi * 2.0f * k / 14.0f;
+                const float cx = std::cos(a), cz = std::sin(a);
+                if ((h.openDir == 0 && cx > 0.65f) ||
+                    (h.openDir == 1 && cz > 0.65f) ||
+                    (h.openDir == 2 && cz < -0.65f)) {
+                    continue;
+                }
+                const float x = h.x + cx * 52.0f;
+                const float z = h.z + cz * 48.0f;
+                if (isWater(x, z) || !spotFree(x, z, 1.2f)) continue;
+                gPlants.push_back(Plant{9, QVector3D(x, height(x, z), z), a, 5.5f, 1.0f});
+                occupy(x, z, 2.0f);
+            }
+        }
+    }
+
     // 树林：以若干林心做密度场，拒绝采样
     struct Forest {
         float x, z, r, strength;
@@ -850,6 +1012,11 @@ void build() {
         // 南北两条新区域：让角上的出生地不全是空草地
         {-232.f, -210.f, 52.f, 0.9f}, {-60.f, -246.f, 62.f, 0.8f},  {150.f, -214.f, 46.f, 0.7f},
         {-196.f, 214.f, 56.f, 0.85f}, {40.f, 250.f, 58.f, 0.75f},    {232.f, 206.f, 44.f, 0.65f},
+        // 外环林带：补足扩建区纵深，湖岸只留疏林
+        {-392.f, -74.f, 46.f, 0.85f}, {-372.f, 126.f, 50.f, 0.80f},
+        {-330.f, 286.f, 42.f, 0.75f}, {-258.f, -342.f, 46.f, 0.80f},
+        {-126.f, 392.f, 50.f, 0.75f}, {36.f, 406.f, 46.f, 0.70f},
+        {176.f, 404.f, 40.f, 0.65f}, {326.f, 366.f, 34.f, 0.60f},
     };
     const int forestCount = int(sizeof(forests) / sizeof(forests[0]));
 
@@ -1022,15 +1189,35 @@ void build() {
         occupy(x, z, size * 0.3f);
     }
 
+    // 外环浅湖的芦苇、浮草、少量枯树：水面大而浅，植被稀疏，不做成"湖边一圈树"
+    for (int i = 0; i < 2600 && int(gPlants.size()) < 14000; ++i) {
+        const float x = rng.range(230.0f, 450.0f);
+        const float z = rng.range(-450.0f, -90.0f);
+        const float m = shallowMask(x, z);
+        if (m < 0.30f) continue;
+        if (m > 0.55f) {
+            if (rng.next() > 0.42f) continue;
+            const float size = rng.range(1.0f, 2.4f);
+            gPlants.push_back(Plant{rng.next() < 0.6f ? 3 : 4,
+                                    QVector3D(x, height(x, z) + 0.02f, z),
+                                    rng.range(0.0f, 6.28f), size, 0.8f + rng.range(0.0f, 0.3f)});
+        } else {
+            if (rng.next() > 0.35f) continue;
+            const float size = rng.range(2.2f, 4.8f);
+            gPlants.push_back(Plant{11, QVector3D(x, height(x, z), z),
+                                    rng.range(0.0f, 6.28f), size, 0.75f + rng.range(0.0f, 0.3f)});
+        }
+    }
+
     // 远山：边界环。两圈——近坡矮而密，远峰高而疏，中间留一段荒地，
     // 从地图里看出去才有纵深，而不是一堵贴着边界的纸山。
     for (float x = -320.0f; x <= 320.0f; x += 24.0f) {
         for (int side = -1; side <= 1; side += 2) {
-            const float z1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            const float z1 = side * (502.0f + rng.range(0.0f, 46.0f));
             gMountains.push_back(Mountain{QVector3D(x + rng.range(-11.0f, 11.0f), -4.0f, z1),
                                           rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
                                           int(rng.range(0.0f, 1.99f))});
-            const float z2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            const float z2 = side * (620.0f + rng.range(0.0f, 90.0f));
             gMountains.push_back(Mountain{QVector3D(x + rng.range(-26.0f, 26.0f), -4.0f, z2),
                                           rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
                                           int(rng.range(0.0f, 1.99f))});
@@ -1038,11 +1225,11 @@ void build() {
     }
     for (float z = -320.0f; z <= 320.0f; z += 26.0f) {
         for (int side = -1; side <= 1; side += 2) {
-            const float x1 = side * (352.0f + rng.range(0.0f, 46.0f));
+            const float x1 = side * (502.0f + rng.range(0.0f, 46.0f));
             gMountains.push_back(Mountain{QVector3D(x1, -4.0f, z + rng.range(-11.0f, 11.0f)),
                                           rng.range(0.0f, 6.28f), rng.range(28.0f, 46.0f),
                                           int(rng.range(0.0f, 1.99f))});
-            const float x2 = side * (470.0f + rng.range(0.0f, 90.0f));
+            const float x2 = side * (620.0f + rng.range(0.0f, 90.0f));
             gMountains.push_back(Mountain{QVector3D(x2, -4.0f, z + rng.range(-26.0f, 26.0f)),
                                           rng.range(0.0f, 6.28f), rng.range(62.0f, 104.0f),
                                           int(rng.range(0.0f, 1.99f))});

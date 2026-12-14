@@ -32,6 +32,7 @@ class RecordStore;
 class GameServer;
 class LobbyBeacon;
 class NetLobby;
+class ResultPanel;
 
 class MainWindow : public QWidget {
 public:
@@ -164,10 +165,8 @@ private:
     int m_maxSteps = 1200;
     QSpinBox *m_spinMaxSteps = nullptr;
     // 结算面板：推演结束后盖在战场中央，展示双方战绩
-    QFrame *m_resultPanel = nullptr;
+    ResultPanel *m_resultPanel = nullptr;
     QWidget *m_resultDim = nullptr;
-    QLabel *m_resultTitle = nullptr;
-    QLabel *m_resultBody = nullptr;
     bool m_resultShown = false;
     void buildResultPanel();
     void showResultPanel(const Snapshot &snap);

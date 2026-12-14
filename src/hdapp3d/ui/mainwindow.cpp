@@ -26,6 +26,7 @@
 #include "net/server.h"
 #include "net/discovery.h"
 #include "ui/netlobby.h"
+#include "ui/resultpanel.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
 #include "nav/navgrid.h"
@@ -1768,51 +1769,10 @@ void MainWindow::buildResultPanel() {
         "QWidget#resultDim{background:rgba(2,6,9,190);}"));
     m_resultDim->hide();
 
-    auto *panel = new QFrame(this);
-    panel->setObjectName(QStringLiteral("resultPanel"));
-    panel->setStyleSheet(QStringLiteral(
-        "QFrame#resultPanel{background:rgba(5,14,20,250);"
-        "border:1px solid #3d5f70;border-left:3px solid #d8b26a;border-radius:8px;}"
-        "QLabel{background:transparent;}"));
-    auto *lay = new QVBoxLayout(panel);
-    lay->setContentsMargins(28, 22, 28, 20);
-    lay->setSpacing(8);
-
-    auto *kicker = new QLabel(QStringLiteral("// AFTER ACTION REPORT"), panel);
-    kicker->setStyleSheet("color:#5fb8c8;background:transparent;font:600 10px 'Rajdhani';"
-                          "letter-spacing:2px;");
-    lay->addWidget(kicker);
-
-    m_resultTitle = new QLabel(panel);
-    m_resultTitle->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    lay->addWidget(m_resultTitle);
-
-    auto *rule = new QFrame(panel);
-    rule->setFixedHeight(1);
-    rule->setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-                        "stop:0 #d8b26a,stop:0.55 #d8b26a,stop:1 transparent);border:none;");
-    lay->addWidget(rule);
-
-    m_resultBody = new QLabel(panel);
-    m_resultBody->setTextFormat(Qt::RichText);
-    m_resultBody->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    m_resultBody->setStyleSheet(QStringLiteral("color:#c8d2dd;font-size:12px;"));
-    lay->addWidget(m_resultBody);
-
-    auto *close = new QPushButton(QString::fromUtf8("继续看战场  →"), panel);
-    close->setCursor(Qt::PointingHandCursor);
-    close->setStyleSheet(
-        "QPushButton{background:rgba(12,32,40,235);color:#e8d8b8;border:1px solid #7d6238;"
-        "border-radius:4px;padding:9px 20px;font:13px 'Microsoft YaHei';}"
-        "QPushButton:hover{background:#23434e;border-color:#d8b26a;color:#fff1d2;}");
-    connect(close, &QPushButton::clicked, this, [this]{ hideResultPanel(); });
-    lay->addSpacing(4);
-    lay->addWidget(close, 0, Qt::AlignRight);
-
-    panel->setMinimumWidth(520);
-    panel->setMaximumWidth(570);
-    panel->hide();
-    m_resultPanel = panel;
+    m_resultPanel = new ResultPanel(this);
+    m_resultPanel->setFixedSize(1120, 640);
+    m_resultPanel->setContinueCallback([this]{ hideResultPanel(); });
+    m_resultPanel->hide();
 }
 
 void MainWindow::showResultPanel(const Snapshot &snap) {
@@ -1820,63 +1780,14 @@ void MainWindow::showResultPanel(const Snapshot &snap) {
     if (m_resultPanel == nullptr) {
         return;
     }
-    QString title;
-    QString color;
-    if (snap.result == Result::RedWin) {
-        title = QString::fromUtf8("红 方 胜 利");
-        color = QStringLiteral("#e06a5a");
-    } else if (snap.result == Result::BlueWin) {
-        title = QString::fromUtf8("蓝 方 胜 利");
-        color = QStringLiteral("#5a8ae0");
-    } else {
-        title = QString::fromUtf8("平 局");
-        color = QStringLiteral("#8fa3b8");
-    }
-    m_resultTitle->setText(title);
-    m_resultTitle->setStyleSheet(
-        QStringLiteral("color:%1;background:transparent;font:400 38px 'ZCOOL QingKe HuangYou';"
-                       "letter-spacing:4px;").arg(color));
+    m_resultPanel->setResult(snap, m_runner && snap.stepNo >= m_maxSteps);
 
-    // 双方战绩对照：兵力 / 造价 / 矿场 / 现金 / 积分 + 结束原因
-    const QString row = QStringLiteral(
-        "<table cellspacing='0' cellpadding='5' width='100%'>"
-        "<tr><td></td><td align='center' style='color:#e0705e;font-family:Rajdhani;"
-        "font-size:13px;letter-spacing:1px'>RED</td>"
-        "<td align='center' style='color:#6d9bea;font-family:Rajdhani;"
-        "font-size:13px;letter-spacing:1px'>BLUE</td></tr>"
-        "<tr><td style='color:#7f92a5'>剩余兵力</td><td align='center' style='color:#e6dcc8'>%1</td>"
-        "<td align='center' style='color:#e6dcc8'>%2</td></tr>"
-        "<tr><td style='color:#7f92a5'>剩余造价</td><td align='center' style='color:#e6dcc8'>%3</td>"
-        "<td align='center' style='color:#e6dcc8'>%4</td></tr>"
-        "<tr><td style='color:#7f92a5'>矿场</td><td align='center' style='color:#e6dcc8'>%5</td>"
-        "<td align='center' style='color:#e6dcc8'>%6</td></tr>"
-        "<tr><td style='color:#7f92a5'>现金</td><td align='center' style='color:#e6dcc8'>%7</td>"
-        "<td align='center' style='color:#e6dcc8'>%8</td></tr>"
-        "<tr><td style='color:#d8b26a'>积分</td><td align='center' style='color:#f0d29a;"
-        "font-weight:bold'>%9</td><td align='center' style='color:#f0d29a;font-weight:bold'>%10</td></tr>"
-        "</table>");
-    QString text = row.arg(snap.redAlive).arg(snap.blueAlive)
-                       .arg(snap.redCost).arg(snap.blueCost)
-                       .arg(snap.redMines).arg(snap.blueMines)
-                       .arg(snap.redCash).arg(snap.blueCash)
-                       .arg(snap.redScore).arg(snap.blueScore);
-    text += QStringLiteral("<div style='height:8px'></div>"
-                           "<span style='color:#7f92a5;font-size:11px'>结束于第 %1 步 · 积分 = 剩余造价 + 矿场×300 + 现金×0.2</span>")
-                .arg(snap.stepNo);
-    if (m_runner && snap.stepNo >= m_maxSteps) {
-        text += QStringLiteral("<br><span style='color:#c9a86a;font-size:11px'>到达步数上限，按积分判定</span>");
-    }
-    m_resultBody->setText(text);
-
-    m_resultPanel->adjustSize();
-    // 居中到战场区域（GL 控件在窗口里的位置），而不是整个窗口
-    QRect view = m_gl != nullptr ? m_gl->widget()->geometry() : rect();
-    const QRect target(view.x() + (view.width() - m_resultPanel->width()) / 2,
-                        view.y() + (view.height() - m_resultPanel->height()) / 2,
-                        m_resultPanel->width(), m_resultPanel->height());
-
+    // 整块结算牌居中于窗口，先压暗再展开
+    const QSize ps = m_resultPanel->size();
+    const QRect target((width() - ps.width()) / 2, (height() - ps.height()) / 2,
+                       ps.width(), ps.height());
     m_resultShown = true;
-    // 第一步：整个游戏画面变暗
+
     m_resultDim->setGeometry(rect());
     m_resultDim->show();
     m_resultDim->raise();
@@ -1884,28 +1795,27 @@ void MainWindow::showResultPanel(const Snapshot &snap) {
     dimEffect->setOpacity(0.0);
     m_resultDim->setGraphicsEffect(dimEffect);
     auto *dimAnim = new QPropertyAnimation(dimEffect, "opacity", m_resultDim);
-    dimAnim->setDuration(320);
+    dimAnim->setDuration(340);
     dimAnim->setStartValue(0.0);
     dimAnim->setEndValue(1.0);
     dimAnim->setEasingCurve(QEasingCurve::OutCubic);
     dimAnim->start(QPropertyAnimation::DeleteWhenStopped);
 
-    // 第二步：结算牌从中心略微展开并淡入
-    m_resultPanel->setGeometry(target.adjusted(42, 30, -42, -30));
+    m_resultPanel->setGeometry(target.adjusted(86, 46, -86, -46));
     m_resultPanel->show();
     m_resultPanel->raise();
     auto *effect = new QGraphicsOpacityEffect(m_resultPanel);
     effect->setOpacity(0.0);
     m_resultPanel->setGraphicsEffect(effect);
-    QTimer::singleShot(150, this, [this, target] {
+    QTimer::singleShot(160, this, [this, target] {
         if (!m_resultShown || m_resultPanel == nullptr) return;
         auto *opacity = new QPropertyAnimation(m_resultPanel->graphicsEffect(), "opacity", m_resultPanel);
-        opacity->setDuration(460);
+        opacity->setDuration(500);
         opacity->setStartValue(0.0);
         opacity->setEndValue(1.0);
         opacity->setEasingCurve(QEasingCurve::OutCubic);
         auto *expand = new QPropertyAnimation(m_resultPanel, "geometry", m_resultPanel);
-        expand->setDuration(560);
+        expand->setDuration(620);
         expand->setStartValue(m_resultPanel->geometry());
         expand->setEndValue(target);
         expand->setEasingCurve(QEasingCurve::OutCubic);

@@ -31,6 +31,7 @@ HEADERS += \
     ui/widgets.h \
     ui/mainwindow.h \
     ui/netlobby.h \
+    ui/resultpanel.h \
     ui/cover.h
 
 SOURCES += \
@@ -40,6 +41,7 @@ SOURCES += \
     ui/widgets.cpp \
     ui/mainwindow.cpp \
     ui/netlobby.cpp \
+    ui/resultpanel.cpp \
     ui/cover.cpp
 
 HEADERS += view/terrain.h

@@ -2,11 +2,13 @@
 #include <QWidget>
 #include <QPixmap>
 #include <QRect>
+#include <QPointF>
 #include <QString>
 
 class QTimer;
 class QPainter;
 class QMouseEvent;
+class QKeyEvent;
 class QResizeEvent;
 class QEvent;
 
@@ -26,6 +28,8 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void leaveEvent(QEvent *event) override;
 
 private:
@@ -37,12 +41,23 @@ private:
     void drawHud(QPainter &p);
     void drawRadar(QPainter &p);
     void drawParticles(QPainter &p);
+    void drawHexGrid(QPainter &p);
+    void drawFrame(QPainter &p);
+    void drawIntro(QPainter &p);
+    void drawTacticalRoutes(QPainter &p);
+    void drawTransition(QPainter &p);
+    void beginEnter(Mode mode);
 
     QPixmap m_bg;
     QTimer *m_anim = nullptr;
     qreal m_time = 0.0;
     int m_hover = -1;
+    QPointF m_mouse;
     QRect m_cardRect[2];
     QString m_hint;
     qreal m_hintLife = 0.0;
+    bool m_leaving = false;
+    bool m_emitted = false;
+    qreal m_leaveT = 0.0;
+    Mode m_leaveMode = Mode::Single;
 };

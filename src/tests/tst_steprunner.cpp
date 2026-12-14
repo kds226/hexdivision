@@ -216,41 +216,59 @@ void TestStepRunner::aircraftBombsAlongRoute() {
     const LoadResult script = scriptFrom(R"({
       "budget": 4000,
       "units": [
-        {"side": "red",  "type": "aircraft", "model": "attacker", "x": 500, "y": 400, "heading": 0},
-        {"side": "blue", "type": "tank",     "model": "light",    "x": 1100, "y": 400, "heading": 180}
+        {"side": "red",  "type": "tank", "model": "light", "x": 300, "y": 900, "heading": 0},
+        {"side": "blue", "type": "tank", "model": "light", "x": 1100, "y": 400, "heading": 180}
       ]
     })");
     QVERIFY(script.ok);
     StepRunner runner(field(), script);
     runner.setSeed(7);
-    runner.setAiEnabled(false);   // 双方都停住，只验证飞机航线轰炸
+    runner.setAiEnabled(false);   // 蓝方坦克停住，只验证空中打击航线轰炸
+    runner.setStartingCash(0, 0);
 
-    QString aircraftId, tankId;
+    QString tankId;
     for (const UnitSnapshot &u : runner.snapshot().units) {
-        if (u.type == QLatin1String("aircraft")) aircraftId = u.id;
-        else if (u.type == QLatin1String("tank")) tankId = u.id;
+        if (u.type == QLatin1String("tank") && u.side == Side::Blue) tankId = u.id;
     }
-    QVERIFY(!aircraftId.isEmpty() && !tankId.isEmpty());
+    QVERIFY(!tankId.isEmpty());
 
-    Command c;
-    c.id = StepRunner::makeCommandId();
-    c.side = Side::Red;
-    c.unitId = aircraftId;
-    c.type = CmdType::MoveTo;
-    c.pointX = 1500.0;
-    c.pointY = 400.0;
-    QVERIFY(runner.submit(c).accepted);
+    auto strike = [&](double fx, double fy, double tx, double ty) {
+        Command c;
+        c.id = StepRunner::makeCommandId();
+        c.side = Side::Red;
+        c.unitId = QStringLiteral("airstrike");
+        c.type = CmdType::Airstrike;
+        c.pointX = fx; c.pointY = fy;
+        c.point2X = tx; c.point2Y = ty;
+        return runner.submit(c).accepted;
+    };
 
-    bool tankHit = false, bombUsed = false;
-    for (int i = 0; i < 100; ++i) {
+    // 不够钱时指令受理但执行被拒（不扣钱、不出航线）
+    QVERIFY(strike(500, 400, 1500, 400));
+    runner.step();
+    QVERIFY(!runner.snapshot().hasAirstrike);
+    QCOMPARE(runner.cash(Side::Red), 0);
+
+    // 花 300 现金呼叫一架轰炸机，航线穿过蓝方坦克上空
+    runner.setStartingCash(StepRunner::kAirstrikeCost, 0);
+    QVERIFY(strike(500, 400, 1500, 400));
+    bool tankHit = false, sawRoute = false;
+    for (int i = 0; i < 120; ++i) {
         runner.step();
-        for (const UnitSnapshot &u : runner.snapshot().units) {
-            if (u.id == tankId && u.hp < u.maxHp) tankHit = true;
-            if (u.id == aircraftId && u.ammo < u.maxAmmo) bombUsed = true;
+        const Snapshot s = runner.snapshot();
+        if (s.hasAirstrike) {
+            sawRoute = true;
+            QCOMPARE(s.airstrikeFromX, 500.0);
+            QCOMPARE(s.airstrikeToX, 1500.0);
         }
+        for (const UnitSnapshot &u : s.units) {
+            if (u.id == tankId && u.hp < u.maxHp) tankHit = true;
+        }
+        if (i == 2) QCOMPARE(runner.cash(Side::Red), 0);
     }
-    QVERIFY2(tankHit, "飞机沿航线飞过敌方地面单位上空却没有投弹");
-    QVERIFY2(bombUsed, "投弹没有消耗飞机弹药");
+    QVERIFY2(sawRoute, "空中打击期间没有向外广播红色航线");
+    QVERIFY2(tankHit, "轰炸机沿航线飞过敌方地面单位上空却没有投弹");
+    QCOMPARE(runner.cash(Side::Red), 0);
 }
 
 // 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。

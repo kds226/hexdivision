@@ -2960,15 +2960,20 @@ void main(){
                 glDisable(GL_BLEND);
                 // 移动路径提示：从车当前位置出发，把 A* 折线圆滑成曲线，带流动光带与箭头
                 if (!m_orderPath.empty() && !m_orderPathUnitId.isEmpty() &&
-                    m_selection.contains(m_orderPathUnitId)) {
+                    (m_selection.contains(m_orderPathUnitId) || m_orderPathUnitId == QLatin1String("__airstrike__"))) {
                     glEnable(GL_BLEND);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     std::vector<QVector3D> raw;
                     const RenderUnit *mover = nullptr;
                     auto ownerIt = m_ru.constFind(m_orderPathUnitId);
                     if (ownerIt != m_ru.constEnd() && ownerIt.value().alive) { mover = &ownerIt.value(); }
-                    const bool aircraftPath = (mover != nullptr && mover->type == QLatin1String("aircraft"));
-                    if (aircraftPath) {
+                    const bool airStrikePath = (m_orderPathUnitId == QLatin1String("__airstrike__"));
+                    const bool aircraftPath = airStrikePath || (mover != nullptr && mover->type == QLatin1String("aircraft"));
+                    if (airStrikePath) {
+                        // 空中打击：固定红色直线航线（起点→终点），不随单位移动。
+                        raw.push_back(m_orderPath.front());
+                        raw.push_back(m_orderPath.back());
+                    } else if (aircraftPath) {
                         // 空军/无人机：直线跟随当前位置到目标，固定当前高度，不贴地起伏。
                         const float y = mover->pos.y() + 0.55f;
                         raw.push_back(QVector3D(mover->pos.x(), y, mover->pos.z()));

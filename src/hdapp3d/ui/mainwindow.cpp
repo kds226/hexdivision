@@ -165,6 +165,12 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addWidget(m_btnPlay); top->addWidget(m_btnStep); top->addWidget(m_btnReset);
         m_btnFog->setFixedWidth(132);
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
+        m_btnAirstrike = makeButton(this, QString::fromUtf8("✈"), QString::fromUtf8("空中打击 250"));
+        m_btnAirstrike->setFixedWidth(132);
+        m_btnAirstrike->setToolTip(QString::fromUtf8("花 250 现金呼叫一架轰炸机：依次点击航线起点、终点，红色直线航线下方敌方地面单位会被轰炸"));
+        connect(m_btnAirstrike, &QAbstractButton::clicked, this, [this]{ beginAirstrikePick(); });
+        top->addSpacing(6);
+        top->addWidget(m_btnAirstrike);
         m_modeTag = new QLabel(QString::fromUtf8("单人模式"), this);
         m_modeTag->setAlignment(Qt::AlignCenter);
         m_modeTag->setMinimumHeight(30);
@@ -610,7 +616,7 @@ void MainWindow::demoDeploy() {
             // 一次把每个大类都摆一辆，顺带演示「全部兵种都能部署」
             static const struct { const char *type; const char *model; } kShowcase[] = {
                 {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-                {"infantry","rifle"}, {"radar","short"}, {"aircraft","attacker"},
+                {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
                 {"supply","truck"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
@@ -1417,6 +1423,7 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
         if (&c != &cats[0]) menu.addSeparator();   // 分组之间用分隔线，标题在深色样式下容易看不见
         Q_UNUSED(head);
         for (const QString &m : reg.modelsOf(ty)) {
+            if (ty == QLatin1String("aircraft") && m != QLatin1String("uav")) continue;   // 飞机不部署：空中打击按钮呼叫轰炸机
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
             QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
@@ -1431,9 +1438,7 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
             else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测，唯一能发现密林/为远火点亮的单位之一"); }
             else if (ty == QLatin1String("aircraft")) {
-                role = (m == QLatin1String("uav"))
-                    ? QString::fromUtf8("无人机：便宜、视野 200，能发现密林；不攻击")
-                    : QString::fromUtf8("攻击机/轰炸机：右键指定直线航线（红色路径），轰炸航线下方敌方地面单位");
+                role = QString::fromUtf8("无人机：便宜、视野 200，能发现密林；不攻击");
             }
             else if (ty == QLatin1String("supply")) { role = QString::fromUtf8("补给车：靠近友军补满弹药，优先找最缺弹的"); }
             a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
@@ -1843,9 +1848,7 @@ void MainWindow::updateDeployHint() {
         const bool fixedRocket = (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket"));
         const QString rocketTip = fixedRocket
             ? QString::fromUtf8("\n固定火箭炮只能部署在基地圈内；无视野、4 发打完不补弹，靠队友点亮目标")
-            : ((m_selType == QLatin1String("aircraft") && m_selModel != QLatin1String("uav"))
-                ? QString::fromUtf8("\n飞机：选中后右键地面指定直线航线（红色路径）；飞过敌方地面单位上空会投弹，弹药=炸弹数")
-                : QString());
+            : QString();
         if (m_reinforce) {
             const int cash = (m_depSide==Side::Red) ? m_snap.redCash : m_snap.blueCash;
             m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
@@ -1859,6 +1862,50 @@ void MainWindow::updateDeployHint() {
 }
 
 void MainWindow::onGroundClick(const QVector3D &g) {
+        if (m_airstrikePick) {
+            const Vec2 p = worldToDomain(g);
+            if (!m_airstrikeHaveStart) {
+                m_airstrikeStart = p;
+                m_airstrikeHaveStart = true;
+                if (m_deployHint) {
+                    m_deployHint->setText(QString::fromUtf8("空中打击：点击航线终点（右键取消；起点 (%1, %2)）")
+                                              .arg(p.x, 0, 'f', 0).arg(p.y, 0, 'f', 0));
+                    m_deployHint->adjustSize();
+                    m_deployHint->show();
+                }
+                return;
+            }
+            const Vec2 from = m_airstrikeStart;
+            const Vec2 to = p;
+            m_airstrikePick = false;
+            m_airstrikeHaveStart = false;
+            if (m_deployHint) m_deployHint->hide();
+            if (m_gl) m_gl->widget()->unsetCursor();
+            if (std::hypot(to.x - from.x, to.y - from.y) < 150.0) {
+                if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>航线太短（至少 150），已取消空中打击</span>"));
+                return;
+            }
+            const Side side = (m_client && m_client->isAccepted()) ? m_client->side() : m_depSide;
+            Command c;
+            c.id = StepRunner::makeCommandId();
+            c.side = side;
+            c.unitId = QStringLiteral("airstrike");
+            c.type = CmdType::Airstrike;
+            c.pointX = from.x; c.pointY = from.y;
+            c.point2X = to.x; c.point2Y = to.y;
+            if (m_client && m_client->isAccepted()) {
+                m_client->sendCommand(c);
+                if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e0a030'>空中打击指令已发往主机：(%1,%2) → (%3,%4)</span>")
+                    .arg(from.x,0,'f',0).arg(from.y,0,'f',0).arg(to.x,0,'f',0).arg(to.y,0,'f',0));
+            } else if (m_runner) {
+                const CommandReceipt r = m_runner->submit(c);
+                if (m_log) m_log->append(r.accepted
+                    ? QString::fromUtf8("<span style='color:#e0a030'>已呼叫空中打击（花费 %1）：(%2,%3) → (%4,%5)</span>")
+                          .arg(StepRunner::kAirstrikeCost).arg(from.x,0,'f',0).arg(from.y,0,'f',0).arg(to.x,0,'f',0).arg(to.y,0,'f',0)
+                    : QString::fromUtf8("<span style='color:#e06a5a'>空中打击被拒：%1</span>").arg(r.reason));
+            }
+            return;
+        }
         if (!m_deploy && !m_reinforce) return;
         const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         bx=std::floor(bx/kGridStep)*kGridStep+kMapMin;
@@ -1989,7 +2036,49 @@ void MainWindow::focusCameraAt(double domainX, double domainY) {
     m_gl->focusAt(QVector3D(float(domainX*0.3-300.0),0.0f,float(domainY*0.3-180.0)));
 }
 
+// 呼叫空中打击：先检查现金，再进入“点起点 → 点终点”的航线选择；右键或再点按钮取消。
+void MainWindow::beginAirstrikePick()
+{
+    if (m_deploy || !m_battleStarted) {
+        netNote(QString::fromUtf8("开战后才能呼叫空中打击"));
+        return;
+    }
+    if (m_airstrikePick) { cancelAirstrikePick(); return; }
+    const Side side = (m_client && m_client->isAccepted()) ? m_client->side() : m_depSide;
+    const int cash = (side == Side::Red) ? m_snap.redCash : m_snap.blueCash;
+    if (cash < StepRunner::kAirstrikeCost) {
+        if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>金钱不足：空中打击需要 %1，现有 %2</span>")
+                                      .arg(StepRunner::kAirstrikeCost).arg(cash));
+        netNote(QString::fromUtf8("金钱不足：空中打击需要 %1，现有 %2").arg(StepRunner::kAirstrikeCost).arg(cash));
+        return;
+    }
+    m_targeting = false;
+    if (m_gl) {
+        m_gl->setTargetingMode(false);
+        m_gl->widget()->setCursor(Qt::CrossCursor);
+    }
+    if (m_btnTarget) m_btnTarget->setLabel(QString::fromUtf8("指定目标"));
+    m_airstrikePick = true;
+    m_airstrikeHaveStart = false;
+    if (m_deployHint) {
+        m_deployHint->setText(QString::fromUtf8("空中打击（花费 %1）：点击航线起点（右键取消）").arg(StepRunner::kAirstrikeCost));
+        m_deployHint->adjustSize();
+        m_deployHint->show();
+    }
+    netNote(QString::fromUtf8("空中打击：依次点击航线起点、终点，轰炸机将沿红色直线航线轰炸下方敌方地面单位"));
+}
+
+void MainWindow::cancelAirstrikePick()
+{
+    m_airstrikePick = false;
+    m_airstrikeHaveStart = false;
+    if (m_deployHint) m_deployHint->hide();
+    if (m_gl) m_gl->widget()->unsetCursor();
+    netNote(QString::fromUtf8("已取消空中打击"));
+}
+
 void MainWindow::onGroundRightClick(const QVector3D &g) {
+        if (m_airstrikePick) { cancelAirstrikePick(); return; }
         if (!m_deploy) return;
         const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         int best=-1; double bestD=1e18;
@@ -2051,6 +2140,7 @@ void MainWindow::applyUiMode() {
     vis(m_btnReset, single || dbg);
     vis(m_btnFog, true);
     vis(m_btnEcon, true);
+    vis(m_btnAirstrike, single || net);
     vis(m_maxLabel, single || dbg);
     vis(m_spinMaxSteps, single || dbg);
 
@@ -2428,6 +2518,20 @@ void MainWindow::refresh() {
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(m_snap.redAlive).arg(m_snap.redCost));
         if (m_chipBlue) m_chipBlue->setValue(QString("%1 / %2").arg(m_snap.blueAlive).arg(m_snap.blueCost));
         refreshDeployButtons();
+        // 空中打击红色航线（双方都看得到；轰炸机离场后自动消失）
+        if (m_gl) {
+            if (m_snap.hasAirstrike) {
+                QVector3D a = domainToWorld(m_snap.airstrikeFromX, m_snap.airstrikeFromY);
+                QVector3D b = domainToWorld(m_snap.airstrikeToX, m_snap.airstrikeToY);
+                a.setY(terrain::ground(a.x(), a.z()).y() + 0.55f);
+                b.setY(terrain::ground(b.x(), b.z()).y() + 0.55f);
+                m_gl->setOrderPath({a, b}, QStringLiteral("__airstrike__"));
+                m_airstrikeRouteShown = true;
+            } else if (m_airstrikeRouteShown) {
+                m_gl->setOrderPath({}, QString());
+                m_airstrikeRouteShown = false;
+            }
+        }
         // 打完就弹结算面板；重开一局时自动收起
         if (m_snap.finished && !m_resultShown) {
             showResultPanel(m_snap);

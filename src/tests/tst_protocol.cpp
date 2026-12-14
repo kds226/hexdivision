@@ -256,8 +256,9 @@ void TestProtocol::scriptSyncsBetweenClients() {
     QSignalSpy receiverScript(&receiver, &GameClient::scriptReceived);
     sender.connectTo(QStringLiteral("127.0.0.1"), server.serverPort(), Side::Red);
     receiver.connectTo(QStringLiteral("127.0.0.1"), server.serverPort(), Side::Blue);
-    QVERIFY(senderOk.wait(3000));
-    QVERIFY(receiverOk.wait(3000));
+    // 两个客户端几乎同时握手：可能在一个 wait 期间就完成另一个 accepted，改成轮询 spy 计数更稳。
+    QTRY_VERIFY_WITH_TIMEOUT(senderOk.count() > 0, 3000);
+    QTRY_VERIFY_WITH_TIMEOUT(receiverOk.count() > 0, 3000);
 
     const QByteArray script = QByteArray("{\"budget\":2400,\"units\":[]}");
     QVERIFY(sender.sendScript(script));

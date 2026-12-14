@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QMenu>
 #include <QTimer>
 #include <QFile>
@@ -576,6 +577,75 @@ void MainWindow::loadScript(const QString &path) {
         refresh();
     }
 
+void MainWindow::startNetLobby()
+{
+    QMessageBox box(this);
+    box.setWindowTitle(QString::fromUtf8("联机对战"));
+    box.setText(QString::fromUtf8("选择联机方式：主机开房后等待另一台机器加入。"));
+    QPushButton *hostBtn = box.addButton(QString::fromUtf8("开房"), QMessageBox::AcceptRole);
+    QPushButton *joinBtn = box.addButton(QString::fromUtf8("加入"), QMessageBox::ActionRole);
+    box.addButton(QString::fromUtf8("取消"), QMessageBox::RejectRole);
+    box.exec();
+    if (box.clickedButton() == hostBtn) {
+        bool ok = false;
+        const int port = QInputDialog::getInt(this, QString::fromUtf8("开房"),
+            QString::fromUtf8("监听端口"), 45454, 1024, 65535, 1, &ok);
+        if (ok) startNetHost(port);
+    } else if (box.clickedButton() == joinBtn) {
+        bool ok = false;
+        const QString addr = QInputDialog::getText(this, QString::fromUtf8("加入主机"),
+            QString::fromUtf8("主机地址与端口"), QLineEdit::Normal,
+            QStringLiteral("127.0.0.1:45454"), &ok);
+        if (ok && !addr.isEmpty()) startNetJoin(addr);
+    }
+}
+
+void MainWindow::startNetHost(int port)
+{
+    if (m_client != nullptr) { netNote(QString::fromUtf8("已是客户端，不能开房")); return; }
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    m_deploy = false;
+    m_externalSnapshot = false;
+    if (m_gl) m_gl->setViewSide(Side::Red);
+    hostAt(port);
+    if (m_server == nullptr) return;
+    autoDeploy();
+    startDeployRun();
+    if (m_runner) m_runner->setAiEnabled(false);
+    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("进行中"));
+    if (m_gl) m_gl->setFogEnabled(true);
+    if (m_btnSide) m_btnSide->setLabel(QString::fromUtf8("◉ 红方 / 主机"));
+    setWindowTitle(QString::fromUtf8("HD 兵力部署与推演仿真 · 联机主机（红方）"));
+    netNote(QString::fromUtf8("主机已开房：端口 %1，等待蓝方加入").arg(m_server->serverPort()));
+    qInfo("net host started port=%d", port);
+}
+
+void MainWindow::startNetJoin(const QString &addr)
+{
+    if (m_server != nullptr) { netNote(QString::fromUtf8("已是主机，不能加入")); return; }
+    m_sideChosen = true;
+    m_depSide = Side::Blue;
+    m_deploy = false;
+    m_externalSnapshot = false;
+    m_battleStarted = true;
+    if (m_gl) {
+        m_gl->setViewSide(Side::Blue);
+        m_gl->focusAt(domainToWorld(1600.0, 1600.0));
+        m_gl->setCameraZoom(80.0f);
+    }
+    joinAt(addr);
+    if (m_btnDeploy) m_btnDeploy->setEnabled(false);
+    if (m_btnAuto) m_btnAuto->setEnabled(false);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(false);
+    if (m_btnExport) m_btnExport->setEnabled(false);
+    if (m_btnPlay) { m_btnPlay->setEnabled(false); m_btnPlay->setLabel(QString::fromUtf8("联机中")); }
+    if (m_btnReset) m_btnReset->setEnabled(false);
+    setWindowTitle(QString::fromUtf8("HD 兵力部署与推演仿真 · 联机客户端（蓝方）"));
+    netNote(QString::fromUtf8("正在加入主机 %1，本端为蓝方").arg(addr));
+    qInfo("net join %s", qPrintable(addr));
+}
+
 void MainWindow::hostAt(int port) {
     if (m_server != nullptr) return;
     m_server=new GameServer(this);
@@ -594,7 +664,9 @@ void MainWindow::joinAt(const QString &addr) {
     if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
     m_client=new GameClient(this);
     connect(m_client,&GameClient::accepted,this,[this]{
+        if (m_gl) m_gl->setViewSide(m_client->side());
         netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+        qInfo("net client accepted side=%d", int(m_client->side()));
     });
     connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
     connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
@@ -626,7 +698,9 @@ void MainWindow::joinGame() {
     if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
     if (m_client==nullptr) m_client=new GameClient(this);
     connect(m_client,&GameClient::accepted,this,[this]{
+        if (m_gl) m_gl->setViewSide(m_client->side());
         netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+        qInfo("net client accepted side=%d", int(m_client->side()));
     });
     connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
     connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
@@ -651,7 +725,12 @@ void MainWindow::netNote(const QString &message) {
 }
 
 void MainWindow::applyRemoteSnapshot(const Snapshot &snap) {
+    QFile f("E:/hexdivision/_work/net_client_snaps.txt");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        QTextStream(&f) << "client snap " << snap.stepNo << " units " << snap.units.size() << "\n";
+    }
     m_viewSnap=snap; m_externalSnapshot=true;
+    if (m_client && m_gl) m_gl->setViewSide(m_client->side());
     refresh();
 }
 
@@ -679,6 +758,14 @@ void MainWindow::replayLast() {
 
 // 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
 void MainWindow::refreshDeployButtons() {
+    if (m_client != nullptr) {
+        if (m_btnDeploy) { m_btnDeploy->setEnabled(false); m_btnDeploy->setLabel(QString::fromUtf8("联机")); }
+        if (m_btnAuto) m_btnAuto->setEnabled(false);
+        if (m_btnClearDep) m_btnClearDep->setEnabled(false);
+        if (m_btnExport) m_btnExport->setEnabled(false);
+        if (m_btnSide) m_btnSide->setLabel(QString::fromUtf8("◎ 蓝方 / 联机"));
+        return;
+    }
     const bool inBattle = m_battleStarted && m_runner && !m_runner->finished();
     const bool ready = m_sideChosen || inBattle;
     if (m_btnDeploy) {
@@ -1255,7 +1342,8 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
     }
     Command c;
     c.id=StepRunner::makeCommandId();
-    c.side=Side::Red; c.unitId=m_selected;
+    c.side=(m_client && m_client->isAccepted()) ? m_client->side() : Side::Red;
+    c.unitId=m_selected;
     c.type=CmdType::MoveTo; c.pointX=bx; c.pointY=by;
     if (m_client && m_client->isAccepted()) {
         m_client->sendCommand(c);
@@ -1595,7 +1683,13 @@ void MainWindow::stepOnce() {
             if (m_runId<0) m_runId=m_store->beginRun(6,6);
             m_store->appendSnapshot(m_runId,m_snap);
         }
-        if (m_server) m_server->broadcastSnapshot(m_snap);
+        if (m_server) {
+            m_server->broadcastSnapshot(m_snap);
+            QFile f("E:/hexdivision/_work/net_host_steps.txt");
+            if (f.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+                QTextStream(&f) << "host step " << m_snap.stepNo << " units " << m_snap.units.size() << "\n";
+            }
+        }
     }
 
 void MainWindow::togglePlay() {

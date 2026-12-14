@@ -45,6 +45,9 @@ public:
     void hostGame();
     void hostAt(int port);
     void joinAt(const QString &addr);
+    void startNetLobby();
+    void startNetHost(int port = 45454);
+    void startNetJoin(const QString &addr);
     void play();
     void joinGame();
     void disconnectNet();

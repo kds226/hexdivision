@@ -30,7 +30,7 @@ struct CardDef {
 
 const CardDef kCards[kCardCount] = {
     {"01", "CAMPAIGN", "开始推演", "选阵营 · 摆兵 · 实时推演", "调试模式 / READY", true, CoverWindow::Mode::Single},
-    {"02", "MULTIPLAYER", "联机对战", "两台机器开房 / 加入，同步推演", "开发中 / SOON", false, CoverWindow::Mode::Net},
+    {"02", "MULTIPLAYER", "联机对战", "两台机器开房 / 加入，同步推演", "联机 / LAN", true, CoverWindow::Mode::Net},
 };
 
 QColor gold() { return QColor(226, 188, 118); }
@@ -586,12 +586,7 @@ void CoverWindow::drawTransition(QPainter &p)
 void CoverWindow::beginEnter(Mode mode)
 {
     if (m_leaving) return;
-    if (mode != Mode::Single) {
-        m_hint = QString::fromUtf8("联网对战还在开发中，先用调试模式");
-        m_hintLife = 2.4;
-        update();
-        return;
-    }
+    if (mode == Mode::Ai) return;
     m_leaving = true;
     m_leaveMode = mode;
     m_leaveT = 0.0;

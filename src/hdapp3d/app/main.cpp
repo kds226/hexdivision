@@ -36,7 +36,8 @@ int main(int argc,char**argv){
         if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
-            || args[i]=="--camera" || args[i].startsWith("--seq")) skipCover = true;
+            || args[i]=="--camera" || args[i].startsWith("--seq")
+            || args[i]=="--nethost" || args[i]=="--netjoin") skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -59,7 +60,7 @@ int main(int argc,char**argv){
         cover->show();
         cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
-            if (mode != CoverWindow::Mode::Single) return;
+            if (mode == CoverWindow::Mode::Ai) return;
             auto *effect = new QGraphicsOpacityEffect(cover);
             effect->setOpacity(1.0);
             cover->setGraphicsEffect(effect);
@@ -68,10 +69,14 @@ int main(int argc,char**argv){
             anim->setStartValue(1.0);
             anim->setEndValue(0.0);
             anim->setEasingCurve(QEasingCurve::InOutCubic);
-            QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w]{
+            QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w, mode]{
                 cover->hide();
                 cover->setGraphicsEffect(nullptr);
-                w->setFocus();
+                if (mode == CoverWindow::Mode::Net) {
+                    w->startNetLobby();
+                } else {
+                    w->setFocus();
+                }
             });
             anim->start(QPropertyAnimation::DeleteWhenStopped);
         });
@@ -100,6 +105,8 @@ int main(int argc,char**argv){
         if (args[i]=="--replay") w->replayLast();
         if (args[i]=="--host" && i+1<args.size()) w->hostAt(args[i+1].toInt());
         if (args[i]=="--join" && i+1<args.size()) w->joinAt(args[i+1]);
+        if (args[i]=="--nethost") w->startNetHost(45454);
+        if (args[i]=="--netjoin" && i+1<args.size()) w->startNetJoin(args[i+1]);
         if (args[i]=="--play") w->play();
         if (args[i]=="--combatdemo") w->combatDemo();
         if (args[i]=="--reinforcedebug") w->debugEnterReinforce();

@@ -92,6 +92,8 @@ public:
     // 推演中途也可以切换，下一步生效。
     void setEconomyEnabled(bool enabled) { m_economy = enabled; }
     bool economyEnabled() const { return m_economy; }
+    // 联机主机由两名玩家各自指挥，关闭 AI 自动接管。
+    void setAiEnabled(bool enabled) { m_aiEnabled = enabled; }
 
     // ---- 基地补给 ----
     // 弹药打光的单位开回本方基地圈内即补满；补给车靠到友军附近也会补。
@@ -151,6 +153,7 @@ private:
 
     int m_stepNo = 0;
     bool m_economy = true;
+    bool m_aiEnabled = true;
     int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
     double m_supplyRadius = 90.0;   // 补给车的作用半径

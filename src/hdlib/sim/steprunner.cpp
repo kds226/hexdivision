@@ -513,6 +513,9 @@ void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
 
 void StepRunner::runAi()
 {
+    if (!m_aiEnabled) {
+        return;
+    }
     // 矿场态势：每处矿场里双方各有多少辆车、多少个战斗单位。
     // 收入规则是「同场即停产」，所以「占了几处」= 有本方采矿车且没有对方采矿车的矿场数。
     struct MineInfo {

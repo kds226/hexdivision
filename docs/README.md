@@ -21,6 +21,7 @@
 | 部署与使用 | [用户操作手册](user-manual.md) · [PDF](HD-UM-001-user-manual-v1.0.pdf) | HD-UM-001 | v1.0 | 定稿 | 安装构建、三种模式、操作、机制速查、命令行、FAQ、限制 |
 | 验收与总结 | [项目总结与验收自评](project-summary.md) · [PDF](HD-SUM-001-project-summary-v1.0.pdf) | HD-SUM-001 | v1.0 | 定稿 | 完成情况、质量度量、创新点、自评、后续维护、汇报/PPT 提纲 |
 | 课程要求核查 | [课程要求与知识点符合性核查](course-compliance.md) · [PDF](HD-COMP-001-course-compliance-v1.0.pdf) | HD-COMP-001 | v1.0 | 定稿 | 课件原文 34 条逐条核对、九大知识点、评分构成、偏差与口径 |
+| 课程汇报（交付物） | [课程汇报 PPT](HD-PPT-001-final-report-v1.0.pptx) · [PDF 预览](HD-PPT-001-final-report-v1.0.pdf) · [演讲者讲稿](HD-PPT-001-speaker-notes-v1.0.md) | HD-PPT-001 | v1.0 | 定稿 | 16 页课程汇报；每页讲稿写入 PPT 备注页，另存 Markdown 讲稿；版式 16:9、深色封面/浅色正文、正文不小于 14pt |
 | 过程与变更记录 | [项目过程记录](records.md) · [PDF](HD-REC-001-records-v1.0.pdf) | HD-REC-001 | v1.0 | 持续更新 | 阶段进度、分工、评审/基线、变更日志、决策记录；历史条目全部保留 |
 | 附录 A | [知识点对照表](appendix/knowledge-map.md) | — | v1.0 | 附录 | 九大知识点、分章知识点与证据的详细对照 |
 | 附录 B | [视觉与玩法调研](appendix/inspiration-research.md) | — | v1.0 | 附录 | 前期同类作品拆解与美术/交互方案（历史调研，结论已并入设计） |
@@ -57,13 +58,13 @@
 ## 4 阅读顺序
 
 - 首次了解项目：本文件 → `README.md` → `project-summary.md` → `user-manual.md`。
-- 对照课程要求/准备答辩：`course-compliance.md` → `appendix/knowledge-map.md` → `project-summary.md` 的“汇报与 PPT 提纲”。
+- 对照课程要求/准备答辩：`course-compliance.md` → `appendix/knowledge-map.md` → `project-summary.md` 的“汇报与 PPT 提纲” → 成品 `HD-PPT-001`（讲稿见备注页或独立 Markdown）。
 - 检查需求/设计/测试一致性：`requirements.md` §7 追踪矩阵 → `design.md` §3–§6 → `detailed-design.md` → `test-report.md`。
 - 查历史决策：`records.md`（按日期倒序，全部历史条目保留）。
 
 ## 5 状态与已知缺口
 
 - 代码：功能开发完成；18 套件 183 项测试全部通过；构建零告警；联机双实例 e2e 与雾回归通过。
-- 文档：本表所列 v1.0 文档与 PDF 已全部生成；旧版归档保留。
+- 文档：本表所列 v1.0 文档与 PDF 已全部生成；汇报 PPT、PDF 预览与讲稿已生成；旧版归档保留。
 - 已知缺口（不影响交付，详见 `project-summary.md` §8 与 `course-compliance.md` §5）：主窗口仍由主线程 QTimer 驱动推演（`StepWorker` 线程门面已实现未接入）；数据结构以标准容器与 A* 应用为主，无手写链表/树；并发与资源管理知识点为部分覆盖；界面与联机无自动化 UI 测试；低端集显帧率未量化；无音效；飞机类仅无人机可部署（攻击机/轰炸机数据保留、不开放，空中打击功能已按需求删除）。
 - 后续：只做 bug 修复与稳定性维护，不新增功能；修复后更新 `test-report.md` 与 `records.md`，重新生成受影响 PDF。

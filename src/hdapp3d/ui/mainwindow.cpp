@@ -50,8 +50,8 @@ protected:
 };
 
 namespace {
-// 方形大地图：3000 × 3000 个领域坐标，红方西北角、蓝方东南角；
-// 北侧支流与南侧主河之间是中央河谷，三处矿场落在西南—东北对角线上。
+// 方形大地图：3000 × 3000 个领域坐标，红方西南角、蓝方东北角；
+// 一条斜贯地图的河湾切开两岸，中央河心洲是争夺焦点。
 constexpr int kGridCount = 50;          // 每边 50 个网格，与 terrain::kCells 一致
 constexpr double kGridStep = 60.0;      // 每格 60 个领域单位
 constexpr double kMapMin = 30.0;        // 网格中心的最小坐标（每格中心）
@@ -73,15 +73,15 @@ Vec2 worldToDomain(const QVector3D &w) {
                 (double(w.z()) + 450.0) / kWorldPerDomain};
 }
 
-// 角落部署区：红方西北角 (0,0)，蓝方东南角 (3000,3000)
+// 角落部署区：红方西南角 (0,3000)，蓝方东北角 (3000,0)
 bool inDeployCorner(Side side, double x, double y) {
     if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
         return false;
     }
     if (side == Side::Red) {
-        return x <= kCornerZone && y <= kCornerZone;
+        return x <= kCornerZone && y >= kHalfLine * 2.0 - kCornerZone;
     }
-    return x >= kHalfLine * 2.0 - kCornerZone && y >= kHalfLine * 2.0 - kCornerZone;
+    return x >= kHalfLine * 2.0 - kCornerZone && y <= kCornerZone;
 }
 }  // namespace
 
@@ -729,7 +729,7 @@ void MainWindow::startNetJoin(const QString &addr)
     m_battleStarted = true;
     if (m_gl) {
         m_gl->setViewSide(Side::Blue);
-        m_gl->focusAt(domainToWorld(2360.0, 2360.0));
+        m_gl->focusAt(domainToWorld(2360.0, 640.0));
         m_gl->setCameraZoom(100.0f);
     }
     joinAt(addr);
@@ -903,8 +903,8 @@ void MainWindow::openSideMenu() {
     menu.setStyleSheet("QMenu{background:#0f1720;border:1px solid #2b3d4f;color:#cfdae6;padding:6px;}"
                        "QMenu::item{padding:8px 28px 8px 16px;border-radius:4px;}"
                        "QMenu::item:selected{background:#1d3346;}");
-    QAction *red = menu.addAction(QString::fromUtf8("红方　左上部署区"));
-    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　右下部署区"));
+    QAction *red = menu.addAction(QString::fromUtf8("红方　西南部署区"));
+    QAction *blue = menu.addAction(QString::fromUtf8("蓝方　东北部署区"));
     QAction *picked = menu.exec(QCursor::pos());
     if (picked == nullptr) return;
     const Side s = (picked == red) ? Side::Red : ((picked == blue) ? Side::Blue : m_depSide);
@@ -1087,8 +1087,11 @@ void MainWindow::setDeploySide(Side s) {
 void MainWindow::focusDeployZone() {
     if (!m_gl) return;
     // 镜头略向地图内侧收，基地仍在画面内，同时避免露出过多地图外空白
-    const double cx = (m_depSide==Side::Red) ? 640.0 : 2360.0;
-    m_gl->focusAt(domainToWorld(cx, cx));
+    if (m_depSide == Side::Red) {
+        m_gl->focusAt(domainToWorld(640.0, 2360.0));
+    } else {
+        m_gl->focusAt(domainToWorld(2360.0, 640.0));
+    }
     m_gl->setCameraZoom(100.0f);
 }
 
@@ -1343,7 +1346,7 @@ void MainWindow::updateDeployHint() {
             m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
                 .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash));
         } else {
-            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
+            m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方西南、蓝方东北）的绿色网格内点击放置，右键删除；放好后点「开战」")
                 .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
         }
         m_deployHint->adjustSize();
@@ -1364,7 +1367,7 @@ void MainWindow::onGroundClick(const QVector3D &g) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在%1</span>")
                 .arg(m_reinforce
                          ? (rightHalf?QString::fromUtf8("蓝方半场"):QString::fromUtf8("红方半场"))
-                         : (rightHalf?QString::fromUtf8("蓝方右下角部署区"):QString::fromUtf8("红方左上角部署区"))));
+                         : (rightHalf?QString::fromUtf8("蓝方东北角部署区"):QString::fromUtf8("红方西南角部署区"))));
             return;
         }
         if (m_field.blocked(Vec2{bx,by})) {

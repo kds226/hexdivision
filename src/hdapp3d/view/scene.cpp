@@ -5071,12 +5071,12 @@ void registerMapObstacles(Battlefield &field) {
 }
 
 void registerMapMines(Battlefield &field, BattleScene *scene) {
-    // 三处矿场落在西南—东北对角线上：中央矿在河谷正中，两处家矿分别在东北、西南；
-    // 红蓝到中央矿等距，各自到家矿更近，但要去对方家矿必须过河。
+    // 三处矿场围绕中央河湾：河心洲一处，红岸/蓝岸各一处。
+    // 双方各守岸矿、争河心洲；岸矿离河湾近，交火会自然围绕中央展开。
     static const struct { double x, y, r; } kMines[] = {
-        {2400.0, 600.0, 150.0},
-        {600.0, 2400.0, 150.0},
         {1500.0, 1500.0, 150.0},
+        {1100.0, 2067.0, 150.0},
+        {1900.0, 933.0, 150.0},
     };
     const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     QVector<MineField> mines;
@@ -5094,15 +5094,15 @@ void registerMapMines(Battlefield &field, BattleScene *scene) {
     }
 }
 
-// 双方基地：红方西北角、蓝方东南角各一块圆区，半径 360 领域单位（大地图 12%）。
+// 双方基地：红方西南角、蓝方东北角各一块圆区，半径 360 领域单位（大地图 12%）。
 void registerMapBases(Battlefield &field, BattleScene *scene) {
     const double r = 360.0;
-    field.setBaseArea(Side::Red, Vec2{400.0, 400.0}, r);
-    field.setBaseArea(Side::Blue, Vec2{2600.0, 2600.0}, r);
+    field.setBaseArea(Side::Red, Vec2{450.0, 2550.0}, r);
+    field.setBaseArea(Side::Blue, Vec2{2550.0, 450.0}, r);
     const double worldPerDomain = (terrain::kMaxX - terrain::kMinX) / float(terrain::kDomainW);
     if (scene != nullptr) {
-        scene->setBaseAreas({QVector3D(terrain::worldX(400.0), 0.0f, terrain::worldZ(400.0)),
-                             QVector3D(terrain::worldX(2600.0), 0.0f, terrain::worldZ(2600.0))},
+        scene->setBaseAreas({QVector3D(terrain::worldX(450.0), 0.0f, terrain::worldZ(2550.0)),
+                             QVector3D(terrain::worldX(2550.0), 0.0f, terrain::worldZ(450.0))},
                             float(r * worldPerDomain));
     }
 }

@@ -23,6 +23,7 @@
 #include "net/client.h"
 #include "net/server.h"
 #include "net/discovery.h"
+#include "ui/netlobby.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
 #include "nav/navgrid.h"
@@ -579,20 +580,22 @@ void MainWindow::loadScript(const QString &path) {
         refresh();
     }
 
-void MainWindow::startNetLobby()
+void MainWindow::showNetLobby()
 {
-    QMessageBox box(this);
-    box.setWindowTitle(QString::fromUtf8("联机对战"));
-    box.setText(QString::fromUtf8("开房后另一台机器会自动发现房间；加入时自动搜索局域网。"));
-    QPushButton *hostBtn = box.addButton(QString::fromUtf8("创建房间"), QMessageBox::AcceptRole);
-    QPushButton *joinBtn = box.addButton(QString::fromUtf8("加入房间"), QMessageBox::ActionRole);
-    box.addButton(QString::fromUtf8("取消"), QMessageBox::RejectRole);
-    box.exec();
-    if (box.clickedButton() == hostBtn) {
-        startNetHost(45454);   // 端口占用时自动向后尝试
-    } else if (box.clickedButton() == joinBtn) {
-        beginRoomScan();
-    }
+    if (m_netLobby) { m_netLobby->deleteLater(); m_netLobby = nullptr; }
+    m_netLobby = new NetLobby(this);
+    m_netLobby->setGeometry(rect());
+    m_netLobby->show();
+    m_netLobby->raise();
+    connect(m_netLobby, &NetLobby::hostRequested, this, [this] {
+        if (m_netLobby) { m_netLobby->hide(); m_netLobby->deleteLater(); m_netLobby = nullptr; }
+        startNetHost(45454);
+    });
+    connect(m_netLobby, &NetLobby::joinRequested, this, [this](const QString &addr) {
+        if (m_netLobby) { m_netLobby->hide(); m_netLobby->deleteLater(); m_netLobby = nullptr; }
+        startNetJoin(addr);
+    });
+    m_netLobby->setFocus();
 }
 
 void MainWindow::beginRoomScan()

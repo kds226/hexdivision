@@ -29,6 +29,7 @@ class GameClient;
 class RecordStore;
 class GameServer;
 class LobbyBeacon;
+class NetLobby;
 
 class MainWindow : public QWidget {
 public:
@@ -46,7 +47,7 @@ public:
     void hostGame();
     void hostAt(int port);
     void joinAt(const QString &addr);
-    void startNetLobby();
+    void showNetLobby();
     void startNetHost(int port = 45454);
     void startNetJoin(const QString &addr);
     void beginRoomScan();
@@ -123,6 +124,7 @@ private:
     QHash<QString,QVector3D> m_lastPos;
     GameClient *m_client=nullptr; GameServer *m_server=nullptr;
     LobbyBeacon *m_lobbyBeacon=nullptr;
+    NetLobby *m_netLobby=nullptr;
     QStringList m_netAddrs;
     QStringList m_netLabels;
     RecordStore *m_store=nullptr; int m_runId=-1;

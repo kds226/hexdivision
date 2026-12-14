@@ -37,7 +37,7 @@ int main(int argc,char**argv){
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
             || args[i]=="--camera" || args[i].startsWith("--seq")
-            || args[i]=="--nethost" || args[i]=="--netjoin") skipCover = true;
+            || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby") skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -73,7 +73,7 @@ int main(int argc,char**argv){
                 cover->hide();
                 cover->setGraphicsEffect(nullptr);
                 if (mode == CoverWindow::Mode::Net) {
-                    w->startNetLobby();
+                    w->showNetLobby();
                 } else {
                     w->setFocus();
                 }
@@ -105,6 +105,7 @@ int main(int argc,char**argv){
         if (args[i]=="--replay") w->replayLast();
         if (args[i]=="--host" && i+1<args.size()) w->hostAt(args[i+1].toInt());
         if (args[i]=="--join" && i+1<args.size()) w->joinAt(args[i+1]);
+        if (args[i]=="--netlobby") w->showNetLobby();
         if (args[i]=="--nethost") w->startNetHost(45454);
         if (args[i]=="--netjoin" && i+1<args.size()) w->startNetJoin(args[i+1]);
         if (args[i]=="--play") w->play();

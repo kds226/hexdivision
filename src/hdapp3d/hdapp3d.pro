@@ -30,6 +30,7 @@ HEADERS += \
     view/scene.h \
     ui/widgets.h \
     ui/mainwindow.h \
+    ui/netlobby.h \
     ui/cover.h
 
 SOURCES += \
@@ -38,6 +39,7 @@ SOURCES += \
     core/assets.cpp \
     ui/widgets.cpp \
     ui/mainwindow.cpp \
+    ui/netlobby.cpp \
     ui/cover.cpp
 
 HEADERS += view/terrain.h

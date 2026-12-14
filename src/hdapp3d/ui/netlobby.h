@@ -11,7 +11,7 @@ class QPushButton;
 class QMovie;
 class QTimer;
 
-// 联机大厅：创建房间 / 扫描局域网 / 选择房间加入。
+// 联机大厅：封面式主菜单（创建/加入），加入时进入局域网房间浏览器。
 class NetLobby : public QWidget {
     Q_OBJECT
 public:
@@ -37,6 +37,8 @@ private:
     void beginScan();
     void addRoom(const QString &address, quint16 port, const QString &name);
     void joinSelected();
+    void showBrowser();
+    void hideBrowser();
 
     QMovie *m_bgMovie = nullptr;
     QPixmap m_bgFrame;
@@ -44,10 +46,14 @@ private:
     qreal m_phase = 0.0;
     bool m_scanning = false;
     LobbyBeacon *m_beacon = nullptr;
+
+    QWidget *m_menuPage = nullptr;
+    QWidget *m_browserPage = nullptr;
     QListWidget *m_rooms = nullptr;
     QLineEdit *m_manual = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_join = nullptr;
+
     QWidget *m_wait = nullptr;
     QLabel *m_waitTitle = nullptr;
     QLabel *m_waitAddr = nullptr;

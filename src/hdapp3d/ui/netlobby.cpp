@@ -3,7 +3,10 @@
 #include "core/assets.h"
 
 #include <QPainter>
+#include <QPainterPath>
 #include <QLinearGradient>
+#include <QRadialGradient>
+#include <QConicalGradient>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFrame>
@@ -12,13 +15,12 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTimer>
-#include <QStyle>
 #include <QMovie>
-#include <QPainterPath>
-#include <cmath>
-#include <QConicalGradient>
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
+#include <QMouseEvent>
+#include <cmath>
+#include <functional>
 
 namespace {
 QString btnStyle(bool primary = false)
@@ -26,23 +28,109 @@ QString btnStyle(bool primary = false)
     return primary
         ? "QPushButton{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
           "stop:0 #8d6a32,stop:1 #b18442);color:#f7edda;border:1px solid #e2bc76;"
-          "border-radius:6px;padding:11px 22px;font:600 14px 'Microsoft YaHei';}"
+          "border-radius:5px;padding:11px 22px;font:600 14px 'Microsoft YaHei';}"
           "QPushButton:hover{background:#c39a50;color:#fff8e8;}"
-        : "QPushButton{background:rgba(12,28,36,230);color:#cfe0e6;border:1px solid #3d5f70;"
-          "border-radius:6px;padding:10px 18px;font:13px 'Microsoft YaHei';}"
+        : "QPushButton{background:rgba(10,24,31,235);color:#cfe0e6;border:1px solid #3d5f70;"
+          "border-radius:5px;padding:10px 18px;font:13px 'Microsoft YaHei';}"
           "QPushButton:hover{background:#193540;border-color:#7cb3c2;}";
 }
+
+// 封面式大菜单卡：整块可点，悬停时金色描边与箭头点亮。
+class MenuCard : public QFrame {
+public:
+    MenuCard(QString index, QString title, QString sub, std::function<void()> onClick, QWidget *parent)
+        : QFrame(parent), m_index(std::move(index)), m_title(std::move(title)),
+          m_sub(std::move(sub)), m_onClick(std::move(onClick))
+    {
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAutoFillBackground(false);
+        setCursor(Qt::PointingHandCursor);
+        setMinimumHeight(158);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF r = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+        QLinearGradient g(r.topLeft(), r.bottomRight());
+        if (m_hover) {
+            g.setColorAt(0.0, QColor(13, 32, 41, 244));
+            g.setColorAt(1.0, QColor(8, 20, 27, 244));
+        } else {
+            g.setColorAt(0.0, QColor(8, 21, 28, 224));
+            g.setColorAt(1.0, QColor(5, 14, 20, 224));
+        }
+        p.setPen(QPen(m_hover ? QColor(226, 188, 118, 190) : QColor(59, 94, 106, 190), 1.0));
+        p.setBrush(g);
+        p.drawRoundedRect(r, 8.0, 8.0);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(226, 188, 118, m_hover ? 255 : 190));
+        p.drawRect(QRectF(r.left(), r.top() + 1, 3.0, r.height() - 2));
+
+        QFont idxFont(QStringLiteral("Rajdhani"));
+        idxFont.setPixelSize(11);
+        idxFont.setBold(true);
+        idxFont.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
+        p.setFont(idxFont);
+        p.setPen(QColor(96, 196, 212, 210));
+        p.drawText(QRectF(24, 16, r.width() - 48, 18), Qt::AlignLeft | Qt::AlignVCenter, m_index);
+
+        QFont titleFont(QStringLiteral("ZCOOL QingKe HuangYou"));
+        titleFont.setPixelSize(30);
+        p.setFont(titleFont);
+        p.setPen(QColor(242, 224, 182));
+        p.drawText(QRectF(24, 40, r.width() - 100, 42), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+
+        QFont subFont(QStringLiteral("Microsoft YaHei"));
+        subFont.setPixelSize(12);
+        p.setFont(subFont);
+        p.setPen(QColor(138, 166, 178));
+        p.drawText(QRectF(24, 92, r.width() - 100, 24), Qt::AlignLeft | Qt::AlignVCenter, m_sub);
+
+        const QPointF c(r.right() - 44.0, r.center().y());
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_hover ? QColor(242, 206, 138) : QColor(102, 139, 153), 1.2));
+        p.drawEllipse(c, 17.0, 17.0);
+        QFont arrow(QStringLiteral("Rajdhani"));
+        arrow.setPixelSize(22);
+        p.setFont(arrow);
+        p.setPen(m_hover ? QColor(255, 230, 178) : QColor(118, 157, 170));
+        p.drawText(QRectF(c.x() - 9, c.y() - 15, 18, 30), Qt::AlignCenter, QStringLiteral("→"));
+
+        if (m_hover) {
+            p.setPen(QPen(QColor(226, 188, 118, 160), 1.0));
+            p.drawLine(QPointF(24, r.bottom() - 18), QPointF(r.right() - 76, r.bottom() - 18));
+        }
+    }
+
+    void enterEvent(QEvent *) override { m_hover = true; update(); }
+    void leaveEvent(QEvent *) override { m_hover = false; update(); }
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        if (e->button() == Qt::LeftButton && rect().contains(e->pos()) && m_onClick) m_onClick();
+        QFrame::mouseReleaseEvent(e);
+    }
+
+private:
+    QString m_index;
+    QString m_title;
+    QString m_sub;
+    std::function<void()> m_onClick;
+    bool m_hover = false;
+};
 }
 
 NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     setFocusPolicy(Qt::StrongFocus);
-    setStyleSheet("NetLobby{background:#071018;} QLabel{background:transparent;}"
-                  "QFrame#netCard{background:rgba(7,19,25,235);border:1px solid #35525f;"
-                  "border-left:4px solid #d8b26a;border-radius:10px;}"
-                  "QFrame#slot{background:rgba(9,24,31,190);border:1px solid #294653;"
-                  "border-radius:6px;}");
+    setStyleSheet("QLabel{background:transparent;}"
+                  "QFrame#browserPanel{background:rgba(6,17,23,242);border:1px solid #35525f;"
+                  "border-left:4px solid #d8b26a;border-radius:10px;}");
+
     m_bgMovie = new QMovie(asset("images/cover_loop.gif"), QByteArray(), this);
     if (m_bgMovie->isValid()) {
         connect(m_bgMovie, &QMovie::frameChanged, this, [this] {
@@ -52,123 +140,150 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
         m_bgMovie->start();
     }
 
-    auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(84, 62, 84, 52);
-    outer->setSpacing(20);
+    /* ---------------- 主菜单页：左侧封面标题，右侧大菜单卡 ---------------- */
+    m_menuPage = new QWidget(this);
+    m_menuPage->setAttribute(Qt::WA_TranslucentBackground, true);
+    m_menuPage->setStyleSheet("background:transparent;");
+    auto *menuOuter = new QVBoxLayout(m_menuPage);
+    menuOuter->setContentsMargins(84, 56, 84, 44);
+    menuOuter->setSpacing(0);
 
-    auto *eyebrow = new QLabel(QString::fromUtf8("// MULTIPLAYER COMMAND"), this);
-    eyebrow->setStyleSheet("color:#62c6d8;background:transparent;font:600 11px 'Rajdhani';letter-spacing:2px;");
-    outer->addWidget(eyebrow);
+    auto *eyebrow = new QLabel(QStringLiteral("// MULTIPLAYER COMMAND"), m_menuPage);
+    eyebrow->setStyleSheet("color:#62c6d8;background:transparent;font:600 11px 'Rajdhani';"
+                           "letter-spacing:2px;");
+    menuOuter->addWidget(eyebrow);
+    menuOuter->addSpacing(12);
 
-    auto *titleRow = new QHBoxLayout;
-    titleRow->setSpacing(18);
-    auto *latin = new QLabel(QStringLiteral("HEX DIVISION"), this);
-    latin->setStyleSheet("color:#e8c47a;background:transparent;font:600 40px 'Rajdhani';"
+    auto *title = new QLabel(QStringLiteral("HEX DIVISION"), m_menuPage);
+    title->setStyleSheet("color:#e8c47a;background:transparent;font:600 62px 'Rajdhani';"
                          "letter-spacing:2px;");
-    auto *divider = new QLabel(QStringLiteral("/"), this);
-    divider->setStyleSheet("color:#6a838c;background:transparent;font:300 34px 'Rajdhani';");
-    auto *cn = new QLabel(QString::fromUtf8("联机对战"), this);
-    cn->setStyleSheet("color:#f1e6d2;background:transparent;font:700 36px 'Microsoft YaHei';"
-                      "letter-spacing:2px;");
-    titleRow->addWidget(latin);
-    titleRow->addWidget(divider);
-    titleRow->addWidget(cn);
-    titleRow->addStretch();
-    outer->addLayout(titleRow);
-    auto *rule = new QFrame(this);
+    menuOuter->addWidget(title);
+
+    auto *cnTitle = new QLabel(QString::fromUtf8("联 机 对 战"), m_menuPage);
+    cnTitle->setStyleSheet("color:#f1e6d2;background:transparent;font:400 36px 'ZCOOL QingKe HuangYou';"
+                           "letter-spacing:6px;");
+    menuOuter->addWidget(cnTitle);
+    menuOuter->addSpacing(10);
+
+    auto *rule = new QFrame(m_menuPage);
     rule->setFixedHeight(1);
     rule->setStyleSheet("background:qlineargradient(x1:0,y1:0,x2:1,y2:0,"
-                        "stop:0 #d8b26a,stop:0.55 #d8b26a,stop:1 transparent);border:none;");
-    outer->addWidget(rule);
+                        "stop:0 #d8b26a,stop:0.5 #d8b26a,stop:1 transparent);border:none;");
+    menuOuter->addWidget(rule);
+    menuOuter->addSpacing(14);
 
-    auto *sub = new QLabel(QString::fromUtf8("创建房间后自动广播；同一局域网下点「扫描」即可发现并加入。"), this);
+    auto *sub = new QLabel(QString::fromUtf8("同一局域网自动发现房间 · 主机红方 · 加入方蓝方"), m_menuPage);
     sub->setStyleSheet("color:#8fa8b3;background:transparent;font:13px 'Microsoft YaHei';");
-    outer->addWidget(sub);
+    menuOuter->addWidget(sub);
+    menuOuter->addStretch(1);
 
-    auto *columns = new QHBoxLayout;
-    columns->setSpacing(18);
+    auto *content = new QHBoxLayout;
+    content->setSpacing(48);
+    auto *leftCol = new QVBoxLayout;
+    leftCol->setSpacing(10);
+    auto *netTag = new QLabel(QStringLiteral("LOCAL AREA NETWORK  /  READY"), m_menuPage);
+    netTag->setStyleSheet("color:#5fb8c8;background:transparent;font:600 11px 'Rajdhani';"
+                          "letter-spacing:2px;");
+    leftCol->addWidget(netTag);
+    auto *netDesc = new QLabel(QString::fromUtf8("创建房间后自动广播，\n对手在大厅里点一下即可加入。"), m_menuPage);
+    netDesc->setStyleSheet("color:#9db6c0;background:transparent;font:12px 'Microsoft YaHei';");
+    leftCol->addWidget(netDesc);
+    leftCol->addSpacing(8);
+    auto *tiny = new QLabel(QString::fromUtf8("无需输入 IP，无需端口映射"), m_menuPage);
+    tiny->setStyleSheet("color:#5f7a86;background:transparent;font:11px 'Microsoft YaHei';");
+    leftCol->addWidget(tiny);
+    leftCol->addStretch();
+    content->addLayout(leftCol, 5);
 
-    auto makePanel = [&](const QString &index, const QString &heading) {
-        auto *panel = new QFrame(this);
-        panel->setObjectName("netCard");
-        auto *v = new QVBoxLayout(panel);
-        v->setContentsMargins(24, 20, 24, 20);
-        v->setSpacing(10);
-        auto *idx = new QLabel(index, panel);
-        idx->setStyleSheet("color:#5fb8c8;background:transparent;font:600 11px 'Rajdhani';"
-                           "letter-spacing:2px;border:none;");
-        v->addWidget(idx);
-        auto *h = new QLabel(heading, panel);
-        h->setStyleSheet("color:#f0d29a;background:transparent;font:700 25px 'Microsoft YaHei';border:none;");
-        v->addWidget(h);
-        return std::pair<QFrame *, QVBoxLayout *>(panel, v);
-    };
+    auto *rightCol = new QVBoxLayout;
+    rightCol->setSpacing(18);
+    rightCol->addStretch();
+    QVector<MenuCard *> cards;
+    cards << new MenuCard(QStringLiteral("01 / HOST"),
+                          QString::fromUtf8("创建房间"),
+                          QString::fromUtf8("作为红方主机，自动广播房间"),
+                          [this] { emit hostRequested(); }, m_menuPage);
+    cards << new MenuCard(QStringLiteral("02 / JOIN"),
+                          QString::fromUtf8("加入房间"),
+                          QString::fromUtf8("扫描同一局域网，选择房间加入"),
+                          [this] { showBrowser(); }, m_menuPage);
+    for (MenuCard *card : cards) rightCol->addWidget(card);
+    rightCol->addStretch();
+    content->addLayout(rightCol, 4);
+    menuOuter->addLayout(content, 1);
 
-    auto [hostPanel, hostLay] = makePanel(QStringLiteral("01 / CREATE ROOM"), QString::fromUtf8("创建房间"));
-    auto *hostDesc = new QLabel(QString::fromUtf8("作为红方主机开房，房间会自动广播到局域网。"), hostPanel);
-    hostDesc->setStyleSheet("color:#8fa8b3;background:transparent;font:12px 'Microsoft YaHei';border:none;");
-    hostDesc->setWordWrap(true);
-    hostLay->addWidget(hostDesc);
-    hostLay->addSpacing(8);
-    auto makeSlot = [&](const QString &side, const QString &role, const QString &state, bool ready) {
-        auto *slot = new QFrame(hostPanel);
-        slot->setObjectName("slot");
-        auto *sv = new QHBoxLayout(slot);
-        sv->setContentsMargins(14, 10, 14, 10);
-        auto *dot = new QLabel(ready ? QStringLiteral("●") : QStringLiteral("○"), slot);
-        dot->setStyleSheet(QString("color:%1;background:transparent;font:16px 'Microsoft YaHei';border:none;")
-                               .arg(ready ? "#8fe0b4" : "#66808c"));
-        auto *name = new QLabel(QString("%1  %2").arg(side, role), slot);
-        name->setStyleSheet("color:#dbe8ec;background:transparent;font:600 13px 'Microsoft YaHei';border:none;");
-        auto *st = new QLabel(state, slot);
-        st->setStyleSheet(QString("color:%1;background:transparent;font:12px 'Microsoft YaHei';border:none;")
-                              .arg(ready ? "#8fe0b4" : "#8fa8b3"));
-        sv->addWidget(dot);
-        sv->addWidget(name);
-        sv->addStretch();
-        sv->addWidget(st);
-        hostLay->addWidget(slot);
-    };
-    makeSlot(QStringLiteral("RED"), QString::fromUtf8("主机"), QString::fromUtf8("已就位"), true);
-    makeSlot(QStringLiteral("BLUE"), QString::fromUtf8("对手"), QString::fromUtf8("等待加入"), false);
-    hostLay->addStretch();
-    auto *hostBtn = new QPushButton(QString::fromUtf8("创建房间"), hostPanel);
-    hostBtn->setStyleSheet(btnStyle(true));
-    hostBtn->setCursor(Qt::PointingHandCursor);
-    hostBtn->setMinimumHeight(44);
-    connect(hostBtn, &QPushButton::clicked, this, &NetLobby::hostRequested);
-    hostLay->addWidget(hostBtn);
-    columns->addWidget(hostPanel, 2);
+    auto *foot = new QLabel(QString::fromUtf8("主机端口自动选择 · 房间自动广播 · 等待对手就位后开局"), m_menuPage);
+    foot->setStyleSheet("color:#5f7a86;background:transparent;font:11px 'Microsoft YaHei';");
+    menuOuter->addWidget(foot);
 
-    auto [joinPanel, joinLay] = makePanel(QStringLiteral("02 / JOIN ROOM"), QString::fromUtf8("加入房间"));
-    m_status = new QLabel(QString::fromUtf8("准备扫描局域网…"), joinPanel);
-    m_status->setStyleSheet("color:#83a7b4;background:transparent;font:12px 'Microsoft YaHei';border:none;");
-    joinLay->addWidget(m_status);
-    m_rooms = new QListWidget(joinPanel);
-    m_rooms->setMinimumHeight(150);
+    for (MenuCard *card : cards) {
+        auto *eff = new QGraphicsOpacityEffect(card);
+        eff->setOpacity(0.0);
+        card->setGraphicsEffect(eff);
+        auto *anim = new QPropertyAnimation(eff, "opacity", card);
+        anim->setDuration(620);
+        anim->setStartValue(0.0);
+        anim->setEndValue(1.0);
+        anim->setEasingCurve(QEasingCurve::OutCubic);
+        anim->start(QPropertyAnimation::DeleteWhenStopped);
+    }
+
+    /* ---------------- 加入页：房间列表 ---------------- */
+    m_browserPage = new QWidget(this);
+    m_browserPage->setStyleSheet("background:rgba(3,9,13,228);");
+    auto *bpOuter = new QVBoxLayout(m_browserPage);
+    bpOuter->setContentsMargins(150, 74, 150, 74);
+    auto *panel = new QFrame(m_browserPage);
+    panel->setObjectName("browserPanel");
+    auto *panelLay = new QVBoxLayout(panel);
+    panelLay->setContentsMargins(28, 22, 28, 22);
+    panelLay->setSpacing(12);
+
+    auto *headRow = new QHBoxLayout;
+    auto *back = new QPushButton(QString::fromUtf8("← 返回"), panel);
+    back->setStyleSheet(btnStyle(false));
+    connect(back, &QPushButton::clicked, this, &NetLobby::hideBrowser);
+    headRow->addWidget(back);
+    auto *browserTitle = new QLabel(QString::fromUtf8("加入房间"), panel);
+    browserTitle->setStyleSheet("color:#f0d29a;background:transparent;font:400 30px 'ZCOOL QingKe HuangYou';");
+    headRow->addSpacing(14);
+    headRow->addWidget(browserTitle);
+    headRow->addStretch();
+    panelLay->addLayout(headRow);
+
+    m_status = new QLabel(QString::fromUtf8("正在扫描局域网…"), panel);
+    m_status->setStyleSheet("color:#8fb3c0;background:transparent;font:12px 'Microsoft YaHei';");
+    panelLay->addWidget(m_status);
+
+    m_rooms = new QListWidget(panel);
     m_rooms->setStyleSheet(
-        "QListWidget{background:rgba(4,14,19,220);border:1px solid #294653;color:#cfe0e6;"
+        "QListWidget{background:rgba(3,12,17,235);border:1px solid #294653;color:#cfe0e6;"
         "font:13px 'Microsoft YaHei';padding:4px;}"
-        "QListWidget::item{padding:10px 8px;border-bottom:1px solid #162a34;}"
+        "QListWidget::item{padding:10px 10px;border-bottom:1px solid #162a34;}"
         "QListWidget::item:selected{background:#21404d;color:#ffe0a0;}");
-    joinLay->addWidget(m_rooms, 1);
+    panelLay->addWidget(m_rooms, 1);
+    connect(m_rooms, &QListWidget::itemSelectionChanged, this, [this] {
+        m_join->setEnabled(m_rooms->currentItem() != nullptr);
+    });
+    connect(m_rooms, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) { joinSelected(); });
+
     auto *scanRow = new QHBoxLayout;
-    auto *scanBtn = new QPushButton(QString::fromUtf8("扫描局域网"), joinPanel);
+    auto *scanBtn = new QPushButton(QString::fromUtf8("扫描局域网"), panel);
     scanBtn->setStyleSheet(btnStyle(false));
     connect(scanBtn, &QPushButton::clicked, this, &NetLobby::beginScan);
     scanRow->addWidget(scanBtn);
-    m_join = new QPushButton(QString::fromUtf8("加入选中房间"), joinPanel);
+    m_join = new QPushButton(QString::fromUtf8("加入选中房间"), panel);
     m_join->setStyleSheet(btnStyle(true));
     m_join->setEnabled(false);
     connect(m_join, &QPushButton::clicked, this, &NetLobby::joinSelected);
-    scanRow->addWidget(m_join);
-    joinLay->addLayout(scanRow);
+    scanRow->addWidget(m_join, 1);
+    panelLay->addLayout(scanRow);
 
     auto *manualRow = new QHBoxLayout;
-    m_manual = new QLineEdit(QStringLiteral("127.0.0.1:45454"), joinPanel);
+    m_manual = new QLineEdit(QStringLiteral("127.0.0.1:45454"), panel);
     m_manual->setStyleSheet("QLineEdit{background:#061018;border:1px solid #243c49;color:#cfe0e6;"
                             "padding:8px;font:12px 'Consolas';}");
-    auto *manualBtn = new QPushButton(QString::fromUtf8("直接连接"), joinPanel);
+    auto *manualBtn = new QPushButton(QString::fromUtf8("直接连接"), panel);
     manualBtn->setStyleSheet(btnStyle(false));
     connect(manualBtn, &QPushButton::clicked, this, [this] {
         const QString addr = m_manual->text().trimmed();
@@ -176,45 +291,29 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     });
     manualRow->addWidget(m_manual, 1);
     manualRow->addWidget(manualBtn);
-    joinLay->addLayout(manualRow);
-    columns->addWidget(joinPanel, 3);
+    panelLay->addLayout(manualRow);
 
-    connect(m_rooms, &QListWidget::itemSelectionChanged, this, [this] {
-        m_join->setEnabled(m_rooms->currentItem() != nullptr);
-    });
-    connect(m_rooms, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) { joinSelected(); });
-    for (QFrame *card : {hostPanel, joinPanel}) {
-        auto *eff = new QGraphicsOpacityEffect(card);
-        eff->setOpacity(0.0);
-        card->setGraphicsEffect(eff);
-        auto *anim = new QPropertyAnimation(eff, "opacity", card);
-        anim->setDuration(650);
-        anim->setStartValue(0.0);
-        anim->setEndValue(1.0);
-        anim->setEasingCurve(QEasingCurve::OutCubic);
-        anim->start(QPropertyAnimation::DeleteWhenStopped);
-    }
-    outer->addLayout(columns, 1);
+    bpOuter->addWidget(panel, 1);
+    m_browserPage->hide();
 
-    auto *foot = new QLabel(QString::fromUtf8("主机为红方，加入方为蓝方；创建房间后端口自动选择，无需手动配置。"), this);
-    foot->setStyleSheet("color:#5f7a86;background:transparent;font:11px 'Microsoft YaHei';");
-    outer->addWidget(foot);
-
-    // 房间等待页：盖住大厅，等对手进来后才由主机开始推演
+    /* ---------------- 等待页 ---------------- */
     m_wait = new QWidget(this);
     m_wait->setObjectName("waitOverlay");
-    m_wait->setStyleSheet("QWidget#waitOverlay{background:rgba(3,9,13,225);}"
+    m_wait->setStyleSheet("QWidget#waitOverlay{background:rgba(3,9,13,228);}"
                           "QLabel{background:transparent;}");
     auto *wl = new QVBoxLayout(m_wait);
     wl->setContentsMargins(0, 0, 0, 0);
     auto *wcard = new QFrame(m_wait);
-    wcard->setObjectName("netCard");
+    wcard->setObjectName("browserPanel");
     wcard->setFixedWidth(560);
     auto *wv = new QVBoxLayout(wcard);
     wv->setContentsMargins(34, 30, 34, 30);
     wv->setSpacing(12);
+    auto *wIndex = new QLabel(QStringLiteral("03 / WAITING ROOM"), wcard);
+    wIndex->setStyleSheet("color:#5fb8c8;background:transparent;font:600 11px 'Rajdhani';"
+                          "letter-spacing:2px;");
     m_waitTitle = new QLabel(QString::fromUtf8("房间已创建"), wcard);
-    m_waitTitle->setStyleSheet("color:#f0d29a;background:transparent;font:700 28px 'Microsoft YaHei';");
+    m_waitTitle->setStyleSheet("color:#f0d29a;background:transparent;font:400 32px 'ZCOOL QingKe HuangYou';");
     m_waitAddr = new QLabel(wcard);
     m_waitAddr->setStyleSheet("color:#9fc4d0;background:transparent;font:14px 'Consolas';");
     m_waitStatus = new QLabel(QString::fromUtf8("等待对手加入…"), wcard);
@@ -224,6 +323,7 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     auto *wCancel = new QPushButton(QString::fromUtf8("取消房间"), wcard);
     wCancel->setStyleSheet(btnStyle(false));
     connect(wCancel, &QPushButton::clicked, this, &NetLobby::cancelRequested);
+    wv->addWidget(wIndex);
     wv->addWidget(m_waitTitle);
     wv->addWidget(m_waitAddr);
     wv->addSpacing(8);
@@ -248,7 +348,43 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     });
     m_anim->start();
 
+    resizeEvent(nullptr);
     QTimer::singleShot(120, this, &NetLobby::beginScan);
+}
+
+void NetLobby::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (m_menuPage) m_menuPage->setGeometry(rect());
+    if (m_browserPage) m_browserPage->setGeometry(rect());
+    if (m_wait) m_wait->setGeometry(rect());
+}
+
+void NetLobby::showBrowser()
+{
+    beginScan();
+    m_menuPage->hide();
+    m_browserPage->setGeometry(rect());
+    m_browserPage->show();
+    m_browserPage->raise();
+    auto *eff = new QGraphicsOpacityEffect(m_browserPage);
+    eff->setOpacity(0.0);
+    m_browserPage->setGraphicsEffect(eff);
+    auto *anim = new QPropertyAnimation(eff, "opacity", m_browserPage);
+    anim->setDuration(220);
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    connect(anim, &QPropertyAnimation::finished, m_browserPage, [this] {
+        m_browserPage->setGraphicsEffect(nullptr);
+    });
+    anim->start(QPropertyAnimation::DeleteWhenStopped);
+}
+
+void NetLobby::hideBrowser()
+{
+    m_browserPage->hide();
+    m_menuPage->show();
+    m_menuPage->raise();
 }
 
 void NetLobby::beginScan()
@@ -281,8 +417,9 @@ void NetLobby::addRoom(const QString &address, quint16 port, const QString &name
     for (int i = 0; i < m_rooms->count(); ++i) {
         if (m_rooms->item(i)->data(Qt::UserRole).toString() == addr) return;
     }
-    auto *item = new QListWidgetItem(QString("%1    %2").arg(name, addr), m_rooms);
+    auto *item = new QListWidgetItem(QString("%1\n%2").arg(name, addr), m_rooms);
     item->setData(Qt::UserRole, addr);
+    item->setSizeHint(QSize(0, 54));
     ++m_roomCount;
 }
 
@@ -290,12 +427,6 @@ void NetLobby::joinSelected()
 {
     if (m_rooms->currentItem() == nullptr) return;
     emit joinRequested(m_rooms->currentItem()->data(Qt::UserRole).toString());
-}
-
-void NetLobby::resizeEvent(QResizeEvent *event)
-{
-    QWidget::resizeEvent(event);
-    if (m_wait) m_wait->setGeometry(rect());
 }
 
 void NetLobby::showWaitingRoom(const QString &address)
@@ -340,6 +471,7 @@ void NetLobby::hideWaiting()
 void NetLobby::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
     if (!m_bgFrame.isNull()) {
         const QPixmap scaled = m_bgFrame.scaled(size(), Qt::KeepAspectRatioByExpanding,
                                                 Qt::SmoothTransformation);
@@ -347,75 +479,83 @@ void NetLobby::paintEvent(QPaintEvent *)
         const int sy = (scaled.height() - height()) / 2;
         p.drawPixmap(0, 0, scaled, sx, sy, width(), height());
     }
-    QLinearGradient g(0, 0, width(), height());
-    g.setColorAt(0.0, QColor(3, 8, 12, 220));
-    g.setColorAt(0.55, QColor(4, 12, 17, 165));
-    g.setColorAt(1.0, QColor(3, 10, 14, 210));
-    p.fillRect(rect(), g);
-    QLinearGradient left(0, 0, width(), 0);
-    left.setColorAt(0.0, QColor(3, 8, 12, 210));
-    left.setColorAt(0.55, QColor(3, 8, 12, 80));
-    left.setColorAt(1.0, QColor(3, 8, 12, 120));
-    p.fillRect(rect(), left);
-    p.setPen(QPen(QColor(78, 140, 155, 30), 1.0));
+    p.fillRect(rect(), QColor(3, 8, 12, 105));
+    QLinearGradient dark(0, 0, width(), 0);
+    dark.setColorAt(0.0, QColor(3, 8, 12, 235));
+    dark.setColorAt(0.48, QColor(3, 8, 12, 150));
+    dark.setColorAt(1.0, QColor(3, 8, 12, 100));
+    p.fillRect(rect(), dark);
+    QLinearGradient bottom(0, height() * 0.55, 0, height());
+    bottom.setColorAt(0.0, QColor(3, 8, 12, 0));
+    bottom.setColorAt(1.0, QColor(3, 8, 12, 235));
+    p.fillRect(rect(), bottom);
+
+    p.setPen(QPen(QColor(76, 138, 154, 24), 1.0));
     for (int x = 0; x < width(); x += 56) p.drawLine(x, 0, x, height());
     for (int y = 0; y < height(); y += 56) p.drawLine(0, y, width(), y);
-    p.setPen(QPen(QColor(216, 178, 106, 110), 1.0));
-    const int m = 38;
-    p.drawLine(m, m + 22, m, m); p.drawLine(m, m, m + 22, m);
-    p.drawLine(width() - m - 22, m, width() - m, m); p.drawLine(width() - m, m, width() - m, m + 22);
-    p.drawLine(m, height() - m - 22, m, height() - m); p.drawLine(m, height() - m, m + 22, height() - m);
-    p.drawLine(width() - m - 22, height() - m, width() - m, height() - m);
-    p.drawLine(width() - m, height() - m, width() - m, height() - m - 22);
 
-    // 右上角低亮度雷达扫描，与封面 HUD 呼应
-    const QPointF radar(width() - 252.0, 178.0);
-    const qreal R = 104.0;
+    // 左侧大雷达，营造战术大厅氛围
+    const QPointF radar(width() * 0.28, height() * 0.63);
+    const qreal R = 196.0;
     p.setBrush(Qt::NoBrush);
-    for (int i = 1; i <= 4; ++i) {
-        p.setPen(QPen(QColor(88, 184, 202, 26), 1.0));
-        p.drawEllipse(radar, R * i / 4.0, R * i / 4.0);
+    for (int i = 1; i <= 5; ++i) {
+        p.setPen(QPen(QColor(88, 184, 202, 22), 1.0));
+        p.drawEllipse(radar, R * i / 5.0, R * i / 5.0);
     }
-    p.setPen(QPen(QColor(88, 184, 202, 34), 1.0));
+    p.setPen(QPen(QColor(88, 184, 202, 36), 1.0));
     p.drawLine(QPointF(radar.x() - R, radar.y()), QPointF(radar.x() + R, radar.y()));
     p.drawLine(QPointF(radar.x(), radar.y() - R), QPointF(radar.x(), radar.y() + R));
-    QConicalGradient sweep(radar, -m_phase * 70.0);
+    QConicalGradient sweep(radar, -m_phase * 64.0);
     sweep.setColorAt(0.0, QColor(120, 226, 236, 0));
-    sweep.setColorAt(0.12, QColor(120, 226, 236, 42));
-    sweep.setColorAt(0.20, QColor(120, 226, 236, 0));
+    sweep.setColorAt(0.14, QColor(120, 226, 236, 40));
+    sweep.setColorAt(0.23, QColor(120, 226, 236, 0));
     sweep.setColorAt(1.0, QColor(120, 226, 236, 0));
     p.setPen(Qt::NoPen);
     p.setBrush(sweep);
     p.drawPie(QRectF(radar.x() - R, radar.y() - R, R * 2, R * 2), 0, 360 * 16);
-    p.setBrush(QColor(226, 188, 118, 150));
-    const QPointF blips[3] = {radar + QPointF(38, -24), radar + QPointF(-52, 30), radar + QPointF(12, 58)};
-    for (const QPointF &b : blips) p.drawEllipse(b, 2.0, 2.0);
+    p.setBrush(QColor(226, 188, 118, 170));
+    const QPointF blips[4] = {radar + QPointF(72, -48), radar + QPointF(-96, 56),
+                              radar + QPointF(24, 104), radar + QPointF(-42, -114)};
+    for (const QPointF &b : blips) p.drawEllipse(b, 2.2, 2.2);
 
-    // 缓慢移动的扫描线
-    const qreal scanY = std::fmod(m_phase * 64.0, qreal(height() + 220)) - 110.0;
-    QLinearGradient scan(0, scanY - 80, 0, scanY + 80);
-    scan.setColorAt(0.0, QColor(120, 226, 236, 0));
-    scan.setColorAt(0.5, QColor(120, 226, 236, 15));
-    scan.setColorAt(1.0, QColor(120, 226, 236, 0));
-    p.fillRect(QRectF(0, scanY - 80, width(), 160), scan);
+    // 贯穿画面的金色弹道线，呼应封面
+    QPainterPath route;
+    const QPointF a(width() * 0.10, height() * 0.83);
+    const QPointF c(width() * 0.31, height() * 0.36);
+    const QPointF b(width() * 0.55, height() * 0.60);
+    route.moveTo(a);
+    route.quadTo(c, b);
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(120, 226, 236, 30), 1.0));
+    p.setPen(QPen(QColor(226, 188, 118, 55), 1.2, Qt::DashLine));
+    p.drawPath(route);
+    const qreal t = 0.5 + 0.5 * std::sin(m_phase * 1.4);
+    const QPointF pos = route.pointAtPercent(t);
+    p.setPen(QPen(QColor(255, 226, 160, 80), 1.0));
+    p.drawEllipse(pos, 7.0, 7.0);
+    p.setBrush(QColor(255, 226, 160, 200));
+    p.setPen(Qt::NoPen);
+    p.drawEllipse(pos, 2.2, 2.2);
+
+    // 扫描线与暗角
+    const qreal scanY = std::fmod(m_phase * 62.0, qreal(height() + 200)) - 100.0;
+    QLinearGradient scan(0, scanY - 70, 0, scanY + 70);
+    scan.setColorAt(0.0, QColor(120, 226, 236, 0));
+    scan.setColorAt(0.5, QColor(120, 226, 236, 18));
+    scan.setColorAt(1.0, QColor(120, 226, 236, 0));
+    p.fillRect(QRectF(0, scanY - 70, width(), 140), scan);
+    p.setPen(QPen(QColor(120, 226, 236, 36), 1.0));
     p.drawLine(QPointF(0, scanY), QPointF(width(), scanY));
 
-    // 卡片外侧金色角标
-    p.setPen(QPen(QColor(216, 178, 106, 120), 1.0));
-    for (QFrame *card : findChildren<QFrame *>(QStringLiteral("netCard"))) {
-        if (!card->isVisibleTo(this) || card->height() < 80) continue;
-        const QRect g = card->geometry();
-        const int c = 12;
-        p.drawLine(g.left() + 8, g.top(), g.left() + 8 + c, g.top());
-        p.drawLine(g.left(), g.top() + 8, g.left(), g.top() + 8 + c);
-        p.drawLine(g.right() - 8 - c, g.bottom(), g.right() - 8, g.bottom());
-        p.drawLine(g.right(), g.bottom() - 8, g.right(), g.bottom() - 8 - c);
-    }
+    p.setPen(QPen(QColor(216, 178, 106, 100), 1.0));
+    const int m = 36;
+    p.drawLine(m, m + 24, m, m); p.drawLine(m, m, m + 24, m);
+    p.drawLine(width() - m - 24, m, width() - m, m); p.drawLine(width() - m, m, width() - m, m + 24);
+    p.drawLine(m, height() - m - 24, m, height() - m); p.drawLine(m, height() - m, m + 24, height() - m);
+    p.drawLine(width() - m - 24, height() - m, width() - m, height() - m);
+    p.drawLine(width() - m, height() - m, width() - m, height() - m - 24);
 
     QRadialGradient v(rect().center(), qMax(width(), height()) * 0.72);
-    v.setColorAt(0.55, QColor(0, 0, 0, 0));
-    v.setColorAt(1.0, QColor(0, 0, 0, 180));
+    v.setColorAt(0.5, QColor(0, 0, 0, 0));
+    v.setColorAt(1.0, QColor(0, 0, 0, 190));
     p.fillRect(rect(), v);
 }

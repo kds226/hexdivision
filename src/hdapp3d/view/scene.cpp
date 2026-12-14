@@ -2973,9 +2973,30 @@ void main(){
                     const RenderUnit *mover = nullptr;
                     auto ownerIt = m_ru.constFind(m_orderPathUnitId);
                     if (ownerIt != m_ru.constEnd() && ownerIt.value().alive) { mover = &ownerIt.value(); }
-                    if (mover != nullptr) { raw.push_back(mover->pos); }
-                    for (size_t i = 1; i < m_orderPath.size(); ++i) { raw.push_back(m_orderPath[i]); }
-                    if (raw.size() < 2) { raw = m_orderPath; }
+                    if (mover != nullptr && mover->type == QLatin1String("aircraft")) {
+                        // 空军/无人机：直线跟随当前位置到目标，固定当前高度，不贴地起伏。
+                        const float y = mover->pos.y() + 0.55f;
+                        raw.push_back(QVector3D(mover->pos.x(), y, mover->pos.z()));
+                        raw.push_back(QVector3D(m_orderPath.back().x(), y, m_orderPath.back().z()));
+                    } else if (mover != nullptr) {
+                        // 起始点必须跟着车：在路径上找离当前位置最近的顶点，只保留它之后的剩余段。
+                        // 之前把加密后的 path[1..] 全画出来，path[1] 仍紧挨点击时的旧起点，于是旧起点被“刻舟求剑”留在原地。
+                        raw.push_back(mover->pos);
+                        size_t best = 0;
+                        float bestD = 1e18f;
+                        for (size_t i = 0; i < m_orderPath.size(); ++i) {
+                            const float dx = m_orderPath[i].x() - mover->pos.x();
+                            const float dz = m_orderPath[i].z() - mover->pos.z();
+                            const float d = dx * dx + dz * dz;
+                            if (d < bestD) { bestD = d; best = i; }
+                        }
+                        const size_t from = qMin(best + 1, m_orderPath.size() - 1);
+                        for (size_t i = from; i < m_orderPath.size(); ++i) { raw.push_back(m_orderPath[i]); }
+                        if (raw.size() < 2) { raw.push_back(m_orderPath.back()); }
+                    } else {
+                        for (size_t i = 1; i < m_orderPath.size(); ++i) { raw.push_back(m_orderPath[i]); }
+                        if (raw.size() < 2) { raw = m_orderPath; }
+                    }
                     // Chaikin 切角：两轮就足够把网格折线变成平滑曲线，且不会像样条那样穿墙
                     for (int iter = 0; iter < 2 && raw.size() > 2; ++iter) {
                         std::vector<QVector3D> next;

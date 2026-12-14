@@ -558,12 +558,16 @@ void StepRunner::applyCommands() {
             break;
         case CmdType::MoveTo: {
             const Vec2 goal{cmd.pointX, cmd.pointY};
-            NavGrid grid(m_field, 40.0, 10.0);
-            std::vector<Vec2> path;
-            if (grid.findPath(unit->position(), goal, path) && !path.empty()) {
-                unit->setPath(path, goal);
+            if (unit->spec().type == QLatin1String("aircraft")) {
+                unit->setMoveTo(goal);   // 空军/无人机走直线，不做地面 A* 绕障
             } else {
-                unit->setMoveTo(goal);
+                NavGrid grid(m_field, 40.0, 10.0);
+                std::vector<Vec2> path;
+                if (grid.findPath(unit->position(), goal, path) && !path.empty()) {
+                    unit->setPath(path, goal);
+                } else {
+                    unit->setMoveTo(goal);
+                }
             }
             unit->setHolding(false);
             break;
@@ -802,6 +806,11 @@ void StepRunner::resupplyPass()
 
 void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
 {
+    if (unit->spec().type == QLatin1String("aircraft")) {
+        unit->setMoveTo(goal);
+        unit->setHolding(false);
+        return;
+    }
     NavGrid grid(m_field, 40.0, 10.0);
     std::vector<Vec2> path;
     if (grid.findPath(unit->position(), goal, path) && !path.empty()) {

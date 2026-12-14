@@ -1240,7 +1240,7 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
             worldPath.push_back(domainToWorld(ux, uy));
             worldPath.push_back(world);
         }
-        m_gl->setOrderPath(worldPath);
+        m_gl->setOrderPath(worldPath, m_selected);
     }
     if (m_targeting) {
         m_targeting = false;

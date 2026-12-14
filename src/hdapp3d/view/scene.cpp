@@ -1620,8 +1620,9 @@ public:
         if (!on) { m_targetPreviewId.clear(); }
         m_dirty = true;
     }
-    void setOrderPath(const std::vector<QVector3D> &path) override {
+    void setOrderPath(const std::vector<QVector3D> &path, const QString &unitId) override {
         m_orderPath = path;
+        m_orderPathUnitId = unitId;
         m_orderPathLife = 4.5f;
         m_dirty = true;
     }
@@ -2773,15 +2774,14 @@ void main(){
                 }
                 glDisable(GL_BLEND);
                 // 移动路径提示：从车当前位置出发，把 A* 折线圆滑成曲线，带流动光带与箭头
-                if (!m_orderPath.empty()) {
+                if (!m_orderPath.empty() && !m_orderPathUnitId.isEmpty() &&
+                    m_selection.contains(m_orderPathUnitId)) {
                     glEnable(GL_BLEND);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                     std::vector<QVector3D> raw;
                     const RenderUnit *mover = nullptr;
-                    if (!m_selection.isEmpty()) {
-                        auto it = m_ru.constFind(m_selection.first());
-                        if (it != m_ru.constEnd() && it.value().alive) { mover = &it.value(); }
-                    }
+                    auto ownerIt = m_ru.constFind(m_orderPathUnitId);
+                    if (ownerIt != m_ru.constEnd() && ownerIt.value().alive) { mover = &ownerIt.value(); }
                     if (mover != nullptr) { raw.push_back(mover->pos); }
                     for (size_t i = 1; i < m_orderPath.size(); ++i) { raw.push_back(m_orderPath[i]); }
                     if (raw.size() < 2) { raw = m_orderPath; }
@@ -4909,6 +4909,7 @@ private:
     bool m_forestReveal = false;
     QString m_targetPreviewId;
     std::vector<QVector3D> m_orderPath;
+    QString m_orderPathUnitId;
     float m_orderPathLife = 0.0f;
     std::vector<QVector3D> m_deployCells;
     std::vector<QVector3D> m_mineCenters;

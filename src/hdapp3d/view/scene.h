@@ -76,7 +76,7 @@ public:
     // 指定目标模式：显示我方视野圈与到悬停目标的弹道示意。
     virtual void setTargetingMode(bool on) = 0;
     // 移动路径提示：世界坐标 waypoints，显示数秒后淡出。
-    virtual void setOrderPath(const std::vector<QVector3D> &path) = 0;
+    virtual void setOrderPath(const std::vector<QVector3D> &path, const QString &unitId) = 0;
     // 雷达/无人机探出密林目标时，树冠变半透明以便看见单位
     virtual void setForestReveal(bool on) = 0;
     // 矿场标记：圆心（场景坐标）与半径（场景单位）

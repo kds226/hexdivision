@@ -2115,6 +2115,11 @@ void MainWindow::updateInfo() {        bool found=false;
                 if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
                     selRange = spec->range;
                     selSight = spec->sight;
+                    // 固定火箭炮射程 3000 超出全图，小地图也不画射程圈（否则会画到图例/经济栏上）。
+                    if (u.type == QLatin1String("artillery") && u.model == QLatin1String("rocket")) {
+                        selRange = 0.0;
+                        selSight = 0.0;
+                    }
                 }
                 break;
             }

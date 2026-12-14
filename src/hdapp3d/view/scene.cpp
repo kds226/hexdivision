@@ -3023,20 +3023,6 @@ void main(){
                         if (wave > 0.78f) { col = QColor(255, 238, 164); }
                         pglow(screenPts[i - 1], screenPts[i], 1.9f, col, alpha);
                     }
-                    // 箭头：沿曲线均匀放，方向取切线
-                    for (size_t i = 8; i + 2 < screenPts.size(); i += 9) {
-                        const QPointF &tip = screenPts[i];
-                        const QPointF &back = screenPts[i - 1];
-                        const float dx = float(tip.x() - back.x());
-                        const float dy = float(tip.y() - back.y());
-                        const float len = std::sqrt(dx * dx + dy * dy);
-                        if (len < 0.01f) { continue; }
-                        const float ux = dx / len, uy = dy / len;
-                        const QPointF l(tip.x() - ux * 14.0f - uy * 8.0f, tip.y() - uy * 14.0f + ux * 8.0f);
-                        const QPointF r(tip.x() - ux * 14.0f + uy * 8.0f, tip.y() - uy * 14.0f - ux * 8.0f);
-                        pglow(tip, l, 1.7f, QColor(255, 232, 150), 0.95f);
-                        pglow(tip, r, 1.7f, QColor(255, 232, 150), 0.95f);
-                    }
                     // 终点标记
                     const QPoint end = projectToScreen(raw.empty() ? m_orderPath.back() : raw.back());
                     std::vector<float> mark;
@@ -3202,7 +3188,10 @@ void main(){
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd() || !it.value().alive) { continue; }
                     const RenderUnit &u = it.value();
-                    drawDashedCircle(u.pos, u.range, QColor(255, 196, 72, 235), 2.2f, 0);
+                    // 固定火箭炮全图射程（3000）远超地图，不画射程圈，避免圈跑出地图/面板。
+                    if (u.model != 10) {
+                        drawDashedCircle(u.pos, u.range, QColor(255, 196, 72, 235), 2.2f, 0);
+                    }
                     drawDashedCircle(u.pos, sightOf(u), QColor(82, 214, 255, 220), 1.8f, 3);
                     QString tid = m_targetPreviewId;
                     if (tid.isEmpty()) { tid = u.targetId; }

@@ -210,6 +210,9 @@ void MiniMap::paintEvent(QPaintEvent *)
         p.drawRoundedRect(field, 4, 4);
     }
 
+    // 地图上的圈/点/镜头框全部裁在沙盘内，避免大射程圈或镜头框画到图例/经济栏上。
+    p.save();
+    p.setClipRect(field);
     for (int i = 0; i < 2; ++i) {
         const Side sd = (i == 0) ? Side::Red : Side::Blue;
         const QPointF c = toMap((i == 0 ? 300.0 : 1700.0), (i == 0 ? 300.0 : 1700.0));
@@ -295,6 +298,8 @@ void MiniMap::paintEvent(QPaintEvent *)
         p.setPen(QPen(QColor(220, 230, 245, 180), 1.1));
         p.drawPolygon(poly);
     }
+
+    p.restore();
 
     // 地图右侧图例
     {

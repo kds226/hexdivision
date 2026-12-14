@@ -2029,14 +2029,16 @@ void MainWindow::updateInfo() {        bool found=false;
         if (m_mini) {
             m_mini->setSnapshot(m_snap,m_selected);
             double selRange = 0.0;
+            double selSight = 0.0;
             for (const auto &u : m_snap.units) {
                 if (u.id != m_selected) { continue; }
                 if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
                     selRange = spec->range;
+                    selSight = spec->sight;
                 }
                 break;
             }
-            m_mini->setSelectedRange(selRange, 0.0);
+            m_mini->setSelectedRange(selRange, selSight);
             if (m_gl) {
                 QSet<QString> visible;
                 for (const auto &u : m_snap.units) {

@@ -2,6 +2,7 @@
 #include <QAbstractButton>
 #include <QWidget>
 #include <QSet>
+#include <QImage>
 #include <QLabel>
 #include <QVector3D>
 #include <functional>
@@ -60,6 +61,8 @@ protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
 private:
+    QRectF mapRect() const;
+    QImage m_terrain;
     Snapshot m_snap;
     QString m_selected;
     QSet<QString> m_visibleUnits;

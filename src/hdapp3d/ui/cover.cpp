@@ -229,10 +229,6 @@ void CoverWindow::drawTitle(QPainter &p, qreal alpha)
     p.setPen(QPen(QColor(226, 188, 118, 170), 1.4));
     p.drawLine(margin, y + 100, margin + 260, y + 100);
 
-    p.setFont(QFont(QString::fromUtf8("Microsoft YaHei"), 11));
-    p.setPen(QColor(158, 179, 190));
-    p.drawText(margin, y + 130, QString::fromUtf8("在 2000×2000 的战场上完成部署、侦察、机动与交战。"));
-    p.drawText(margin, y + 154, QString::fromUtf8("固定步长推演 · 战争迷雾 · 密林隐蔽 · 雷达与无人机侦察"));
 
     p.restore();
 }
@@ -506,20 +502,16 @@ void CoverWindow::drawTacticalRoutes(QPainter &p)
     p.drawEllipse(head, 2.2, 2.2);
     p.setBrush(Qt::NoBrush);
 
-    // 发射点的小车与炮口焰
+    // 发射点炮口焰（不画车辆图标）
     p.save();
     p.translate(A);
-    p.setPen(QPen(QColor(226, 188, 118, 180), 1.2));
-    p.setBrush(QColor(17, 30, 34, 220));
-    p.drawRoundedRect(QRectF(-15, -6, 30, 12), 2, 2);
-    p.drawLine(QPointF(8, -4), QPointF(25, -12));
     p.setBrush(Qt::NoBrush);
     if (t < 0.10) {
         const qreal f = 1.0 - t / 0.10;
         p.setPen(QPen(QColor(255, 220, 120, int(230 * f)), 2.0));
         for (int k = 0; k < 6; ++k) {
             const qreal a = 6.2831853 * k / 6.0;
-            p.drawLine(QPointF(25, -12), QPointF(25 + std::cos(a) * 12.0 * f, -12 + std::sin(a) * 12.0 * f));
+            p.drawLine(QPointF(0, 0), QPointF(std::cos(a) * 12.0 * f, std::sin(a) * 12.0 * f));
         }
     }
     p.restore();

@@ -1,6 +1,7 @@
 #pragma once
 #include <QAbstractButton>
 #include <QWidget>
+#include <QSet>
 #include <QLabel>
 #include <QVector3D>
 #include <functional>
@@ -52,6 +53,7 @@ public:
     explicit MiniMap(QWidget *parent = nullptr);
     void setSnapshot(const Snapshot &s, const QString &selected);
     void setSelectedRange(double range, double sight);
+    void setVisibleUnits(const QSet<QString> &ids) { m_visibleUnits = ids; m_hasVisible = true; }
     void setCamera(const QVector3D &center, float halfHeight, float yawDeg);
     void setOnFocus(std::function<void(double,double)> f) { m_onFocus = std::move(f); }
 protected:
@@ -60,6 +62,8 @@ protected:
 private:
     Snapshot m_snap;
     QString m_selected;
+    QSet<QString> m_visibleUnits;
+    bool m_hasVisible = false;
     QVector3D m_camCenter;
     float m_camHalf = 0.0f;
     float m_camYaw = 45.0f;

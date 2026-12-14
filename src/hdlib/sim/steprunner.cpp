@@ -16,14 +16,7 @@ namespace {
 // 与场景雾层一致的目视半径：固定火箭炮为 0，雷达已压小，其他按原版模型。
 double observerSight(const ModelSpec &spec)
 {
-    if (spec.type == QLatin1String("artillery") && spec.model == QLatin1String("rocket")) return 0.0;
-    if (spec.type == QLatin1String("radar")) return 200.0;
-    if (spec.type == QLatin1String("aircraft")) return spec.model == QLatin1String("uav") ? 150.0 : 140.0;
-    if (spec.type == QLatin1String("missile")) return 300.0;
-    if (spec.type == QLatin1String("artillery")) return 130.0;
-    if (spec.type == QLatin1String("infantry") || spec.type == QLatin1String("miner")
-        || spec.type == QLatin1String("supply") || spec.type == QLatin1String("engineer")) return 62.0;
-    return 78.0;
+    return spec.sight;
 }
 }
 
@@ -416,6 +409,54 @@ void StepRunner::setupAi()
         if (ownN[i] > 0) { own[i].x /= ownN[i]; own[i].y /= ownN[i]; }
     }
 
+    // 三处矿场：东北角、西南角、中央。开局按「东北 / 西南 / 中央」三路分兵。
+    const QVector<MineField> &mines = m_field.mineFields();
+    int neMine = -1, swMine = -1, centerMine = -1;
+    double neD = 1e18, swD = 1e18, centerD = 1e18;
+    for (int i = 0; i < mines.size(); ++i) {
+        const Vec2 c = mines[i].center;
+        const double dNe = geometry::distanceSquared(c, Vec2{m_field.width() * 0.9, m_field.height() * 0.1});
+        const double dSw = geometry::distanceSquared(c, Vec2{m_field.width() * 0.1, m_field.height() * 0.9});
+        const double dC = geometry::distanceSquared(c, Vec2{m_field.width() * 0.5, m_field.height() * 0.5});
+        if (dNe < neD) { neD = dNe; neMine = i; }
+        if (dSw < swD) { swD = dSw; swMine = i; }
+        if (dC < centerD) { centerD = dC; centerMine = i; }
+    }
+    if (centerMine < 0) centerMine = 0;
+    if (neMine < 0) neMine = centerMine;
+    if (swMine < 0) swMine = centerMine;
+
+    QHash<QString, int> routeOf;
+    // 计数器必须按阵营分开，否则红蓝会拿到不同的分路，变成一边三路一边被错位。
+    int minerIdx[2] = {0, 0}, tankIdx[2] = {0, 0}, armorIdx[2] = {0, 0};
+    int infIdx[2] = {0, 0}, otherIdx[2] = {0, 0};
+    for (const auto &u : m_units) {
+        if (!u->isAlive()) continue;
+        const int side = u->side() == Side::Red ? 0 : 1;
+        const QString &t = u->spec().type;
+        int route = centerMine;
+        if (t == QLatin1String("miner")) {
+            const int seq[3] = {neMine, swMine, centerMine};
+            route = seq[minerIdx[side]++ % 3];
+        } else if (t == QLatin1String("tank")) {
+            // 一辆坦克去西南角矿当机动队，一辆留中央主力
+            const int seq[3] = {swMine, centerMine, neMine};
+            route = seq[tankIdx[side]++ % 3];
+        } else if (t == QLatin1String("armor")) {
+            const int seq[3] = {neMine, swMine, centerMine};
+            route = seq[armorIdx[side]++ % 3];
+        } else if (t == QLatin1String("infantry")) {
+            const int seq[3] = {neMine, swMine, centerMine};
+            route = seq[infIdx[side]++ % 3];
+        } else if (t == QLatin1String("atgm") || t == QLatin1String("antiair")
+                   || t == QLatin1String("engineer")) {
+            const int seq[3] = {neMine, swMine, centerMine};
+            route = seq[otherIdx[side]++ % 3];
+        }
+        if (route < 0) route = centerMine;
+        routeOf.insert(u->id(), route);
+    }
+
     QHash<int, int> seen;
     for (const auto &u : m_units) {
         if (!u->isAlive()) continue;
@@ -429,8 +470,8 @@ void StepRunner::setupAi()
         const double ry = fx;
 
         AiOrder order;
+        order.routeMine = routeOf.value(u->id(), centerMine);
         const QString &type = u->spec().type;
-        // 雷达/无人机没枪，但视野大：让它们前出到中线附近当眼睛，别在家趴着。
         const bool sensor = type == QLatin1String("radar")
                             || (type == QLatin1String("aircraft")
                                 && u->spec().model == QLatin1String("uav"));
@@ -442,20 +483,24 @@ void StepRunner::setupAi()
         }
         const int idx = seen[side]++;
         const double lateral = (double(idx) - 1.5) * 70.0;
-        const double depth = order.role == 1 ? len * 0.30 : (order.role == 2 ? len * 0.12 : 0.0);
-        order.scout.x = u->position().x + fx * depth * 0.0 + rx * lateral;
-        order.scout.y = u->position().y + fy * depth * 0.0 + ry * lateral;
+
+        if (order.routeMine >= 0 && order.routeMine < mines.size()) {
+            const MineField &mf = mines[order.routeMine];
+            order.scout = mf.center;
+            if (sensor) {
+                order.scout.x = mf.center.x + fx * 120.0 + rx * lateral * 0.4;
+                order.scout.y = mf.center.y + fy * 120.0 + ry * lateral * 0.4;
+            } else if (order.role != 0) {
+                order.scout.x = mf.center.x + rx * lateral * 0.8;
+                order.scout.y = mf.center.y + ry * lateral * 0.8;
+            }
+        } else {
+            const double depth = order.role == 1 ? len * 0.30 : (order.role == 2 ? len * 0.12 : 0.0);
+            order.scout.x = u->position().x + rx * lateral + fx * depth;
+            order.scout.y = u->position().y + ry * lateral + fy * depth;
+        }
         order.scout.x = qBound(60.0, order.scout.x, m_field.width() - 60.0);
         order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
-        // 先横向散开，再按角色向前推进一段。传感器直接给到中线附近的观测位。
-        order.scout.x += fx * depth;
-        order.scout.y += fy * depth;
-        if (sensor) {
-            order.scout.x = m_field.width() * 0.5 + fx * 140.0 + rx * lateral * 0.5;
-            order.scout.y = m_field.height() * 0.5 + fy * 140.0 + ry * lateral * 0.5;
-            order.scout.x = qBound(60.0, order.scout.x, m_field.width() - 60.0);
-            order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
-        }
         order.scoutDone = (order.role == 0);
         order.fx = fx;
         order.fy = fy;
@@ -702,17 +747,23 @@ void StepRunner::runAi()
             }
             int best = -1;
             double bestScore = 1e18;
-            for (int i = 0; i < mines.size(); ++i) {
-                if (i == here) {
-                    continue;
-                }
-                if (!mineSafeForMiner(i, isRed)) {
-                    continue;
-                }
-                const double score = scoreMine(i);
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = i;
+            // 三路分工：优先去自己分到的那处矿；被敌人占住/压住再按安全度换场。
+            if (order.routeMine >= 0 && order.routeMine < mines.size()
+                && mineSafeForMiner(order.routeMine, isRed)) {
+                best = order.routeMine;
+            } else {
+                for (int i = 0; i < mines.size(); ++i) {
+                    if (i == here) {
+                        continue;
+                    }
+                    if (!mineSafeForMiner(i, isRed)) {
+                        continue;
+                    }
+                    const double score = scoreMine(i);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = i;
+                    }
                 }
             }
             if (best >= 0) {
@@ -812,6 +863,24 @@ void StepRunner::runAi()
             continue;
         }
 
+        // 当前是否被本方任何单位目视（含密林规则）；AI 追击只认这个，不读全图。
+        auto spottedNow = [&](const Unit *candidate) -> bool {
+            if (candidate == nullptr) return false;
+            const bool forest = m_field.inDenseForest(candidate->position());
+            for (const auto &obs : m_units) {
+                if (!obs->isAlive() || obs->side() != unit->side()) continue;
+                const ModelSpec &os = obs->spec();
+                double r = os.sight;
+                if (forest) {
+                    if (os.type == QLatin1String("radar")) r = os.sight;
+                    else if (os.type == QLatin1String("aircraft")) r = 300.0;
+                    else r = 90.0;
+                }
+                if (r <= 0.0) continue;
+                if (geometry::withinRange(obs->position(), candidate->position(), r)) return true;
+            }
+            return false;
+        };
         const Unit *target = nullptr;
         if (!unit->targetId().isEmpty()) {
             target = findUnit(unit->targetId());
@@ -822,6 +891,10 @@ void StepRunner::runAi()
             double best = 420.0;
             for (const auto &candidate : m_units) {
                 if (!candidate->isAlive() || candidate->side() == unit->side()) {
+                    continue;
+                }
+                // 两层迷雾：AI 只能追击当前被友军目视到的目标，不靠全图透视。
+                if (!spottedNow(candidate.get())) {
                     continue;
                 }
                 const double dx = candidate->position().x - unit->position().x;
@@ -886,7 +959,10 @@ void StepRunner::runAi()
         if (m_economy && !mines.isEmpty()) {
             int goal = -1;
             double bestGoal = 1e18;
-            if (defending) {
+            // 三路分兵：东北角 / 西南角 / 中央，各路守住自己分到的矿，不再一窝蜂挤中央。
+            if (order.routeMine >= 0 && order.routeMine < mines.size()) {
+                goal = order.routeMine;
+            } else if (defending) {
                 for (int i = 0; i < mines.size(); ++i) {
                     const int ownMiners = isRed ? mineInfo[i].redMiners : mineInfo[i].blueMiners;
                     if (ownMiners <= 0) {
@@ -1241,6 +1317,11 @@ void StepRunner::phaseTarget() {
             if (!observer->isAlive() || observer->side() == target->side()) continue;
             const double r = observerSight(observer->spec());
             if (r <= 0.0) continue;
+            // 密林里的目标只有雷达/无人机/近身单位能发现，和 phaseTarget 的密林规则一致。
+            if (m_field.inDenseForest(target->position())
+                && !forestDetected[sideIndex(observer->side())].contains(target->id())) {
+                continue;
+            }
             if (geometry::withinRange(observer->position(), target->position(), r)) {
                 spotted[sideIndex(observer->side())].insert(target->id());
             }
@@ -1284,8 +1365,7 @@ void StepRunner::phaseTarget() {
                  forestDetected[sideIndex(u->side())].contains(picked->id())) &&
                 (!u->weapon()->requiresLineOfSight() ||
                  !m_field.blockedSegment(u->position(), picked->position())) &&
-                (!u->weapon()->spec().manualTarget ||
-                 spotted[sideIndex(u->side())].contains(picked->id()));
+                spotted[sideIndex(u->side())].contains(picked->id());
             if (usable) {
                 target = picked;
             } else {
@@ -1316,6 +1396,10 @@ void StepRunner::phaseTarget() {
                     u->spec().type != QLatin1String("infantry")) {
                     continue;
                 }
+                // 两层迷雾：只能锁定当前被友军目视/探测到的目标，曾在视野里的不算。
+                if (!spotted[sideIndex(u->side())].contains(candidate->id())) {
+                    continue;
+                }
                 if (!m_field.inDenseForest(candidate->position()) || seen.contains(candidate->id())) {
                     candidates.append(candidate);
                 }
@@ -1325,6 +1409,9 @@ void StepRunner::phaseTarget() {
 
         u->setTargetId(target != nullptr ? target->id() : QString());
         u->setEngaging(target != nullptr);
+    }
+    for (int i = 0; i < 2; ++i) {
+        m_spotted[i] = spotted[i];
     }
 }
 

@@ -172,6 +172,10 @@ void MiniMap::paintEvent(QPaintEvent *)
         }
     }
     for (const auto &u : m_snap.units) {
+        // 两层迷雾：小地图只显示当前视野内的单位；己方永远在可见集合里。
+        if (m_hasVisible && !m_visibleUnits.contains(u.id)) {
+            continue;
+        }
         const double x=field.left()+u.pos.x/2000.0*field.width();
         const double y=field.top()+u.pos.y/2000.0*field.height();
         const QColor c=(u.side==Side::Red)?QColor(0xe0,0x5a,0x4a):QColor(0x4a,0x8a,0xe8);

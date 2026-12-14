@@ -1131,6 +1131,7 @@ struct RenderUnit {
     QString type;
     QString displayName;        // 型号显示名，用于世界标签
     float range = 0.0f;         // 武器射程，世界单位
+    float sight = 0.0f;         // 目视半径，世界单位
     int hp = 0;
     int maxHp = 0;
     int ammo = 0;
@@ -1500,6 +1501,7 @@ public:
                 r.type = u.type;
                 r.displayName = u.displayName;
                 r.range = u.range;
+                r.sight = u.sight;
                 r.targetId = u.targetId;
                 r.targetPos = u.targetPos;
                 r.hasTargetPos = u.hasTargetPos;
@@ -1522,6 +1524,7 @@ public:
                 r.type = u.type;
                 r.displayName = u.displayName;
                 r.range = u.range;
+                r.sight = u.sight;
                 r.targetId = u.targetId;
                 r.targetPos = u.targetPos;
                 r.hasTargetPos = u.hasTargetPos;
@@ -4015,20 +4018,26 @@ private:
         m_dirty = true;
     }
 
+    // 旧模型兜底值；正式单位一律使用 SimUnit/RenderUnit 自带的 sight（来自型号表）。
     float sightOfModel(int model) const {
         switch (model) {
-        case 5: return 200.0f;   // 雷达：已压小探测距离
-        case 8: return 140.0f;   // 有人机
-        case 9: return 150.0f;   // 无人机：探测范围小，但不受地形限制
-        case 3: return 300.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
-        case 2: return 130.0f;   // 自行火炮
-        case 6:
-        case 7: return 62.0f;    // 步兵
+        case 0: return 400.0f;   // 坦克
+        case 1: return 240.0f;   // 装甲车
+        case 2: return 850.0f;   // 自行火炮
+        case 3: return 700.0f;   // 导弹车
+        case 4: return 700.0f;   // 反坦克/防空
+        case 5: return 130.0f;   // 雷达兜底（正式单位用自带 sight）
+        case 6: return 210.0f;   // 步兵
+        case 7: return 120.0f;   // 工程兵
+        case 8: return 260.0f;   // 有人机
+        case 9: return 72.0f;    // 无人机兜底（正式单位用自带 sight）
         case 10: return 0.0f;    // 固定火箭炮没有视野，只能靠队友提供目标
-        default: return 78.0f;
+        default: return 240.0f;
         }
     }
-    float sightOf(const RenderUnit &u) const { return sightOfModel(u.model); }
+    float sightOf(const RenderUnit &u) const {
+        return u.sight > 0.0f ? u.sight : sightOfModel(u.model);
+    }
 
     void recomputeFog() {
         if (m_vis.empty()) {

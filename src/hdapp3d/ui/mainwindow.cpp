@@ -1116,7 +1116,7 @@ void MainWindow::autoDeploy() {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
         {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
-        {"miner","standard"}, {"supply","truck"}
+        {"miner","standard"}, {"miner","standard"}, {"supply","truck"}
     };
     std::vector<QVector3D> cells;
     std::vector<QVector3D> baseCells;
@@ -1767,6 +1767,7 @@ void MainWindow::refresh() {
             if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
                 su.displayName = spec->name;
                 su.range = float(spec->range * kWorldPerDomain);
+                su.sight = float(spec->sight * kWorldPerDomain);
             }
             su.shotsFired=u.shotsFired;
             units.push_back(su);
@@ -1964,7 +1965,14 @@ void MainWindow::updateInfo() {        bool found=false;
                 break;
             }
             m_mini->setSelectedRange(selRange, 0.0);
-            if (m_gl) m_mini->setCamera(m_gl->cameraCenter(),m_gl->cameraHalfHeight(),m_gl->cameraYawDegrees());
+            if (m_gl) {
+                QSet<QString> visible;
+                for (const auto &u : m_snap.units) {
+                    if (m_gl->unitVisibleById(u.id)) visible.insert(u.id);
+                }
+                m_mini->setVisibleUnits(visible);
+                m_mini->setCamera(m_gl->cameraCenter(),m_gl->cameraHalfHeight(),m_gl->cameraYawDegrees());
+            }
         }
     }
 

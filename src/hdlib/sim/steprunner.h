@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -130,6 +131,7 @@ private:
     // 简单战术 AI：按兵种分前压/跟随/固定，开局散开，发现目标后接近到射程内。
     struct AiOrder {
         int role = 1;      // 0=固定，1=前压，2=跟随
+        int routeMine = -1; // 三路分工：0/1/2 对应东北角矿、西南角矿、中央矿；-1=自适应
         Vec2 scout{0.0, 0.0};
         double fx = 1.0;
         double fy = 0.0;
@@ -143,6 +145,7 @@ private:
     void resupplyPass();
     void issueNavMove(Unit *unit, const Vec2 &goal);
     QHash<QString, AiOrder> m_ai;
+    QSet<QString> m_spotted[2];   // 上一小步各阵营当前目视到的目标，AI 只追这些
 
     Battlefield m_field;
     Log *m_log = nullptr;

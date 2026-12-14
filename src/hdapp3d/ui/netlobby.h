@@ -9,6 +9,7 @@ class QLineEdit;
 class QLabel;
 class QPushButton;
 class QMovie;
+class QTimer;
 
 // 联机大厅：创建房间 / 扫描局域网 / 选择房间加入。
 class NetLobby : public QWidget {
@@ -39,6 +40,9 @@ private:
 
     QMovie *m_bgMovie = nullptr;
     QPixmap m_bgFrame;
+    QTimer *m_anim = nullptr;
+    qreal m_phase = 0.0;
+    bool m_scanning = false;
     LobbyBeacon *m_beacon = nullptr;
     QListWidget *m_rooms = nullptr;
     QLineEdit *m_manual = nullptr;

@@ -122,6 +122,8 @@ private:
     void phaseResolve();
     void phaseCleanup();
     double nextRandomFactor();
+    // 超时积分：剩余兵力造价 + 矿场×300 + 现金×0.2，用于步数上限到达时判胜负。
+    int scoreOf(Side side) const;
 
     // 简单战术 AI：按兵种分前压/跟随/固定，开局散开，发现目标后接近到射程内。
     struct AiOrder {

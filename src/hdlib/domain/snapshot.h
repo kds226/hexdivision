@@ -52,4 +52,7 @@ struct Snapshot {
     int blueMines = 0;        // 蓝方占住的矿场数
     bool finished = false;
     Result result = Result::None;
+    // 超时判胜负用的积分：剩余造价 + 矿场×300 + 现金×0.2。
+    int redScore = 0;
+    int blueScore = 0;
 };

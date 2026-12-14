@@ -1399,10 +1399,28 @@ void StepRunner::phaseCleanup() {
     if (m_stepNo >= m_maxSteps) {
         m_finished = true;
         m_state = RunState::Finished;
-        m_result = Result::Draw;
+        // 到点不再一律判平：按积分比大小，只在一模一样时才平局。
+        // 原来「红方 9 个单位还占着矿」和「蓝方剩 2 个」会被判平，优势方等于白打。
+        const int redScore = scoreOf(Side::Red);
+        const int blueScore = scoreOf(Side::Blue);
+        if (redScore > blueScore) {
+            m_result = Result::RedWin;
+        } else if (blueScore > redScore) {
+            m_result = Result::BlueWin;
+        } else {
+            m_result = Result::Draw;
+        }
         if (m_log != nullptr) {
+            const QString verdict = m_result == Result::RedWin
+                                        ? QString::fromUtf8("红方胜")
+                                        : (m_result == Result::BlueWin ? QString::fromUtf8("蓝方胜")
+                                                                       : QString::fromUtf8("平局"));
             m_log->info(QStringLiteral("step"),
-                        QString::fromUtf8("到达最大步数 %1，判平局").arg(m_maxSteps));
+                        QString::fromUtf8("到达最大步数 %1，按积分判定：红方 %2 分 / 蓝方 %3 分，%4")
+                            .arg(m_maxSteps)
+                            .arg(redScore)
+                            .arg(blueScore)
+                            .arg(verdict));
         }
     }
 }
@@ -1473,7 +1491,40 @@ Snapshot StepRunner::snapshot() const {
             ++s.blueMines;
         }
     }
+    s.redScore = scoreOf(Side::Red);
+    s.blueScore = scoreOf(Side::Blue);
     return s;
+}
+
+// 超时积分：剩余兵力造价 + 矿场×300 + 现金×0.2。
+// 造价反映「手里还有多少家底」，矿场反映「控图」，现金反映「还能不能继续买」，
+// 三项都是答辩现场能一句话解释清楚的量。
+int StepRunner::scoreOf(Side side) const {
+    double score = 0.0;
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->side() != side || u->state() == UnitState::Waiting) {
+            continue;
+        }
+        score += u->spec().cost;
+    }
+    if (m_economy) {
+        for (const MineField &mine : m_field.mineFields()) {
+            int own = 0;
+            int foe = 0;
+            for (const std::unique_ptr<Unit> &u : m_units) {
+                if (!u->isAlive() || u->spec().type != QLatin1String("miner")
+                    || !geometry::withinRange(mine.center, u->position(), mine.radius)) {
+                    continue;
+                }
+                (u->side() == side ? own : foe) += 1;
+            }
+            if (own > 0 && foe == 0) {
+                score += 300.0;
+            }
+        }
+    }
+    score += cash(side) * 0.2;
+    return int(score);
 }
 
 QString StepRunner::reportText() const {

@@ -193,7 +193,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         bOff->setFixedWidth(84);
         connect(bOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
         deployRow->addWidget(bOff);
-        m_budgetLabel = new QLabel(QString::fromUtf8("预算 2000"));
+        m_budgetLabel = new QLabel(QString::fromUtf8("预算 %1").arg(m_budgetCap));
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
 
@@ -559,6 +559,7 @@ void MainWindow::loadScript(const QString &path) {
         sanitizeSpawns(m_script.units, m_field);
         // 单方造价上限以想定为准，部署界面与开战校验共用同一个值
         m_budgetCap = (m_script.budget > 0 ? m_script.budget : 2000);
+        if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetCap));
         m_budgetRedLeft = m_budgetCap;
         m_budgetBlueLeft = m_budgetCap;
         // 想定自己写了 "economy": false，就把开关钉死在关。
@@ -1330,7 +1331,12 @@ void MainWindow::exportDeploy() {
     }
 
 void MainWindow::startDeployRun() {
-        if (m_deps.empty()) return;
+        if (m_deps.empty()) {
+            if (m_log) m_log->append(QString::fromUtf8(
+                "<span style='color:#e06a5a'>还没放兵：点「部署」选型号，在绿色格子里点一下再开战</span>"));
+            if (m_deployHint) { m_deployHint->show(); updateDeployHint(); }
+            return;
+        }
         LoadResult base=ScriptLoader::load(asset("scripts/bigmap.json"),m_field);
         LoadResult script;
         script.ok=true;
@@ -1399,6 +1405,19 @@ void MainWindow::startDeployRun() {
         netNote(QString::fromUtf8("战斗开始：红方 %1 个单位（造价 %2），蓝方 %3 个单位（造价 %4）")
                     .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
     }
+
+// 战报第一行的状态文案：打完了直接说谁赢，别只留一句“已结束”
+QString MainWindow::stateText() const
+{
+    const Snapshot &snap = m_externalSnapshot ? m_viewSnap : m_snap;
+    if (!snap.finished) return QString::fromUtf8("进行中");
+    switch (snap.result) {
+    case Result::RedWin:  return QString::fromUtf8("红方胜");
+    case Result::BlueWin: return QString::fromUtf8("蓝方胜");
+    case Result::Draw:    return QString::fromUtf8("平局");
+    default:              return QString::fromUtf8("已结束");
+    }
+}
 
 void MainWindow::refresh() {
         if (m_deploy) return;
@@ -1514,7 +1533,7 @@ void MainWindow::refresh() {
             "&nbsp;&nbsp;<span style='color:#8fa3b8'>单位 %7</span>")
             .arg(m_snap.stepNo).arg(m_snap.redAlive).arg(m_snap.redCost)
             .arg(m_snap.blueAlive).arg(m_snap.blueCost)
-            .arg((m_externalSnapshot?m_viewSnap.finished:m_runner->finished())?QString::fromUtf8("已结束"):QString::fromUtf8("进行中"))
+            .arg(stateText())
             .arg(m_snap.units.size())
             .arg(m_snap.redCash)
             .arg(m_snap.blueCash)

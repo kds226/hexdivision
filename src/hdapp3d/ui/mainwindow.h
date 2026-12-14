@@ -90,6 +90,7 @@ private:
     void updateDeployHint();
     void exportDeploy();
     void refresh();
+    QString stateText() const;
     void updateInfo();
     void paintWorldLabels(QPainter &p);
     void syncLabelOverlay();

@@ -31,6 +31,7 @@ HEADERS += \
     ui/widgets.h \
     ui/mainwindow.h \
     ui/netlobby.h \
+    ui/sideselect.h \
     ui/resultpanel.h \
     ui/cover.h
 
@@ -41,6 +42,7 @@ SOURCES += \
     ui/widgets.cpp \
     ui/mainwindow.cpp \
     ui/netlobby.cpp \
+    ui/sideselect.cpp \
     ui/resultpanel.cpp \
     ui/cover.cpp
 

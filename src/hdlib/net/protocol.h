@@ -21,6 +21,7 @@ enum class MessageType {
     Snapshot,  // 主机 → 客户端：某一步的状态
     Command,   // 客户端 → 主机：指令
     Ack,       // 主机 → 客户端：指令回执
+    Deploy,    // 客户端 → 主机：开局部署列表（手动部署，不再由主机自动生成）
     Bye,       // 双向：关闭
 };
 

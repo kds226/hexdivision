@@ -1,4 +1,5 @@
 #include "ui/mainwindow.h"
+#include "ui/sideselect.h"
 #include <QPainter>
 #include "view/terrain.h"
 #include "core/assets.h"
@@ -234,10 +235,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         connect(m_btnClearDep,&QAbstractButton::clicked,this,[this]{ clearDeploy(); });
         deployRow->addWidget(m_btnClearDep);
 
-        m_btnAuto = makeButton(this, QString::fromUtf8("★"), QString::fromUtf8("示例"));
-        m_btnAuto->setFixedWidth(88);
-        connect(m_btnAuto,&QAbstractButton::clicked,this,[this]{ autoDeploy(); });
-        deployRow->addWidget(m_btnAuto);
+        // 单人/联机均不再提供「示例」一键铺兵：己方单位必须手动部署（调试模式才自动生成）。
 
         m_btnExport = makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("导出"));
         m_btnExport->setFixedWidth(88);
@@ -260,6 +258,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
             refresh();
         });
         deployRow->addWidget(m_btnDebugView);
+        m_btnBackCover = makeButton(this, QString::fromUtf8("⌂"), QString::fromUtf8("返回主界面"));
+        m_btnBackCover->setFixedWidth(118);
+        m_btnBackCover->setToolTip(QString::fromUtf8("退出当前调试对局，回到封面主界面"));
+        connect(m_btnBackCover, &QAbstractButton::clicked, this, [this]{ exitDebugToCover(); });
+        deployRow->addWidget(m_btnBackCover);
         m_modeHint = new QLabel(QString(), this);
         m_modeHint->setStyleSheet(QStringLiteral("color:#7f92a5;font-size:11px;padding-left:6px;"));
         m_modeHint->setMinimumHeight(30);
@@ -279,7 +282,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         deployRow->addWidget(m_btnReplay);
         m_btnOff=makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("断开"));
         m_btnOff->setFixedWidth(84);
-        connect(m_btnOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
+        connect(m_btnOff,&QAbstractButton::clicked,this,[this]{ exitNetLobby(); });
         deployRow->addWidget(m_btnOff);
         m_budgetLabel = new QLabel(QString::fromUtf8("预算 %1").arg(m_budgetCap));
         m_budgetLabel->setObjectName("status");
@@ -343,7 +346,15 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         labelOverlay->hide();
         m_labelOverlay = labelOverlay;
 
-        connect(m_btnPlay,&QAbstractButton::clicked,this,[this]{ if (m_deploy) startDeployRun(); else togglePlay(); });
+        connect(m_btnPlay,&QAbstractButton::clicked,this,[this]{
+            if (m_deploy) {
+                if (m_netClient) sendNetDeploy();
+                else if (m_netHost) startNetBattle();
+                else startDeployRun();
+            } else {
+                togglePlay();
+            }
+        });
         connect(m_btnStep,&QAbstractButton::clicked,this,[this]{ stepOnce(); });
         connect(m_btnReset,&QAbstractButton::clicked,this,[this]{ resetRun(); });
         connect(m_btnHold,&QAbstractButton::clicked,this,[this]{ sendCommand(CmdType::Hold); });
@@ -673,6 +684,153 @@ void MainWindow::loadScript(const QString &path) {
         refresh();
     }
 
+// 单人模式：选方独立界面；选中后对手按脚本预先部署，己方必须手动部署。
+void MainWindow::showSideSelect()
+{
+    setUiMode(UiMode::Single);
+    if (m_timer) m_timer->stop();
+    m_sideChosen = false;
+    m_deploy = false;
+    m_reinforce = false;
+    if (m_gl) {
+        m_gl->setDeployMode(false);
+        m_gl->setLaneGuide(false);
+        m_gl->setFogEnabled(true);
+        m_gl->setViewSide(Side::Red);
+    }
+    if (m_sideSelect) { m_sideSelect->hide(); m_sideSelect->deleteLater(); m_sideSelect = nullptr; }
+    m_sideSelect = new SideSelect(this);
+    m_sideSelect->setGeometry(rect());
+    m_sideSelect->show();
+    m_sideSelect->raise();
+    connect(m_sideSelect, &SideSelect::sideChosen, this, [this](Side s){ chooseSingleSide(s); });
+    connect(m_sideSelect, &SideSelect::backRequested, this, [this]{ exitSideSelect(); });
+    m_sideSelect->setFocus();
+}
+
+void MainWindow::focusSideSelect()
+{
+    if (m_sideSelect) {
+        m_sideSelect->raise();
+        m_sideSelect->setFocus();
+    }
+}
+
+void MainWindow::exitSideSelect()
+{
+    if (m_sideSelect) {
+        m_sideSelect->hide();
+        m_sideSelect->deleteLater();
+        m_sideSelect = nullptr;
+    }
+    m_sideChosen = false;
+    m_deploy = false;
+    m_reinforce = false;
+    m_battleStarted = false;
+    if (m_gl) {
+        m_gl->setDeployMode(false);
+        m_gl->setLaneGuide(false);
+        m_gl->setFogEnabled(true);
+        m_gl->setViewSide(Side::Red);
+    }
+    applyUiMode();
+    refresh();
+    if (m_onBackToCover) m_onBackToCover();
+}
+
+void MainWindow::predeployOpponent(Side player)
+{
+    m_deps.clear();
+    m_budgetRedLeft = m_budgetCap;
+    m_budgetBlueLeft = m_budgetCap;
+    const LoadResult base = ScriptLoader::load(asset("scripts/bigmap.json"), m_field);
+    for (const ScriptUnit &u : base.units) {
+        if (u.side == player) continue;   // 己方必须手动部署，不自动生成
+        const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model);
+        const int cost = spec ? spec->cost : 0;
+        m_deps.push_back({u.type, u.model, u.x, u.y, u.speed, cost, u.side, true});
+        if (u.side == Side::Red) m_budgetRedLeft -= cost;
+        else m_budgetBlueLeft -= cost;
+    }
+}
+
+void MainWindow::chooseSingleSide(Side side)
+{
+    if (m_sideSelect) {
+        m_sideSelect->hide();
+        m_sideSelect->deleteLater();
+        m_sideSelect = nullptr;
+    }
+    setUiMode(UiMode::Single);
+    if (m_timer) m_timer->stop();
+    hideResultPanel();
+    m_sideChosen = true;
+    m_depSide = side;
+    m_battleStarted = false;
+    m_reinforce = false;
+    m_externalSnapshot = false;
+    m_selected.clear();
+    m_selection.clear();
+    m_silentSwap = true;
+    m_lastIds.clear();
+    m_lastHp.clear();
+    m_lastPos.clear();
+    predeployOpponent(side);
+    m_selType = QStringLiteral("tank");
+    m_selModel = QStringLiteral("medium");
+    if (const ModelSpec *sp = WeaponRegistry::instance().find(m_selType, m_selModel)) m_selCost = sp->cost;
+    m_deploy = true;
+    m_gl->setDeployMode(true);
+    m_gl->setFogEnabled(false);
+    m_gl->setLaneGuide(false);
+    m_gl->setViewSide(side);
+    m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
+    m_gl->widget()->setCursor(Qt::CrossCursor);
+    if (m_deployHint) m_deployHint->show();
+    if (m_btnPlay) { m_btnPlay->setEnabled(true); m_btnPlay->setLabel(QString::fromUtf8("开战")); }
+    if (m_btnReset) m_btnReset->setEnabled(true);
+    refreshDeployButtons();
+    refreshDeployCells();
+    rebuildDeployView();
+    focusDeployZone();
+    applyUiMode();
+    updateDeployHint();
+    if (m_log) {
+        const int opp = int(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.scripted; }));
+        m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>已选择%1；%2已按脚本预部署 %3 个单位。请手动部署己方单位（至少 1 个），放好后点「开战」</span>")
+                          .arg(side == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方"),
+                               side == Side::Red ? QString::fromUtf8("蓝方") : QString::fromUtf8("红方"))
+                          .arg(opp));
+    }
+    m_gl->widget()->setFocus();
+}
+
+void MainWindow::exitDebugToCover()
+{
+    if (m_timer) m_timer->stop();
+    hideResultPanel();
+    m_battleStarted = false;
+    m_deploy = false;
+    m_reinforce = false;
+    m_externalSnapshot = false;
+    m_sideChosen = false;
+    m_deps.clear();
+    m_selected.clear();
+    m_selection.clear();
+    if (m_gl) {
+        m_gl->setDeployMode(false);
+        m_gl->setLaneGuide(false);
+        m_gl->setFogEnabled(true);
+        m_gl->setViewSide(Side::Red);
+        m_gl->widget()->unsetCursor();
+    }
+    if (m_deployHint) m_deployHint->hide();
+    setUiMode(UiMode::Single);
+    applyUiMode();
+    refresh();
+    if (m_onBackToCover) m_onBackToCover();
+}
+
 void MainWindow::showNetLobby()
 {
     setUiMode(UiMode::Net);
@@ -720,14 +878,22 @@ void MainWindow::exitNetLobby()
     m_sideChosen = false;
     m_deploy = false;
     m_reinforce = false;
+    m_netDeploy = false;
+    m_netHost = false;
+    m_netClient = false;
+    m_netDeploySent = false;
+    m_netBlueDeps = QJsonArray();
     m_deps.clear();
     m_selected.clear();
     m_selection.clear();
+    if (m_deployHint) m_deployHint->hide();
     if (m_gl) {
         m_gl->setDeployMode(false);
+        m_gl->setDeployPreview(-1);
         m_gl->setViewSide(Side::Red);
         m_gl->setFogEnabled(true);
         m_gl->setLaneGuide(false);
+        m_gl->widget()->unsetCursor();
     }
     if (m_btnPlay) { m_btnPlay->setEnabled(true); m_btnPlay->setLabel(QString::fromUtf8("开始")); }
     if (m_btnReset) m_btnReset->setEnabled(true);
@@ -785,13 +951,20 @@ QString MainWindow::prepareNetHost(int port)
     m_depSide = Side::Red;
     m_deploy = false;
     m_externalSnapshot = false;
+    m_netHost = true;
+    m_netClient = false;
+    m_netDeploy = false;
+    m_netDeploySent = false;
+    m_battleStarted = false;
+    m_netBlueDeps = QJsonArray();
     if (m_gl) m_gl->setViewSide(Side::Red);
     for (int p = port; p < port + 10 && m_server == nullptr; ++p) hostAt(p);
     if (m_server == nullptr) return QString();
+    connect(m_server, &GameServer::deployReceived, this, &MainWindow::onNetDeployReceived);
     connect(m_server, &GameServer::clientCountChanged, this, [this](int count) {
         if (count > 0) {
             if (m_netLobby) m_netLobby->markPeerConnected();
-            beginHostedBattle();
+            if (!m_netDeploy && !m_battleStarted) beginNetHostDeploy();
         }
     });
     if (m_btnSide) m_btnSide->setLabel(QString::fromUtf8("◉ 红方 / 主机"));
@@ -816,18 +989,194 @@ void MainWindow::startNetHost(int port)
 
 void MainWindow::beginHostedBattle()
 {
+    beginNetHostDeploy();
+}
+
+// 联机主机：对方接入后进入部署阶段，红方必须手动摆兵；收到蓝方部署后才允许开战。
+void MainWindow::beginNetHostDeploy()
+{
     setUiMode(UiMode::Net);
-    if (m_battleStarted) return;
+    if (m_battleStarted || m_netDeploy) return;
     if (m_netLobby) {
         m_netLobby->hide();
         m_netLobby->deleteLater();
         m_netLobby = nullptr;
     }
-    autoDeploy();
+    m_netHost = true;
+    m_netClient = false;
+    m_netDeploy = true;
+    m_netDeploySent = false;
+    m_battleStarted = false;
+    m_externalSnapshot = false;
+    m_sideChosen = true;
+    m_depSide = Side::Red;
+    m_deps.clear();
+    m_budgetRedLeft = m_budgetCap;
+    m_budgetBlueLeft = m_budgetCap;
+    m_netBlueDeps = QJsonArray();
+    m_selected.clear();
+    m_selection.clear();
+    m_selType = QStringLiteral("tank");
+    m_selModel = QStringLiteral("medium");
+    if (const ModelSpec *sp = WeaponRegistry::instance().find(m_selType, m_selModel)) m_selCost = sp->cost;
+    m_deploy = true;
+    if (m_gl) {
+        m_gl->setDeployMode(true);
+        m_gl->setFogEnabled(false);
+        m_gl->setLaneGuide(false);
+        m_gl->setViewSide(Side::Red);
+        m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
+        m_gl->widget()->setCursor(Qt::CrossCursor);
+    }
+    if (m_deployHint) m_deployHint->show();
+    if (m_btnPlay) { m_btnPlay->setEnabled(true); m_btnPlay->setLabel(QString::fromUtf8("开战")); }
+    refreshDeployButtons();
+    refreshDeployCells();
+    rebuildDeployView();
+    focusDeployZone();
+    applyUiMode();
+    updateDeployHint();
+    if (m_log) m_log->append(QString::fromUtf8("<span style='color:#86c8ff'>联机部署：对手已接入。请手动部署红方单位，等蓝方发送部署后点「开战」</span>"));
+    m_gl->widget()->setFocus();
+}
+
+// 联机客户端：接入后进入蓝方部署阶段；点「发送部署」把蓝方列表交给主机，等主机开战。
+void MainWindow::beginNetClientDeploy()
+{
+    setUiMode(UiMode::Net);
+    if (m_netLobby) {
+        m_netLobby->hide();
+        m_netLobby->deleteLater();
+        m_netLobby = nullptr;
+    }
+    m_netClient = true;
+    m_netHost = false;
+    m_netDeploy = true;
+    m_netDeploySent = false;
+    m_battleStarted = false;
+    m_externalSnapshot = false;
+    m_sideChosen = true;
+    m_depSide = Side::Blue;
+    m_deps.clear();
+    m_budgetRedLeft = m_budgetCap;
+    m_budgetBlueLeft = m_budgetCap;
+    m_selected.clear();
+    m_selection.clear();
+    m_selType = QStringLiteral("tank");
+    m_selModel = QStringLiteral("medium");
+    if (const ModelSpec *sp = WeaponRegistry::instance().find(m_selType, m_selModel)) m_selCost = sp->cost;
+    m_deploy = true;
+    if (m_gl) {
+        m_gl->setDeployMode(true);
+        m_gl->setFogEnabled(false);
+        m_gl->setLaneGuide(false);
+        m_gl->setViewSide(Side::Blue);
+        m_gl->setDeployPreview(unitModelIndex(m_selType, m_selModel));
+        m_gl->widget()->setCursor(Qt::CrossCursor);
+    }
+    if (m_deployHint) m_deployHint->show();
+    if (m_btnPlay) { m_btnPlay->setEnabled(true); m_btnPlay->setLabel(QString::fromUtf8("发送部署")); }
+    refreshDeployButtons();
+    refreshDeployCells();
+    rebuildDeployView();
+    focusDeployZone();
+    applyUiMode();
+    updateDeployHint();
+    if (m_log) m_log->append(QString::fromUtf8("<span style='color:#86c8ff'>联机部署：已接入主机，本端为蓝方。请手动部署蓝方单位，放好后点「发送部署」</span>"));
+    m_gl->widget()->setFocus();
+}
+
+void MainWindow::sendNetDeploy()
+{
+    if (!m_netClient || !m_client || !m_client->isAccepted()) return;
+    int own = 0;
+    QJsonArray arr;
+    for (const auto &d : m_deps) {
+        if (d.side != Side::Blue || d.scripted) continue;
+        QJsonObject o;
+        o[QStringLiteral("type")] = d.type;
+        o[QStringLiteral("model")] = d.model;
+        o[QStringLiteral("x")] = d.x;
+        o[QStringLiteral("y")] = d.y;
+        o[QStringLiteral("speed")] = d.speed;
+        arr.append(o);
+        ++own;
+    }
+    if (own == 0) {
+        if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>请先手动部署至少 1 个蓝方单位，再点「发送部署」</span>"));
+        if (m_deployHint) { m_deployHint->show(); updateDeployHint(); }
+        return;
+    }
+    m_client->sendDeploy(arr);
+    m_netDeploySent = true;
+    m_deploy = false;
+    if (m_gl) {
+        m_gl->setDeployMode(false);
+        m_gl->setDeployPreview(-1);
+        m_gl->widget()->unsetCursor();
+    }
+    if (m_deployHint) m_deployHint->hide();
+    if (m_btnPlay) { m_btnPlay->setEnabled(false); m_btnPlay->setLabel(QString::fromUtf8("等待主机")); }
+    if (m_btnDeploy) m_btnDeploy->setEnabled(false);
+    if (m_btnClearDep) m_btnClearDep->setEnabled(false);
+    if (m_btnExport) m_btnExport->setEnabled(false);
+    applyUiMode();
+    if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已发送蓝方部署（%1 个单位），等待主机开战</span>").arg(own));
+}
+
+void MainWindow::onNetDeployReceived(const QJsonArray &units)
+{
+    if (!m_netHost) return;
+    m_netBlueDeps = units;
+    if (m_log) m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>收到蓝方部署：%1 个单位。红方部署完成后点「开战」</span>").arg(units.size()));
+    applyUiMode();
+}
+
+// 主机开战：把本地红方部署 + 客户端发来的蓝方部署合并成开局想定，双方都不再自动生成单位。
+void MainWindow::startNetBattle()
+{
+    if (!m_netHost || !m_netDeploy) return;
+    int ownRed = 0;
+    for (const auto &d : m_deps) if (d.side == Side::Red && !d.scripted) ++ownRed;
+    if (ownRed == 0) {
+        if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>请先手动部署至少 1 个红方单位，再点「开战」</span>"));
+        if (m_deployHint) { m_deployHint->show(); updateDeployHint(); }
+        return;
+    }
+    if (m_netBlueDeps.isEmpty()) {
+        if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e0a030'>蓝方尚未发送部署，等待对方点「发送部署」后再开战</span>"));
+        return;
+    }
+    int blueCost = 0;
+    int blueCount = 0;
+    for (const QJsonValue &v : m_netBlueDeps) {
+        const QJsonObject o = v.toObject();
+        const QString ty = o.value(QStringLiteral("type")).toString();
+        const QString mo = o.value(QStringLiteral("model")).toString();
+        const ModelSpec *sp = WeaponRegistry::instance().find(ty, mo);
+        if (sp == nullptr) continue;
+        const double x = o.value(QStringLiteral("x")).toDouble();
+        const double y = o.value(QStringLiteral("y")).toDouble();
+        const double speed = o.value(QStringLiteral("speed")).toDouble(sp->maxSpeed);
+        m_deps.push_back({ty, mo, x, y, speed, sp->cost, Side::Blue, false});
+        blueCost += sp->cost;
+        ++blueCount;
+    }
+    if (blueCount == 0 || blueCost > m_budgetCap) {
+        if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>蓝方部署无效或超预算（%1 / %2），无法开战</span>").arg(blueCost).arg(m_budgetCap));
+        if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("开战"));
+        return;
+    }
+    // 蓝方开局现金 = 预算 - 蓝方部署造价；红方余款沿用本地部署扣减后的值。
+    m_budgetBlueLeft = qMax(0, m_budgetCap - blueCost);
+    m_netDeploy = false;
+    m_netDeploySent = false;
+    m_deploy = false;
     startDeployRun();
     if (m_runner) m_runner->setAiEnabled(false);
-    if (m_btnPlay) m_btnPlay->setLabel(QString::fromUtf8("进行中"));
     if (m_gl) m_gl->setFogEnabled(true);
+    applyUiMode();
+    refresh();
 }
 
 void MainWindow::startNetJoin(const QString &addr)
@@ -840,19 +1189,18 @@ void MainWindow::startNetJoin(const QString &addr)
     m_depSide = Side::Blue;
     m_deploy = false;
     m_externalSnapshot = false;
-    m_battleStarted = true;
+    m_battleStarted = false;
+    m_netDeploy = false;
+    m_netDeploySent = false;
+    m_netHost = false;
+    m_netClient = true;
+    m_deps.clear();
     if (m_gl) {
         m_gl->setViewSide(Side::Blue);
         m_gl->focusAt(domainToWorld(1600.0, 1600.0));
         m_gl->setCameraZoom(80.0f);
     }
     joinAt(addr);
-    if (m_btnDeploy) m_btnDeploy->setEnabled(false);
-    if (m_btnAuto) m_btnAuto->setEnabled(false);
-    if (m_btnClearDep) m_btnClearDep->setEnabled(false);
-    if (m_btnExport) m_btnExport->setEnabled(false);
-    if (m_btnPlay) { m_btnPlay->setEnabled(false); m_btnPlay->setLabel(QString::fromUtf8("联机中")); }
-    if (m_btnReset) m_btnReset->setEnabled(false);
     setWindowTitle(QString::fromUtf8("HD 兵力部署与推演仿真 · 联机客户端（蓝方）"));
     netNote(QString::fromUtf8("正在加入主机 %1，本端为蓝方").arg(addr));
     qInfo("net join %s", qPrintable(addr));
@@ -880,6 +1228,7 @@ void MainWindow::joinAt(const QString &addr) {
         if (m_netLobby) m_netLobby->markClientConnected();
         netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
         qInfo("net client accepted side=%d", int(m_client->side()));
+        beginNetClientDeploy();
     });
     connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
     connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
@@ -897,9 +1246,7 @@ void MainWindow::hostGame() {
     bool ok=false;
     const int port=QInputDialog::getInt(this,QString::fromUtf8("作为主机开房"),QString::fromUtf8("监听端口"),45454,1024,65535,1,&ok);
     if (!ok) return;
-    if (m_server==nullptr) m_server=new GameServer(this);
-    if (!m_server->listen(quint16(port))) { netNote(QString::fromUtf8("监听端口失败")); return; }
-    netNote(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+    startNetHost(port);
 }
 
 void MainWindow::joinGame() {
@@ -915,6 +1262,7 @@ void MainWindow::joinGame() {
         if (m_netLobby) m_netLobby->markClientConnected();
         netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
         qInfo("net client accepted side=%d", int(m_client->side()));
+        beginNetClientDeploy();
     });
     connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
     connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
@@ -940,6 +1288,24 @@ void MainWindow::netNote(const QString &message) {
 }
 
 void MainWindow::applyRemoteSnapshot(const Snapshot &snap) {
+    if (m_client && (m_netDeploy || m_deploy || !m_battleStarted)) {
+        // 主机已收到双方部署并开战：客户端退出本地部署/等待态，转入联机观战与指挥。
+        m_deploy = false;
+        m_netDeploy = false;
+        m_netDeploySent = true;
+        m_battleStarted = true;
+        if (m_gl) {
+            m_gl->setDeployMode(false);
+            m_gl->setDeployPreview(-1);
+            m_gl->widget()->unsetCursor();
+        }
+        if (m_deployHint) m_deployHint->hide();
+        if (m_btnPlay) { m_btnPlay->setEnabled(false); m_btnPlay->setLabel(QString::fromUtf8("联机中")); }
+        if (m_btnDeploy) m_btnDeploy->setEnabled(false);
+        if (m_btnClearDep) m_btnClearDep->setEnabled(false);
+        if (m_btnExport) m_btnExport->setEnabled(false);
+        applyUiMode();
+    }
     m_viewSnap=snap; m_externalSnapshot=true;
     if (m_client && m_gl) m_gl->setViewSide(m_client->side());
     refresh();
@@ -969,7 +1335,7 @@ void MainWindow::replayLast() {
 
 // 阵营没选定之前，「部署 / 示例 / 清空 / 导出」都保持灰掉。
 void MainWindow::refreshDeployButtons() {
-    if (m_client != nullptr) {
+    if (m_client != nullptr && !(m_netClient && m_netDeploy && !m_battleStarted && !m_netDeploySent)) {
         if (m_btnDeploy) { m_btnDeploy->setEnabled(false); m_btnDeploy->setLabel(QString::fromUtf8("联机")); }
         if (m_btnAuto) m_btnAuto->setEnabled(false);
         if (m_btnClearDep) m_btnClearDep->setEnabled(false);
@@ -1453,7 +1819,7 @@ void MainWindow::rebuildDeployView() {
             "<span style='color:#e0a030;font-weight:bold'>部署中</span>"
             "&nbsp;&nbsp;<span style='color:#e06a5a'>红 %1</span><span style='color:#7f92a5'> · 造价 %2</span>"
             "&nbsp;&nbsp;<span style='color:#5a8ae0'>蓝 %3</span><span style='color:#7f92a5'> · 造价 %4</span>"
-            "&nbsp;&nbsp;<span style='color:#8fa3b8'>绿格子里点一下放兵，右键删除，放好点「开战」</span></div>")
+            "&nbsp;&nbsp;<span style='color:#8fa3b8'>绿格子里点一下放兵，右键删除己方，脚本预部署的对手不可删；放好点「开战」</span></div>")
             .arg(redN).arg(spentOn(Side::Red)).arg(blueN).arg(spentOn(Side::Blue)));
     }
         if (m_chipRed) m_chipRed->setValue(QString("%1 / %2").arg(redN).arg(spentOn(Side::Red)));
@@ -1532,7 +1898,7 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         // 速度同样取型号表，避免面板另存一套数值
         const ModelSpec *spec=WeaponRegistry::instance().find(m_selType,m_selModel);
         const double speed=spec?spec->maxSpeed:2.0;
-        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost,m_depSide});
+        m_deps.push_back({m_selType,m_selModel,bx,by,speed,m_selCost,m_depSide,false});
         budgetLeft()-=m_selCost;
         rebuildDeployView();
     }
@@ -1620,6 +1986,7 @@ void MainWindow::onGroundRightClick(const QVector3D &g) {
         const Vec2 dp=worldToDomain(g); double bx=dp.x, by=dp.y;
         int best=-1; double bestD=1e18;
         for (size_t i=0;i<m_deps.size();++i) {
+            if (m_deps[i].scripted) continue;   // 脚本预部署的对手单位不可删除
             const double dx=m_deps[i].x-bx, dy=m_deps[i].y-by;
             const double d=dx*dx+dy*dy;
             if (d<bestD) { bestD=d; best=int(i); }
@@ -1632,9 +1999,10 @@ void MainWindow::onGroundRightClick(const QVector3D &g) {
     }
 
 void MainWindow::clearDeploy() {
-        m_deps.clear();
-        m_budgetRedLeft=m_budgetCap;
-        m_budgetBlueLeft=m_budgetCap;
+        // 只清玩家自己摆的单位；脚本预部署的对手单位保留。
+        m_deps.erase(std::remove_if(m_deps.begin(), m_deps.end(),
+                                    [](const Dep &d){ return !d.scripted; }), m_deps.end());
+        budgetLeft() = m_budgetCap;
         rebuildDeployView();
     }
 
@@ -1669,7 +2037,8 @@ void MainWindow::applyUiMode() {
     const bool dbg = (m_uiMode == UiMode::Debug);
     auto vis = [](QWidget *w, bool on) { if (w) w->setVisible(on); };
 
-    vis(m_btnPlay, single || dbg);
+    const bool netDeploying = net && m_netDeploy && !m_battleStarted && !m_netDeploySent;
+    vis(m_btnPlay, single || dbg || net);
     vis(m_btnStep, single || dbg);
     vis(m_btnReset, single || dbg);
     vis(m_btnFog, true);
@@ -1677,18 +2046,19 @@ void MainWindow::applyUiMode() {
     vis(m_maxLabel, single || dbg);
     vis(m_spinMaxSteps, single || dbg);
 
-    vis(m_btnSide, single);
-    vis(m_btnDeploy, single);
-    vis(m_btnClearDep, single);
-    vis(m_btnAuto, single);
-    vis(m_btnExport, single);
+    vis(m_btnSide, false);   // 选方改到独立界面，顶栏不再留换阵营入口
+    vis(m_btnDeploy, single || netDeploying);
+    vis(m_btnClearDep, single || netDeploying);
+    vis(m_btnAuto, false);
+    vis(m_btnExport, single || netDeploying);
     vis(m_btnReplay, single);
-    vis(m_btnHost, net);
-    vis(m_btnJoin, net);
+    vis(m_btnHost, net && !m_netDeploy && !m_battleStarted);
+    vis(m_btnJoin, net && !m_netDeploy && !m_battleStarted);
     vis(m_btnOff, net);
     vis(m_btnRegen, dbg);
     vis(m_btnDebugView, dbg);
-    vis(m_budgetLabel, single);
+    vis(m_btnBackCover, dbg);
+    vis(m_budgetLabel, single || netDeploying);
 
     if (m_btnDebugView) {
         m_btnDebugView->setLabel(m_debugViewSide == Side::Red ? QString::fromUtf8("观察蓝方")
@@ -1696,9 +2066,25 @@ void MainWindow::applyUiMode() {
     }
     if (m_modeHint) {
         if (single) {
-            m_modeHint->setText(QString::fromUtf8("选择阵容 → 部署 → 开战；右键地面移动（路径贴地随地形起伏），点选/框选单位"));
+            m_modeHint->setText(m_sideChosen
+                ? QString::fromUtf8("单人模式：手动部署己方单位（对手已按脚本预部署）；右键删除己方，放好后点「开战」")
+                : QString::fromUtf8("请在选方界面选择红方或蓝方"));
         } else if (net) {
-            m_modeHint->setText(QString::fromUtf8("开房 / 加入后等待对手；开战前按 Esc 或「返回封面」退出联机"));
+            if (m_netDeploy && !m_battleStarted && !m_netDeploySent) {
+                if (m_netHost) {
+                    m_modeHint->setText(m_netBlueDeps.isEmpty()
+                        ? QString::fromUtf8("联机部署：手动摆红方，等蓝方发送部署后点「开战」")
+                        : QString::fromUtf8("联机部署：蓝方已就绪（%1 个单位）；确认红方部署后点「开战」").arg(m_netBlueDeps.size()));
+                } else {
+                    m_modeHint->setText(QString::fromUtf8("联机部署：手动摆蓝方（预算 1800），放好后点「发送部署」等待主机"));
+                }
+            } else if (m_netClient && m_netDeploySent && !m_battleStarted) {
+                m_modeHint->setText(QString::fromUtf8("联机：蓝方部署已发送，等待主机开战"));
+            } else if (m_battleStarted) {
+                m_modeHint->setText(QString::fromUtf8("联机对战：主机权威模拟，本端观战与下达指令；断开可退出"));
+            } else {
+                m_modeHint->setText(QString::fromUtf8("开房 / 加入后双方各自手动部署己方单位；开战前按 Esc 返回封面"));
+            }
         } else {
             m_modeHint->setText(QString::fromUtf8("双方 AI 同阵容、镜像路线；当前观察：%1（可切换，迷雾保持开启）")
                                     .arg(m_debugViewSide == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方")));
@@ -1707,8 +2093,18 @@ void MainWindow::applyUiMode() {
 
     if (m_modeTag) {
         QString text, color, border;
-        if (single) { text = QString::fromUtf8("单人模式"); color = QString::fromUtf8("#ffd27a"); border = QString::fromUtf8("#6a5630"); }
-        else if (net) { text = QString::fromUtf8("联机对战"); color = QString::fromUtf8("#86c8ff"); border = QString::fromUtf8("#2f5674"); }
+        if (single) {
+            text = m_sideChosen
+                ? (m_depSide == Side::Red ? QString::fromUtf8("单人模式 · 红方")
+                                          : QString::fromUtf8("单人模式 · 蓝方"))
+                : QString::fromUtf8("单人模式");
+            color = QString::fromUtf8("#ffd27a"); border = QString::fromUtf8("#6a5630");
+        }
+        else if (net) {
+            text = m_netHost ? QString::fromUtf8("联机对战 · 主机（红方）")
+                 : (m_netClient ? QString::fromUtf8("联机对战 · 客户端（蓝方）") : QString::fromUtf8("联机对战"));
+            color = QString::fromUtf8("#86c8ff"); border = QString::fromUtf8("#2f5674");
+        }
         else { text = QString::fromUtf8("调试模式"); color = QString::fromUtf8("#8fe0a8"); border = QString::fromUtf8("#356a45"); }
         m_modeTag->setText(text);
         m_modeTag->setStyleSheet(QStringLiteral("QLabel{color:%1;background:rgba(10,16,22,220);border:1px solid %2;border-radius:4px;padding:5px 12px;font-weight:bold;letter-spacing:1px;}")
@@ -1747,12 +2143,17 @@ void MainWindow::startDebugMode() {
 }
 
 void MainWindow::startDeployRun() {
-        if (m_deps.empty()) {
+        int ownUnits = 0;
+        for (const auto &d : m_deps) {
+            if (d.side == m_depSide && !d.scripted) ++ownUnits;
+        }
+        if (ownUnits == 0) {
             if (m_log) m_log->append(QString::fromUtf8(
-                "<span style='color:#e06a5a'>还没放兵：点「部署」选型号，在绿色格子里点一下再开战</span>"));
+                "<span style='color:#e06a5a'>请先手动部署己方单位（至少 1 个）：点上方「部署」选型号，在绿色格子里放兵后再开战</span>"));
             if (m_deployHint) { m_deployHint->show(); updateDeployHint(); }
             return;
         }
+        if (m_deps.empty()) return;
         LoadResult base=ScriptLoader::load(asset("scripts/bigmap.json"),m_field);
         LoadResult script;
         script.ok=true;

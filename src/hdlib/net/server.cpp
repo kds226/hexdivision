@@ -88,6 +88,14 @@ void GameServer::onReadyRead() {
             break;
         }
 
+        case protocol::MessageType::Deploy: {
+            if (!m_sides.contains(socket)) {
+                break;
+            }
+            emit deployReceived(payload.value(QStringLiteral("units")).toArray());
+            break;
+        }
+
         case protocol::MessageType::Bye:
             socket->disconnectFromHost();
             break;

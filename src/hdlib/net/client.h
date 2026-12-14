@@ -4,6 +4,7 @@
 // 客户端不本地计算推演，只渲染主机下发的快照。
 
 #include <QByteArray>
+#include <QJsonArray>
 #include <QObject>
 #include <QString>
 
@@ -30,6 +31,9 @@ public:
 
     // 上传一条指令。未握手完成时不发送。
     void sendCommand(const Command &command);
+
+    // 上传本端手动部署列表（蓝方），由主机合入开局想定后开战。
+    void sendDeploy(const QJsonArray &units);
 
 signals:
     void accepted();

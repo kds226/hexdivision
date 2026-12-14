@@ -38,7 +38,8 @@ int main(int argc,char**argv){
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
             || args[i]=="--camera" || args[i].startsWith("--seq") || args[i]=="--debug"
             || args[i]=="--deployfogtest"
-            || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby") skipCover = true;
+            || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby"
+            || args[i]=="--sideselect" || args[i]=="--chooseside") skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -62,7 +63,7 @@ int main(int argc,char**argv){
         cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
             if (mode == CoverWindow::Mode::Single) {
-                w->setUiMode(MainWindow::UiMode::Single);
+                w->showSideSelect();
             } else if (mode == CoverWindow::Mode::Net) {
                 w->showNetLobby();
                 cover->raise();
@@ -84,6 +85,8 @@ int main(int argc,char**argv){
                 if (mode == CoverWindow::Mode::Net) {
                     w->setFocus();
                     w->focusNetLobby();   // 让 Esc 快捷键在大厅/等待页立即可用
+                } else if (mode == CoverWindow::Mode::Single) {
+                    w->focusSideSelect(); // 选方界面独立成页，等封面淡出后接管焦点
                 } else {
                     w->setFocus();
                 }
@@ -111,6 +114,18 @@ int main(int argc,char**argv){
     }
     for (int i=1;i<args.size();++i) {
         if (args[i]=="--debug") w->startDebugMode();
+        if (args[i]=="--netautotest" && i+1<args.size()) {
+            // 联机手动部署 e2e 自检：主机/客户端各自在己方部署区放 2 个单位再开战。
+            const bool blue = (args[i+1] == "blue");
+            const double x0 = blue ? 1700.0 : 300.0, y0 = blue ? 1700.0 : 300.0;
+            QTimer::singleShot(blue ? 700 : 1300, w, [w, x0, y0]{ w->debugPlaceAt(x0, y0); });
+            QTimer::singleShot(blue ? 800 : 1400, w, [w, x0, y0]{ w->debugPlaceAt(x0 - 80.0, y0); });
+            QTimer::singleShot(blue ? 1200 : 2400, w, [w]{ w->debugClickPlay(); });
+        }
+        if (args[i]=="--sideselect") w->showSideSelect();
+        if (args[i]=="--chooseside" && i+1<args.size()) {
+            w->chooseSingleSide(args[i+1] == "blue" ? Side::Blue : Side::Red);
+        }
         if (args[i]=="--deploydemo") w->demoDeploy();
         if (args[i]=="--deployauto") w->autoDeploy();
         if (args[i]=="--deploystart") w->startDeployRun();

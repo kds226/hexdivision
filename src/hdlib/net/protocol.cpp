@@ -201,6 +201,8 @@ QString typeName(MessageType type) {
         return QStringLiteral("command");
     case MessageType::Ack:
         return QStringLiteral("ack");
+    case MessageType::Deploy:
+        return QStringLiteral("deploy");
     case MessageType::Bye:
         return QStringLiteral("bye");
     }
@@ -221,6 +223,8 @@ bool typeFromName(const QString &name, MessageType *type) {
         *type = MessageType::Command;
     } else if (name == QLatin1String("ack")) {
         *type = MessageType::Ack;
+    } else if (name == QLatin1String("deploy")) {
+        *type = MessageType::Deploy;
     } else if (name == QLatin1String("bye")) {
         *type = MessageType::Bye;
     } else {
@@ -265,6 +269,14 @@ QJsonObject snapshotToJson(const Snapshot &snapshot) {
     root.insert(QStringLiteral("blueAlive"), snapshot.blueAlive);
     root.insert(QStringLiteral("redCost"), snapshot.redCost);
     root.insert(QStringLiteral("blueCost"), snapshot.blueCost);
+    root.insert(QStringLiteral("redCash"), snapshot.redCash);
+    root.insert(QStringLiteral("blueCash"), snapshot.blueCash);
+    root.insert(QStringLiteral("redIncome"), snapshot.redIncome);
+    root.insert(QStringLiteral("blueIncome"), snapshot.blueIncome);
+    root.insert(QStringLiteral("redMines"), snapshot.redMines);
+    root.insert(QStringLiteral("blueMines"), snapshot.blueMines);
+    root.insert(QStringLiteral("redScore"), snapshot.redScore);
+    root.insert(QStringLiteral("blueScore"), snapshot.blueScore);
     root.insert(QStringLiteral("finished"), snapshot.finished);
     root.insert(QStringLiteral("result"), resultToText(snapshot.result));
     return root;
@@ -285,6 +297,14 @@ bool jsonToSnapshot(const QJsonObject &object, Snapshot *snapshot) {
     s.blueAlive = object.value(QStringLiteral("blueAlive")).toInt();
     s.redCost = object.value(QStringLiteral("redCost")).toInt();
     s.blueCost = object.value(QStringLiteral("blueCost")).toInt();
+    s.redCash = object.value(QStringLiteral("redCash")).toInt();
+    s.blueCash = object.value(QStringLiteral("blueCash")).toInt();
+    s.redIncome = object.value(QStringLiteral("redIncome")).toInt();
+    s.blueIncome = object.value(QStringLiteral("blueIncome")).toInt();
+    s.redMines = object.value(QStringLiteral("redMines")).toInt();
+    s.blueMines = object.value(QStringLiteral("blueMines")).toInt();
+    s.redScore = object.value(QStringLiteral("redScore")).toInt();
+    s.blueScore = object.value(QStringLiteral("blueScore")).toInt();
     s.finished = object.value(QStringLiteral("finished")).toBool();
     s.result = resultFromText(object.value(QStringLiteral("result")).toString());
 

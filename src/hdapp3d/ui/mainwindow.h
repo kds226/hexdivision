@@ -33,6 +33,7 @@ class RecordStore;
 class GameServer;
 class LobbyBeacon;
 class NetLobby;
+class SideSelect;
 class ResultPanel;
 
 class MainWindow : public QWidget {
@@ -52,6 +53,12 @@ public:
     void hostAt(int port);
     void joinAt(const QString &addr);
     void showNetLobby();
+    void sendNetDeploy();
+    void startNetBattle();
+    void showSideSelect();
+    void focusSideSelect();
+    void chooseSingleSide(Side side);
+    void exitDebugToCover();
     void startNetHost(int port = 45454);
     void startNetJoin(const QString &addr);
     QString prepareNetHost(int port);
@@ -100,7 +107,12 @@ private:
     void onGroundRightClick(const QVector3D &g);
     void onGroundOrder(const QVector3D &world);
     void clearDeploy();
-    // 顶栏两个入口：选择阵容 / 部署（大类 → 型号两级菜单）
+    void exitSideSelect();
+    void predeployOpponent(Side player);
+    void beginNetHostDeploy();
+    void beginNetClientDeploy();
+    void onNetDeployReceived(const QJsonArray &units);
+    // 顶栏入口：部署（大类 → 型号两级菜单）
     void openSideMenu();
     void openDeployMenu(bool reinforce = false);
 
@@ -125,7 +137,7 @@ private:
     QLabel *m_modeHint=nullptr;
     Side m_debugViewSide = Side::Red;
     QLabel *m_maxLabel=nullptr;
-    IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr,*m_btnDebugView=nullptr;
+    IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr,*m_btnDebugView=nullptr,*m_btnBackCover=nullptr;
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     QWidget *m_labelOverlay=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;
@@ -145,12 +157,18 @@ private:
     GameClient *m_client=nullptr; GameServer *m_server=nullptr;
     LobbyBeacon *m_lobbyBeacon=nullptr;
     NetLobby *m_netLobby=nullptr;
+    SideSelect *m_sideSelect=nullptr;
+    bool m_netDeploy=false;       // 联机部署阶段（主机红/客户端蓝各自手动摆兵）
+    bool m_netHost=false;
+    bool m_netClient=false;
+    bool m_netDeploySent=false;   // 客户端已发送部署，等待主机开战
+    QJsonArray m_netBlueDeps;
     QStringList m_netAddrs;
     QStringList m_netLabels;
     RecordStore *m_store=nullptr; int m_runId=-1;
     Snapshot m_viewSnap; bool m_externalSnapshot=false;
     QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;
-    struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; };
+    struct Dep { QString type, model; double x, y, speed; int cost; Side side=Side::Red; bool scripted=false; };
     std::vector<Dep> m_deps;
     bool m_deploy=false;
     bool m_targeting=false;   // 指定目标模式：下一次点击单位作为目标
@@ -159,7 +177,7 @@ private:
     bool m_economy=true;
     bool m_scriptEconomy=true;
     QString m_selType="tank", m_selModel="medium";
-    int m_selCost=160;
+    int m_selCost=280;
     // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。
     Side m_depSide=Side::Red;
     int m_budgetCap=1800;

@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -40,6 +41,9 @@ public:
 signals:
     // 收到客户端指令。阵营已于握手阶段确定并要求一致。
     void commandReceived(const Command &command);
+
+    // 收到客户端手动部署列表（蓝方单位数组）；主机收到后才能开战。
+    void deployReceived(const QJsonArray &units);
 
     void clientCountChanged(int count);
 

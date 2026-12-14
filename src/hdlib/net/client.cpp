@@ -106,6 +106,15 @@ void GameClient::sendCommand(const Command &command) {
     sendFrame(protocol::MessageType::Command, protocol::commandToJson(command));
 }
 
+void GameClient::sendDeploy(const QJsonArray &units) {
+    if (!m_accepted) {
+        return;
+    }
+    QJsonObject payload;
+    payload.insert(QStringLiteral("units"), units);
+    sendFrame(protocol::MessageType::Deploy, payload);
+}
+
 void GameClient::sendFrame(protocol::MessageType type, const QJsonObject &payload) {
     if (m_socket->state() != QAbstractSocket::ConnectedState) {
         return;

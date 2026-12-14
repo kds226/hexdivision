@@ -2854,34 +2854,66 @@ void main(){
                 // 选中单位：射程圈、视野圈、到目标的实际弹道预览，全部虚线 + 渐隐
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                auto screenNdc = [&](const QPointF &p) {
+                    return QPointF(p.x() / float(qMax(1, width())) * 2.0f - 1.0f,
+                                   1.0f - p.y() / float(qMax(1, height())) * 2.0f);
+                };
+                auto drawRibbon = [&](const QPointF &a, const QPointF &b,
+                                      float halfWidth, const QColor &c, float alpha) {
+                    if (alpha <= 0.001f || halfWidth <= 0.05f) { return; }
+                    const float dx = float(b.x() - a.x());
+                    const float dy = float(b.y() - a.y());
+                    const float len = std::sqrt(dx * dx + dy * dy);
+                    if (len < 0.01f) { return; }
+                    const float nx = -dy / len * halfWidth;
+                    const float ny = dx / len * halfWidth;
+                    const QPointF pa0 = screenNdc(QPointF(a.x() + nx, a.y() + ny));
+                    const QPointF pa1 = screenNdc(QPointF(a.x() - nx, a.y() - ny));
+                    const QPointF pb0 = screenNdc(QPointF(b.x() + nx, b.y() + ny));
+                    const QPointF pb1 = screenNdc(QPointF(b.x() - nx, b.y() - ny));
+                    const float v[] = {float(pa0.x()), float(pa0.y()), float(pa1.x()), float(pa1.y()), float(pb0.x()), float(pb0.y()),
+                                       float(pa1.x()), float(pa1.y()), float(pb1.x()), float(pb1.y()), float(pb0.x()), float(pb0.y())};
+                    m_overlayProg.setUniformValue("uColor", QVector4D(c.redF(), c.greenF(), c.blueF(), alpha));
+                    uploadOverlay(v, 12);
+                    glDrawArrays(GL_TRIANGLES, 0, 6);
+                };
+                auto drawGlowRibbon = [&](const QPointF &a, const QPointF &b,
+                                          float halfWidth, const QColor &c, float alpha) {
+                    drawRibbon(a, b, halfWidth * 4.2f, c, alpha * 0.075f);
+                    drawRibbon(a, b, halfWidth * 2.2f, c, alpha * 0.18f);
+                    drawRibbon(a, b, halfWidth, c, alpha);
+                };
                 auto drawDashedCircle = [&](const QVector3D &center, float radius,
                                              const QColor &base, float lineW, int phase) {
+                    Q_UNUSED(phase);
                     if (radius <= 0.0f) { return; }
-                    const int n = 72;
-                    const float spin = m_time * 0.22f;
-                    const int skip = int(m_time * 9.0f + phase);
-                    for (int k = 0; k < n; k += 2) {
-                        if (((k / 2) + skip) % 3 == 0) { continue; }
-                        const float a0 = 6.2831853f * float(k) / float(n);
-                        const float a1 = 6.2831853f * float(k + 1) / float(n);
-                        float p0[2], p1[2];
-                        projectNd(center.x() + std::cos(a0) * radius,
-                                  center.z() + std::sin(a0) * radius, p0);
-                        projectNd(center.x() + std::cos(a1) * radius,
-                                  center.z() + std::sin(a1) * radius, p1);
-                        const float t = float((k + phase) % n) / float(n);
-                        const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (t + spin));
-                        const float a = base.alphaF() * (0.18f + 0.82f * wave);
-                        const float seg[] = {p0[0], p0[1], p1[0], p1[1]};
-                        // 外层辉光 + 内层亮线，形成流动的渐变虚线
-                        m_overlayProg.setUniformValue("uColor", QVector4D(base.redF(), base.greenF(), base.blueF(), a * 0.20f));
-                        uploadOverlay(seg, 4);
-                        glLineWidth(lineW + 2.4f);
-                        glDrawArrays(GL_LINES, 0, 2);
-                        m_overlayProg.setUniformValue("uColor", QVector4D(base.redF(), base.greenF(), base.blueF(), a));
-                        uploadOverlay(seg, 4);
-                        glLineWidth(lineW);
-                        glDrawArrays(GL_LINES, 0, 2);
+                    const int n = 84;
+                    QPoint prev;
+                    for (int k = 0; k <= n; ++k) {
+                        const float ang = 6.2831853f * float(k) / float(n);
+                        const QVector3D w(center.x() + std::cos(ang) * radius, center.y(),
+                                          center.z() + std::sin(ang) * radius);
+                        const QPoint cur = projectToScreen(w);
+                        if (k > 0) {
+                            const float wave = 0.5f + 0.5f * std::sin(ang * 3.0f - m_time * 2.8f);
+                            const float alpha = base.alphaF() * (0.28f + 0.62f * wave);
+                            QColor col = base;
+                            if (wave > 0.72f) { col = base.lighter(135); }
+                            drawGlowRibbon(QPointF(prev), QPointF(cur), lineW, col, alpha);
+                        }
+                        prev = cur;
+                    }
+                    // 旋转的能量头：一小段更亮的弧
+                    const int head = int(std::fmod(m_time * 42.0f, 84.0f));
+                    for (int k = 0; k < 5; ++k) {
+                        const int i0 = (head + k) % 84;
+                        const int i1 = (head + k + 1) % 84;
+                        const float a0 = 6.2831853f * float(i0) / 84.0f;
+                        const float a1 = 6.2831853f * float(i1) / 84.0f;
+                        const QVector3D w0(center.x() + std::cos(a0) * radius, center.y(), center.z() + std::sin(a0) * radius);
+                        const QVector3D w1(center.x() + std::cos(a1) * radius, center.y(), center.z() + std::sin(a1) * radius);
+                        drawGlowRibbon(QPointF(projectToScreen(w0)), QPointF(projectToScreen(w1)),
+                                       lineW * 1.2f, base.lighter(165), 0.95f);
                     }
                 };
                 auto drawBallistic = [&](const RenderUnit &u, const RenderUnit &t) {
@@ -2891,42 +2923,35 @@ void main(){
                     const float dist = (b - a).length();
                     const float peak = w.arcFactor * dist + w.arcBase;
                     QPoint prev;
-                    for (int k = 0; k <= 24; ++k) {
-                        const float f = float(k) / 24.0f;
+                    for (int k = 0; k <= 40; ++k) {
+                        const float f = float(k) / 40.0f;
                         QVector3D p = a + (b - a) * f;
                         p.setY(p.y() + peak * 4.0f * f * (1.0f - f));
                         const QPoint cur = projectToScreen(p);
-                        if (k > 0 && ((k / 2 + int(m_time * 8.0f)) % 3) != 0) {
-                            const float px0 = float(prev.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
-                            const float py0 = 1.0f - float(prev.y()) / float(qMax(1, height())) * 2.0f;
-                            const float px1 = float(cur.x()) / float(qMax(1, width())) * 2.0f - 1.0f;
-                            const float py1 = 1.0f - float(cur.y()) / float(qMax(1, height())) * 2.0f;
-                            const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (f - m_time * 0.55f));
-                            const float alpha = 0.18f + 0.78f * f * (0.45f + 0.55f * wave);
-                            const float seg[] = {px0, py0, px1, py1};
-                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.42f, 0.10f, alpha * 0.22f));
-                            uploadOverlay(seg, 4);
-                            glLineWidth(4.2f);
-                            glDrawArrays(GL_LINES, 0, 2);
-                            m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.62f, 0.18f, alpha));
-                            uploadOverlay(seg, 4);
-                            glLineWidth(2.2f);
-                            glDrawArrays(GL_LINES, 0, 2);
+                        if (k > 0) {
+                            const float pulse = 0.5f + 0.5f * std::sin(6.2831853f * (f * 2.2f - m_time * 1.2f));
+                            const float alpha = 0.20f + 0.72f * f * (0.42f + 0.58f * pulse);
+                            QColor col(255, 108, 34);
+                            if (pulse > 0.75f) { col = QColor(255, 190, 90); }
+                            drawGlowRibbon(QPointF(prev), QPointF(cur), 1.8f, col, alpha);
                         }
                         prev = cur;
                     }
-                    float tc[2];
-                    projectNd(t.pos.x(), t.pos.z(), tc);
-                    std::vector<float> tmark;
-                    for (int k = 0; k <= 20; ++k) {
-                        const float ang = 6.2831853f * float(k) / 20.0f;
-                        tmark.push_back(tc[0] + std::cos(ang) * 14.0f / float(qMax(1, width())));
-                        tmark.push_back(tc[1] + std::sin(ang) * 14.0f / float(qMax(1, height())));
+                    const QPoint tc = projectToScreen(t.pos + QVector3D(0, 4.0f, 0));
+                    for (int ring = 0; ring < 2; ++ring) {
+                        const float rp = 10.0f + 7.0f * ring + 2.0f * std::sin(m_time * 5.0f);
+                        std::vector<float> ringVerts;
+                        for (int k = 0; k <= 28; ++k) {
+                            const float ang = 6.2831853f * float(k) / 28.0f;
+                            const QPointF q = screenNdc(QPointF(tc.x() + std::cos(ang) * rp, tc.y() + std::sin(ang) * rp));
+                            ringVerts.push_back(float(q.x()));
+                            ringVerts.push_back(float(q.y()));
+                        }
+                        m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.28f, 0.16f, ring == 0 ? 0.9f : 0.35f));
+                        uploadOverlay(ringVerts.data(), int(ringVerts.size()));
+                        glLineWidth(ring == 0 ? 2.0f : 1.2f);
+                        glDrawArrays(GL_LINE_LOOP, 0, 28);
                     }
-                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.25f, 0.18f, 0.95f));
-                    uploadOverlay(tmark.data(), int(tmark.size()));
-                    glLineWidth(2.0f);
-                    glDrawArrays(GL_LINE_LOOP, 0, 20);
                 };
                 for (const QString &id : m_selection) {
                     auto it = m_ru.constFind(id);
@@ -3262,7 +3287,8 @@ private:
             if (!u.alive) {
                 continue;
             }
-            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, 2.0f, 0), 1.0f);
+            const float pickY = kUnitAir[qBound(0, u.model, kUnitModelCount - 1)] ? 24.0f : 2.0f;
+            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, pickY, 0), 1.0f);
             if (clip.w() <= 0.0f) {
                 continue;
             }
@@ -3285,7 +3311,8 @@ private:
             if (!u.alive || u.side != m_friendly) {
                 continue;
             }
-            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, 1.0f, 0), 1.0f);
+            const float pickY = kUnitAir[qBound(0, u.model, kUnitModelCount - 1)] ? 24.0f : 1.0f;
+            const QVector4D clip = m_lastVP * QVector4D(u.pos + QVector3D(0, pickY, 0), 1.0f);
             if (clip.w() <= 0.0f) {
                 continue;
             }

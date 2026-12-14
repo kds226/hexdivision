@@ -8,6 +8,8 @@
 #include <QTimer>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QMovie>
+#include <QFile>
 #include <QKeyEvent>
 #include <QFontMetrics>
 #include <QtMath>
@@ -32,19 +34,7 @@ const CardDef kCards[kCardCount] = {
 };
 
 QColor gold() { return QColor(226, 188, 118); }
-QColor cyan() { return QColor(88, 198, 224); }
 
-void drawChip(QPainter &p, const QRect &r, const QString &text, const QColor &accent)
-{
-    QPainterPath path;
-    path.addRoundedRect(r, 13, 13);
-    p.fillPath(path, QColor(8, 18, 26, 180));
-    p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 90), 1.0));
-    p.drawPath(path);
-    p.setPen(QColor(174, 196, 208));
-    p.setFont(QFont(QString::fromUtf8("Microsoft YaHei"), 10));
-    p.drawText(r, Qt::AlignCenter, text);
-}
 } // namespace
 
 CoverWindow::CoverWindow(QWidget *parent) : QWidget(parent)
@@ -56,6 +46,18 @@ CoverWindow::CoverWindow(QWidget *parent) : QWidget(parent)
     setAttribute(Qt::WA_OpaquePaintEvent, true);
     m_mouse = QPointF(640, 400);
     m_bg.load(asset("images/cover_hero.png"));
+    const QString moviePath = asset("images/cover_loop.gif");
+    if (QFile::exists(moviePath)) {
+        m_movie = new QMovie(moviePath, QByteArray(), this);
+        m_movie->setCacheMode(QMovie::CacheAll);
+        connect(m_movie, &QMovie::frameChanged, this, [this] {
+            m_movieFrame = m_movie->currentPixmap();
+            update();
+        });
+        if (m_movie->isValid()) {
+            m_movie->start();
+        }
+    }
 
     m_anim = new QTimer(this);
     connect(m_anim, &QTimer::timeout, this, [this] {
@@ -113,13 +115,14 @@ void CoverWindow::paintEvent(QPaintEvent *)
 void CoverWindow::drawBackground(QPainter &p)
 {
     p.fillRect(rect(), QColor(6, 12, 18));
-    if (!m_bg.isNull()) {
+    const QPixmap &source = !m_movieFrame.isNull() ? m_movieFrame : m_bg;
+    if (!source.isNull()) {
         const qreal intro = qBound<qreal>(0.0, m_time / 2.2, 1.0);
         const qreal ease = 1.0 - std::pow(1.0 - intro, 3.0);
         const qreal zoom = (1.18 - 0.18 * ease) * (1.0 + 0.010 * std::sin(m_time * 0.12));
         const QSize target(qMax(1, int(width() * zoom)), qMax(1, int(height() * zoom)));
-        const QPixmap scaled = m_bg.scaled(target, Qt::KeepAspectRatioByExpanding,
-                                           Qt::SmoothTransformation);
+        const QPixmap scaled = source.scaled(target, Qt::KeepAspectRatioByExpanding,
+                                             Qt::SmoothTransformation);
         const qreal px = (m_mouse.x() / qMax(1, width()) - 0.5) * 16.0;
         const qreal py = (m_mouse.y() / qMax(1, height()) - 0.5) * 10.0;
         const int sx = qBound(0, (scaled.width() - width()) / 2 + int(px), qMax(0, scaled.width() - width()));
@@ -187,9 +190,6 @@ void CoverWindow::drawTitle(QPainter &p, qreal alpha)
     p.setOpacity(alpha);
     p.translate(0, (1.0 - alpha) * 18.0);
 
-    p.setFont(QFont(QString::fromUtf8("Rajdhani"), 10, QFont::DemiBold));
-    p.setPen(QColor(104, 172, 191));
-    p.drawText(margin, y - 26, QString::fromUtf8("// TACTICAL COMMAND SYSTEM    BUILD 2026.12"));
     // 标题左侧的六边形标记
     p.save();
     p.translate(margin - 24, y + 16);
@@ -234,10 +234,6 @@ void CoverWindow::drawTitle(QPainter &p, qreal alpha)
     p.drawText(margin, y + 130, QString::fromUtf8("在 2000×2000 的战场上完成部署、侦察、机动与交战。"));
     p.drawText(margin, y + 154, QString::fromUtf8("固定步长推演 · 战争迷雾 · 密林隐蔽 · 雷达与无人机侦察"));
 
-    const int chipY = y + 180;
-    drawChip(p, QRect(margin, chipY, 116, 28), QString::fromUtf8("33 个型号"), gold());
-    drawChip(p, QRect(margin + 126, chipY, 124, 28), QString::fromUtf8("164 项测试"), cyan());
-    drawChip(p, QRect(margin + 260, chipY, 116, 28), QString::fromUtf8("0 警告构建"), gold());
     p.restore();
 }
 
@@ -308,24 +304,9 @@ void CoverWindow::drawCards(QPainter &p, qreal alpha)
 void CoverWindow::drawHud(QPainter &p)
 {
     const int margin = qMax(46, int(width() * 0.062));
-    p.setFont(QFont(QString::fromUtf8("Rajdhani"), 9, QFont::DemiBold));
-    p.setPen(QColor(104, 131, 143));
-    p.drawText(margin, height() - 58, QString::fromUtf8("国防科技大学 · 智能科学学院 · 软件技术基础课程实践"));
-    p.setPen(QColor(72, 98, 109));
-    p.drawText(margin, height() - 38, QString::fromUtf8("鼠标左键选择 · 右键移动 · Q / E 旋转镜头 · 滚轮缩放"));
-
-    p.setPen(QPen(QColor(73, 105, 118, 160), 1.0));
-    p.drawLine(margin, height() - 22, width() - margin, height() - 22);
-    p.setPen(QColor(116, 148, 160));
-    p.drawText(QRect(margin, height() - 18, width() - margin * 2, 18),
-               Qt::AlignRight | Qt::AlignVCenter,
-               QString::fromUtf8("LOCAL BUILD · 2026.12.14  ·  READY"));
-
-    if (m_hintLife > 0.0 && !m_hint.isEmpty()) {
-        p.setFont(QFont(QString::fromUtf8("Microsoft YaHei"), 10));
-        p.setPen(QColor(220, 135, 110, int(220 * qMin<qreal>(1.0, m_hintLife))));
-        p.drawText(QRect(width() / 2 - 260, height() - 92, 520, 24), Qt::AlignCenter, m_hint);
-    }
+    p.setFont(QFont(QString::fromUtf8("Microsoft YaHei"), 9));
+    p.setPen(QColor(96, 120, 130));
+    p.drawText(margin, height() - 40, QString::fromUtf8("国防科技大学 · 智能科学学院 · 软件技术基础课程实践"));
 }
 
 void CoverWindow::drawRadar(QPainter &p)
@@ -457,8 +438,7 @@ void CoverWindow::drawHexGrid(QPainter &p)
 void CoverWindow::drawFrame(QPainter &p)
 {
     const int m = qMax(28, int(width() * 0.035));
-    p.setPen(QPen(QColor(118, 170, 185, 75), 1.0));
-    // 四角括号
+    p.setPen(QPen(QColor(118, 170, 185, 70), 1.0));
     p.drawLine(m, m + 26, m, m);
     p.drawLine(m, m, m + 26, m);
     p.drawLine(width() - m - 26, m, width() - m, m);
@@ -467,82 +447,98 @@ void CoverWindow::drawFrame(QPainter &p)
     p.drawLine(m, height() - m, m + 26, height() - m);
     p.drawLine(width() - m - 26, height() - m, width() - m, height() - m);
     p.drawLine(width() - m, height() - m, width() - m, height() - m - 26);
-
-    // 右侧刻度
-    p.setPen(QPen(QColor(88, 140, 154, 70), 1.0));
-    for (int y = m + 40; y < height() - m; y += 22) {
-        p.drawLine(width() - m, y, width() - m - ((y / 22) % 5 == 0 ? 10 : 5), y);
-    }
-    // 顶部状态
-    p.setFont(QFont(QString::fromUtf8("Rajdhani"), 9, QFont::DemiBold));
-    p.setPen(QColor(94, 176, 190));
-    p.drawText(QRect(width() - m - 300, m + 2, 300, 18), Qt::AlignRight | Qt::AlignVCenter,
-               QString::fromUtf8("LINK SECURE   //   FOG OF WAR ONLINE"));
-    const qreal blink = 0.35 + 0.65 * (0.5 + 0.5 * std::sin(m_time * 4.0));
-    p.setBrush(QColor(88, 220, 140, int(180 * blink)));
-    p.setPen(Qt::NoPen);
-    p.drawEllipse(QPointF(width() - m - 310, m + 11), 3.0, 3.0);
-    p.setBrush(Qt::NoBrush);
-
-    // 右侧数据块
-    p.setFont(QFont(QString::fromUtf8("Rajdhani"), 8, QFont::DemiBold));
-    p.setPen(QColor(92, 126, 138, 150));
-    p.drawText(QRect(width() - m - 300, m + 34, 300, 60), Qt::AlignRight | Qt::AlignTop,
-               QString::fromUtf8("SECTOR 07-ALPHA\nCONTACTS 18 / 18\nVERIFIED BUILD 2026.12"));
 }
 
 void CoverWindow::drawTacticalRoutes(QPainter &p)
 {
-    const qreal n[5][2] = {{0.28, 0.79}, {0.38, 0.70}, {0.46, 0.77}, {0.55, 0.68}, {0.61, 0.74}};
-    std::vector<QPointF> base;
-    for (int i = 0; i < 5; ++i) base.push_back(QPointF(width() * n[i][0], height() * n[i][1]));
-    std::vector<QPointF> curve;
-    for (size_t i = 0; i + 1 < base.size(); ++i) {
-        const QPointF p0 = base[i == 0 ? 0 : i - 1];
-        const QPointF p1 = base[i];
-        const QPointF p2 = base[i + 1];
-        const QPointF p3 = base[i + 2 < base.size() ? i + 2 : base.size() - 1];
-        for (int k = 0; k < 10; ++k) {
-            const qreal t = qreal(k) / 10.0;
-            const qreal t2 = t * t, t3 = t2 * t;
-            const QPointF q = 0.5 * ((2.0 * p1) + (-p0 + p2) * t +
-                (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-                (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
-            curve.push_back(q);
-        }
-    }
-    curve.push_back(base.back());
+    // 抛物线弹道：从左侧发射点飞向右侧目标点，沿弧线带尾迹与落点爆炸
+    const QPointF A(width() * 0.20, height() * 0.80);
+    const QPointF B(width() * 0.58, height() * 0.34);
+    const QPointF C(width() * 0.36, height() * 0.12);
+    auto bezier = [&](qreal t) {
+        const qreal u = 1.0 - t;
+        return QPointF(u * u * A.x() + 2.0 * u * t * C.x() + t * t * B.x(),
+                       u * u * A.y() + 2.0 * u * t * C.y() + t * t * B.y());
+    };
+
     p.save();
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(80, 215, 225, 26), 7.0));
-    for (size_t i = 1; i < curve.size(); ++i) p.drawLine(curve[i - 1], curve[i]);
-    p.setPen(QPen(QColor(80, 215, 225, 120), 2.0));
-    for (size_t i = 1; i < curve.size(); ++i) p.drawLine(curve[i - 1], curve[i]);
 
-    // 沿曲线跑的亮头
-    const qreal head = std::fmod(m_time * 0.10, 1.0) * qreal(curve.size() - 1);
-    const int h0 = int(head);
-    const qreal hf = head - h0;
-    const QPointF hp = curve[std::min<size_t>(h0, curve.size() - 1)] +
-                       (curve[std::min<size_t>(h0 + 1, curve.size() - 1)] - curve[std::min<size_t>(h0, curve.size() - 1)]) * hf;
-    p.setPen(QPen(QColor(255, 232, 156, 80), 9.0));
-    p.drawEllipse(hp, 5.0, 5.0);
-    p.setBrush(QColor(255, 238, 176, 235));
+    // 完整弹道：淡金色细线
+    p.setPen(QPen(QColor(226, 188, 118, 45), 1.2));
+    QPointF prev = A;
+    for (int i = 1; i <= 48; ++i) {
+        const QPointF q = bezier(qreal(i) / 48.0);
+        p.drawLine(prev, q);
+        prev = q;
+    }
+
+    // 已经飞过的尾迹
+    const qreal t = std::fmod(m_time * 0.16, 1.0);
+    const int steps = 44;
+    prev = A;
+    for (int i = 1; i <= steps; ++i) {
+        const qreal f = qreal(i) / steps;
+        if (f > t) break;
+        const QPointF q = bezier(f);
+        const int alpha = int(210.0 * (0.25 + 0.75 * f));
+        p.setPen(QPen(QColor(255, 152, 44, 22), 7.0));
+        p.drawLine(prev, q);
+        p.setPen(QPen(QColor(255, 176, 66, alpha), 2.2));
+        p.drawLine(prev, q);
+        prev = q;
+    }
+
+    // 弹头与烟迹
+    const QPointF head = bezier(t);
+    for (int k = 1; k <= 7; ++k) {
+        const qreal ft = qMax<qreal>(0.0, t - k * 0.013);
+        const QPointF q = bezier(ft);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(208, 196, 174, int(62.0 * (1.0 - k / 8.0))));
+        p.drawEllipse(q, 2.0 + k * 0.7, 2.0 + k * 0.7);
+    }
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(255, 232, 160, 90), 8.0));
+    p.drawEllipse(head, 4.0, 4.0);
+    p.setBrush(QColor(255, 246, 200, 255));
     p.setPen(Qt::NoPen);
-    p.drawEllipse(hp, 2.5, 2.5);
+    p.drawEllipse(head, 2.2, 2.2);
     p.setBrush(Qt::NoBrush);
 
-    // 箭头
-    p.setPen(QPen(QColor(226, 198, 130, 170), 1.5));
-    for (size_t i = 9; i + 1 < curve.size(); i += 10) {
-        const QPointF d = curve[i] - curve[i - 1];
-        const qreal len = std::hypot(d.x(), d.y());
-        if (len < 1.0) continue;
-        const QPointF u = d / len;
-        const QPointF nrm(-u.y(), u.x());
-        const QPointF tip = curve[i];
-        p.drawLine(tip, tip - u * 11.0 + nrm * 5.5);
-        p.drawLine(tip, tip - u * 11.0 - nrm * 5.5);
+    // 发射点的小车与炮口焰
+    p.save();
+    p.translate(A);
+    p.setPen(QPen(QColor(226, 188, 118, 180), 1.2));
+    p.setBrush(QColor(17, 30, 34, 220));
+    p.drawRoundedRect(QRectF(-15, -6, 30, 12), 2, 2);
+    p.drawLine(QPointF(8, -4), QPointF(25, -12));
+    p.setBrush(Qt::NoBrush);
+    if (t < 0.10) {
+        const qreal f = 1.0 - t / 0.10;
+        p.setPen(QPen(QColor(255, 220, 120, int(230 * f)), 2.0));
+        for (int k = 0; k < 6; ++k) {
+            const qreal a = 6.2831853 * k / 6.0;
+            p.drawLine(QPointF(25, -12), QPointF(25 + std::cos(a) * 12.0 * f, -12 + std::sin(a) * 12.0 * f));
+        }
+    }
+    p.restore();
+
+    // 落点爆炸
+    if (t > 0.88) {
+        const qreal e = (t - 0.88) / 0.12;
+        const qreal radius = 8.0 + 34.0 * e;
+        p.setPen(QPen(QColor(255, 166, 64, int(180 * (1.0 - e))), 2.0));
+        p.drawEllipse(B, radius, radius);
+        p.setPen(QPen(QColor(255, 230, 160, int(230 * (1.0 - e))), 1.2));
+        for (int k = 0; k < 12; ++k) {
+            const qreal a = 6.2831853 * k / 12.0 + 0.2;
+            p.drawLine(B, B + QPointF(std::cos(a) * radius * 1.35, std::sin(a) * radius * 1.35));
+        }
+        p.setBrush(QColor(255, 190, 90, int(120 * (1.0 - e))));
+        p.setPen(Qt::NoPen);
+        p.drawEllipse(B, 6.0 + 8.0 * e, 6.0 + 8.0 * e);
+        p.setBrush(Qt::NoBrush);
     }
     p.restore();
 }
@@ -556,10 +552,6 @@ void CoverWindow::drawIntro(QPainter &p)
     p.save();
     p.setOpacity(fade);
     p.fillRect(QRect(cx - 190, int(height() * 0.075) - 4, 380, 46), QColor(3, 10, 14, 150));
-    p.setFont(QFont(QString::fromUtf8("Rajdhani"), 10, QFont::DemiBold));
-    p.setPen(QColor(110, 226, 236, 230));
-    const QString label = m_time < 1.05 ? QString::fromUtf8("BOOTING TACTICAL CORE") : QString::fromUtf8("SYSTEM READY");
-    p.drawText(QRect(cx - 170, int(height() * 0.075), 340, 18), Qt::AlignCenter, label);
     const qreal progress = qMin<qreal>(1.0, m_time / 1.05);
     p.fillRect(QRectF(cx - 130, height() * 0.075 + 24, 260, 2), QColor(35, 68, 76, 150));
     p.fillRect(QRectF(cx - 130, height() * 0.075 + 24, 260 * progress, 2), QColor(90, 220, 225, 220));

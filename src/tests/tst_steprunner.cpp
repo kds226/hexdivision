@@ -175,6 +175,42 @@ void TestStepRunner::engagesAndDamages() {
     QVERIFY(damaged || s.redAlive + s.blueAlive <= 1 || s.units.size() < 2);
 }
 
+// 手操方：开局原地不动、不自动追击，但自动索敌/开火照常；AI 方不受影响。
+void TestStepRunner::manualSideStaysPutButFires() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 2000,
+      "units": [
+        {"side": "red",  "type": "tank", "model": "medium", "x": 900,  "y": 600, "heading": 90},
+        {"side": "blue", "type": "tank", "model": "medium", "x": 1050, "y": 600, "heading": 270}
+      ]
+    })");
+    QVERIFY(script.ok);
+    StepRunner runner(field(), script);
+    runner.setSeed(7);
+    runner.setManualSide(Side::Red);
+
+    Vec2 before{0.0, 0.0};
+    int redMaxAmmo = 0;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.side == Side::Red) { before = u.pos; redMaxAmmo = u.maxAmmo; }
+    }
+    for (int i = 0; i < 8; ++i) runner.step();
+
+    const Snapshot s = runner.snapshot();
+    bool redMoved = false, redFired = false, blueHurt = false;
+    for (const UnitSnapshot &u : s.units) {
+        if (u.side == Side::Red) {
+            if (std::hypot(u.pos.x - before.x, u.pos.y - before.y) > 0.5) redMoved = true;
+            if (u.ammo < redMaxAmmo) redFired = true;
+        } else if (u.hp < u.maxHp) {
+            blueHurt = true;
+        }
+    }
+    QVERIFY2(!redMoved, "手操方开局没有下令却自己移动了");
+    QVERIFY2(redFired, "手操方原地不动时没有自动开火");
+    QVERIFY2(blueHurt, "手操方自动开火没有造成伤害");
+}
+
 // 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。
 void TestStepRunner::delayedRocketDamageOnImpact() {
     const LoadResult script = scriptFrom(R"({

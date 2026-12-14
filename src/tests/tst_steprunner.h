@@ -13,6 +13,7 @@ private slots:
     void unitsAdvanceEachStep();
     void engagesAndDamages();
     void delayedRocketDamageOnImpact();
+    void manualSideStaysPutButFires();
     void stopsFiringWithoutAmmo();
     void finishesWhenOneSideEliminated();
     void resetRestoresInitialState();

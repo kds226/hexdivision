@@ -94,7 +94,19 @@ public:
     void setEconomyEnabled(bool enabled) { m_economy = enabled; }
     bool economyEnabled() const { return m_economy; }
     // 联机主机由两名玩家各自指挥，关闭 AI 自动接管。
-    void setAiEnabled(bool enabled) { m_aiEnabled = enabled; }
+    void setAiEnabled(bool enabled) {
+        m_aiEnabled = enabled;
+        m_aiSide[0] = enabled;
+        m_aiSide[1] = enabled;
+        if (!enabled) holdManualUnits();
+    }
+    // 单方手操：该方所有单位不再由 AI 自动移动/采买，开局原地驻停；索敌开火仍自动。
+    void setAiSideEnabled(Side side, bool enabled) {
+        m_aiSide[side == Side::Red ? 0 : 1] = enabled;
+        if (!enabled) holdManualUnits();
+    }
+    void setManualSide(Side side) { setAiSideEnabled(side, false); }
+    bool aiSideEnabled(Side side) const { return m_aiEnabled && m_aiSide[side == Side::Red ? 0 : 1]; }
 
     // ---- 基地补给 ----
     // 弹药打光的单位开回本方基地圈内即补满；补给车靠到友军附近也会补。
@@ -158,6 +170,7 @@ private:
     };
     void setupAi();
     void runAi();
+    void holdManualUnits();
     void resupplyPass();
     void issueNavMove(Unit *unit, const Vec2 &goal);
     QHash<QString, AiOrder> m_ai;
@@ -180,6 +193,7 @@ private:
     int m_stepNo = 0;
     bool m_economy = true;
     bool m_aiEnabled = true;
+    bool m_aiSide[2] = {true, true};
     int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
     double m_supplyRadius = 90.0;   // 补给车的作用半径

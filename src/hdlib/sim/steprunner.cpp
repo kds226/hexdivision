@@ -68,6 +68,7 @@ StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
     m_script = script;
     buildUnits(script);
     setupAi();
+    holdManualUnits();
 }
 
 StepRunner::~StepRunner() = default;
@@ -179,7 +180,7 @@ Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model
     order.scout = pos;
     order.scoutDone = true;
     m_ai.insert(unitId, order);
-    if (order.role == 0) {
+    if (order.role == 0 || !aiSideEnabled(raw->side())) {
         raw->setHolding(true);
     }
     return raw;
@@ -297,6 +298,17 @@ void StepRunner::buildUnits(const LoadResult &script) {
     }
 }
 
+// 手操方开局/重置时原地驻停：没有路径与移动指令就不按车头方向自动溜车。
+void StepRunner::holdManualUnits()
+{
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->state() == UnitState::Waiting) continue;
+        if (!aiSideEnabled(u->side()) && !u->hasPath() && !u->hasMoveTo()) {
+            u->setHolding(true);
+        }
+    }
+}
+
 void StepRunner::reset() {
     m_stepNo = 0;
     m_finished = false;
@@ -309,6 +321,7 @@ void StepRunner::reset() {
     m_cash[0] = m_startingCash[0];
     m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
+    holdManualUnits();
 }
 
 CommandReceipt StepRunner::submit(const Command &command) {
@@ -665,7 +678,7 @@ void StepRunner::issueNavMove(Unit *unit, const Vec2 &goal)
 
 void StepRunner::runAi()
 {
-    if (!m_aiEnabled) {
+    if (!m_aiEnabled || (!m_aiSide[0] && !m_aiSide[1])) {
         return;
     }
     // 矿场态势：每处矿场里双方各有多少辆车、多少个战斗单位。
@@ -717,6 +730,8 @@ void StepRunner::runAi()
         }
         AiOrder &order = it.value();
         if (order.playerControlled) continue;
+        // 玩家手操方：AI 不接管移动/采矿/追击/撤退，只保留自动索敌与开火。
+        if (!m_aiSide[unit->side() == Side::Red ? 0 : 1]) continue;
 
         // 抢占态势：自己占的矿场不比对面少就转入防御（守住已有的），
         // 少了就去抢「距离近、守备弱」的矿场。
@@ -1148,6 +1163,7 @@ void StepRunner::aiSpendCash() {
     static constexpr std::size_t kMaxUnitsPerSide = 11;
 
     for (int s = 0; s < 2; ++s) {
+        if (!m_aiSide[s]) continue;   // 手操方不自动采买，增援由玩家自己点
         const Side side = s == 0 ? Side::Red : Side::Blue;
         int count = 0;
         for (const auto &u : m_units) {

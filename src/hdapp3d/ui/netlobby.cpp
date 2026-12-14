@@ -144,6 +144,42 @@ NetLobby::NetLobby(QWidget *parent) : QWidget(parent)
     foot->setStyleSheet("color:#5f7a86;background:transparent;font:11px 'Microsoft YaHei';");
     outer->addWidget(foot);
 
+    // 房间等待页：盖住大厅，等对手进来后才由主机开始推演
+    m_wait = new QWidget(this);
+    m_wait->setObjectName("waitOverlay");
+    m_wait->setStyleSheet("QWidget#waitOverlay{background:rgba(3,9,13,225);}"
+                          "QLabel{background:transparent;}");
+    auto *wl = new QVBoxLayout(m_wait);
+    wl->setContentsMargins(0, 0, 0, 0);
+    auto *wcard = new QFrame(m_wait);
+    wcard->setObjectName("netCard");
+    wcard->setFixedWidth(560);
+    auto *wv = new QVBoxLayout(wcard);
+    wv->setContentsMargins(34, 30, 34, 30);
+    wv->setSpacing(12);
+    m_waitTitle = new QLabel(QString::fromUtf8("房间已创建"), wcard);
+    m_waitTitle->setStyleSheet("color:#f0d29a;background:transparent;font:700 28px 'Microsoft YaHei';");
+    m_waitAddr = new QLabel(wcard);
+    m_waitAddr->setStyleSheet("color:#9fc4d0;background:transparent;font:14px 'Consolas';");
+    m_waitStatus = new QLabel(QString::fromUtf8("等待对手加入…"), wcard);
+    m_waitStatus->setStyleSheet("color:#78d8b0;background:transparent;font:14px 'Microsoft YaHei';");
+    m_waitPlayers = new QLabel(QString::fromUtf8("红方：1 / 2    蓝方：等待中"), wcard);
+    m_waitPlayers->setStyleSheet("color:#8fa8b3;background:transparent;font:12px 'Microsoft YaHei';");
+    auto *wCancel = new QPushButton(QString::fromUtf8("取消房间"), wcard);
+    wCancel->setStyleSheet(btnStyle(false));
+    connect(wCancel, &QPushButton::clicked, this, &NetLobby::cancelRequested);
+    wv->addWidget(m_waitTitle);
+    wv->addWidget(m_waitAddr);
+    wv->addSpacing(8);
+    wv->addWidget(m_waitStatus);
+    wv->addWidget(m_waitPlayers);
+    wv->addSpacing(8);
+    wv->addWidget(wCancel, 0, Qt::AlignLeft);
+    wl->addStretch();
+    wl->addWidget(wcard, 0, Qt::AlignHCenter);
+    wl->addStretch();
+    m_wait->hide();
+
     QTimer::singleShot(120, this, &NetLobby::beginScan);
 }
 
@@ -184,6 +220,51 @@ void NetLobby::joinSelected()
 {
     if (m_rooms->currentItem() == nullptr) return;
     emit joinRequested(m_rooms->currentItem()->data(Qt::UserRole).toString());
+}
+
+void NetLobby::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (m_wait) m_wait->setGeometry(rect());
+}
+
+void NetLobby::showWaitingRoom(const QString &address)
+{
+    m_waitTitle->setText(QString::fromUtf8("房间已创建"));
+    m_waitAddr->setText(QString::fromUtf8("房间地址    %1").arg(address));
+    m_waitStatus->setText(QString::fromUtf8("等待对手加入…"));
+    m_waitPlayers->setText(QString::fromUtf8("红方：1 / 2    蓝方：等待中"));
+    m_wait->setGeometry(rect());
+    m_wait->show();
+    m_wait->raise();
+}
+
+void NetLobby::showJoining(const QString &address)
+{
+    m_waitTitle->setText(QString::fromUtf8("正在加入房间"));
+    m_waitAddr->setText(QString::fromUtf8("目标地址    %1").arg(address));
+    m_waitStatus->setText(QString::fromUtf8("正在连接主机…"));
+    m_waitPlayers->setText(QString::fromUtf8("连接成功后等待主机开局"));
+    m_wait->setGeometry(rect());
+    m_wait->show();
+    m_wait->raise();
+}
+
+void NetLobby::markPeerConnected()
+{
+    m_waitStatus->setText(QString::fromUtf8("对手已加入，正在进入战场…"));
+    m_waitPlayers->setText(QString::fromUtf8("红方：1 / 2    蓝方：1 / 2    准备开局"));
+}
+
+void NetLobby::markClientConnected()
+{
+    m_waitStatus->setText(QString::fromUtf8("已连接主机，等待主机开局…"));
+    m_waitPlayers->setText(QString::fromUtf8("本端：蓝方    主机：红方"));
+}
+
+void NetLobby::hideWaiting()
+{
+    m_wait->hide();
 }
 
 void NetLobby::paintEvent(QPaintEvent *)

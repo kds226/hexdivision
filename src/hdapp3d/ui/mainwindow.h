@@ -50,6 +50,8 @@ public:
     void showNetLobby();
     void startNetHost(int port = 45454);
     void startNetJoin(const QString &addr);
+    QString prepareNetHost(int port);
+    void beginHostedBattle();
     void beginRoomScan();
     void play();
     void joinGame();

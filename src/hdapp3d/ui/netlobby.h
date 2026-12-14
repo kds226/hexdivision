@@ -19,9 +19,18 @@ public:
 signals:
     void hostRequested();
     void joinRequested(const QString &address);
+    void cancelRequested();
+
+public:
+    void showWaitingRoom(const QString &address);
+    void showJoining(const QString &address);
+    void markPeerConnected();
+    void markClientConnected();
+    void hideWaiting();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void beginScan();
@@ -35,5 +44,10 @@ private:
     QLineEdit *m_manual = nullptr;
     QLabel *m_status = nullptr;
     QPushButton *m_join = nullptr;
+    QWidget *m_wait = nullptr;
+    QLabel *m_waitTitle = nullptr;
+    QLabel *m_waitAddr = nullptr;
+    QLabel *m_waitStatus = nullptr;
+    QLabel *m_waitPlayers = nullptr;
     int m_roomCount = 0;
 };

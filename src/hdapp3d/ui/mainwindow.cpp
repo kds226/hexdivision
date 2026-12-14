@@ -646,6 +646,14 @@ void MainWindow::showNetLobby()
     m_netLobby->setFocus();
 }
 
+void MainWindow::focusNetLobby()
+{
+    if (m_netLobby) {
+        m_netLobby->raise();
+        m_netLobby->setFocus();
+    }
+}
+
 // 未正式开战前从联机大厅/等待页退出：断开房间和客户端，清掉联机状态，回到封面。
 void MainWindow::exitNetLobby()
 {

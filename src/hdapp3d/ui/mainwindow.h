@@ -66,6 +66,7 @@ public:
     enum class UiMode { Single, Net, Debug };
     void setUiMode(UiMode mode);
     void setOnBackToCover(std::function<void()> fn) { m_onBackToCover = std::move(fn); }
+    void focusNetLobby();
     void selectFirstUnit();
     void onBoxSelect(const QStringList &ids);
     void focusCameraAt(double domainX, double domainY);

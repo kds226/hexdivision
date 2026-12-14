@@ -80,7 +80,12 @@ int main(int argc,char**argv){
                 if (mode == CoverWindow::Mode::Debug) {
                     w->startDebugMode();
                 }
-                w->setFocus();
+                if (mode == CoverWindow::Mode::Net) {
+                    w->setFocus();
+                    w->focusNetLobby();   // 让 Esc 快捷键在大厅/等待页立即可用
+                } else {
+                    w->setFocus();
+                }
             });
             anim->start(QPropertyAnimation::DeleteWhenStopped);
         });

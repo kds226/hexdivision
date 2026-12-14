@@ -425,6 +425,7 @@ void NetLobby::hideBrowser()
     m_browserPage->hide();
     m_menuPage->show();
     m_menuPage->raise();
+    setFocus();
 }
 
 void NetLobby::beginScan()
@@ -478,6 +479,7 @@ void NetLobby::showWaitingRoom(const QString &address)
     m_wait->setGeometry(rect());
     m_wait->show();
     m_wait->raise();
+    setFocus();
 }
 
 void NetLobby::showJoining(const QString &address)
@@ -489,6 +491,7 @@ void NetLobby::showJoining(const QString &address)
     m_wait->setGeometry(rect());
     m_wait->show();
     m_wait->raise();
+    setFocus();
 }
 
 void NetLobby::markPeerConnected()
@@ -506,6 +509,7 @@ void NetLobby::markClientConnected()
 void NetLobby::hideWaiting()
 {
     m_wait->hide();
+    setFocus();
 }
 
 void NetLobby::paintEvent(QPaintEvent *)

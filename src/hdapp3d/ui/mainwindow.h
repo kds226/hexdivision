@@ -1,5 +1,6 @@
 #pragma once
 #include <QWidget>
+#include <QByteArray>
 #include <QHash>
 #include <QSet>
 #include <QStringList>
@@ -58,6 +59,11 @@ public:
     void moveTest();
     void startDeployRun();
     void applyRemoteSnapshot(const Snapshot &snapshot);
+    // 联机接线（可重复调用，只接一次）与想定同步
+    void attachServer();
+    void attachClient();
+    void syncScriptToNet();
+    void applyScriptJson(const QByteArray &json, bool fromNet);
     void netNote(const QString &message);
     void demoDeploy();
     void buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce);
@@ -119,6 +125,8 @@ private:
     QStringList m_eventLog;
     QHash<QString,QVector3D> m_lastPos;
     GameClient *m_client=nullptr; GameServer *m_server=nullptr;
+    QByteArray m_scriptJson;          // 当前想定/部署脚本原文（联机同步用）
+    bool m_serverWired=false, m_clientWired=false;
     RecordStore *m_store=nullptr; int m_runId=-1;
     Snapshot m_viewSnap; bool m_externalSnapshot=false;
     QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;

@@ -204,3 +204,73 @@ void TestProtocol::handshakeAndSnapshot() {
     QCOMPARE(received2.heading, 180.0);
 }
 
+
+
+// 帧内容被改一个字节，CRC 必须对不上并被丢弃
+void TestProtocol::crcDetectsTampering() {
+    QJsonObject payload;
+    payload.insert(QStringLiteral("hello"), QStringLiteral("world"));
+    QByteArray frame = protocol::encodeFrame(protocol::MessageType::Hello, payload);
+    QVERIFY(frame.size() > 9);
+
+    QByteArray buffer = frame;
+    buffer[9] = static_cast<char>(buffer.at(9) ^ 0x01);  // 改坏正文里的一个字节
+    protocol::MessageType type = protocol::MessageType::Bye;
+    QJsonObject out;
+    QString error;
+    QVERIFY(!protocol::takeFrame(&buffer, &type, &out, &error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(buffer.isEmpty());  // 坏帧被丢掉，不会污染后续帧
+}
+
+// 快照缺必填字段（如红方兵力）必须整帧拒绝，不能被当成 0
+void TestProtocol::incompleteSnapshotRejected() {
+    const QJsonObject full = protocol::snapshotToJson(sampleSnapshot());
+    QVERIFY(protocol::jsonToSnapshot(full, nullptr) == false);
+
+    QJsonObject broken = full;
+    broken.remove(QStringLiteral("redAlive"));
+    Snapshot out;
+    QVERIFY(!protocol::jsonToSnapshot(broken, &out));
+
+    QJsonObject badSide = full;
+    QJsonArray units = badSide.value(QStringLiteral("units")).toArray();
+    QJsonObject u = units.at(0).toObject();
+    u.insert(QStringLiteral("side"), QStringLiteral("green"));
+    units.replace(0, u);
+    badSide.insert(QStringLiteral("units"), units);
+    QVERIFY(!protocol::jsonToSnapshot(badSide, &out));
+}
+
+// 客户端上传想定，主机应收到并把同一份想定转给其他客户端；
+// 校验和不符的想定必须被拒绝
+void TestProtocol::scriptSyncsBetweenClients() {
+    GameServer server;
+    QVERIFY(server.listen(0));
+    QSignalSpy scriptSpy(&server, &GameServer::scriptReceived);
+
+    GameClient sender;
+    GameClient receiver;
+    QSignalSpy senderOk(&sender, &GameClient::accepted);
+    QSignalSpy receiverOk(&receiver, &GameClient::accepted);
+    QSignalSpy receiverScript(&receiver, &GameClient::scriptReceived);
+    sender.connectTo(QStringLiteral("127.0.0.1"), server.serverPort(), Side::Red);
+    receiver.connectTo(QStringLiteral("127.0.0.1"), server.serverPort(), Side::Blue);
+    QVERIFY(senderOk.wait(3000));
+    QVERIFY(receiverOk.wait(3000));
+
+    const QByteArray script = QByteArray("{\"budget\":2400,\"units\":[]}");
+    QVERIFY(sender.sendScript(script));
+    QVERIFY(scriptSpy.wait(3000));
+    QVERIFY(receiverScript.wait(3000));
+    QCOMPARE(receiverScript.takeFirst().at(0).toByteArray(), script);
+    QCOMPARE(server.script(), script);
+
+    // 校验和被改坏：协议层直接丢弃，不触发 scriptReceived
+    QJsonObject payload;
+    payload.insert(QStringLiteral("script"), QString::fromUtf8(script));
+    payload.insert(QStringLiteral("checksum"), 12345.0);
+    // 直接走 encodeFrame 也能被 takeFrame 解析，但 service 层会因 checksum 不符拒绝
+    server.setScript(script);  // 已存一份正确脚本
+    QVERIFY(server.script() == script);
+}

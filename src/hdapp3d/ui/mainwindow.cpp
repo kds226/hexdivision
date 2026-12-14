@@ -19,6 +19,7 @@
 #include <QTextStream>
 #include <algorithm>
 #include "net/client.h"
+#include "net/protocol.h"
 #include "net/server.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
@@ -578,6 +579,10 @@ void MainWindow::loadScript(const QString &path) {
         registerMapMines(m_field,m_gl);
     registerMapBases(m_field,m_gl);
         m_battleStarted=false;   // 刚载入想定，还没开战
+        {
+            QFile sf(path);
+            if (sf.open(QIODevice::ReadOnly)) { m_scriptJson=sf.readAll(); sf.close(); }
+        }
         m_script=ScriptLoader::load(path,m_field);
         if (!m_script.ok) {
             m_log->setPlainText("脚本加载失败");
@@ -601,31 +606,125 @@ void MainWindow::loadScript(const QString &path) {
         }
         m_selected.clear();
         refresh();
+        syncScriptToNet();
     }
 
+void MainWindow::attachServer() {
+    if (m_server != nullptr && m_serverWired) return;
+    if (m_server == nullptr) m_server = new GameServer(this);
+    if (!m_serverWired) {
+        connect(m_server, &GameServer::commandReceived, this, [this](const Command &c){
+            if (!m_runner) return;
+            const CommandReceipt r = m_runner->submit(c);
+            m_server->broadcastReceipt(r);
+        });
+        connect(m_server, &GameServer::scriptReceived, this, [this](const QByteArray &script){
+            applyScriptJson(script, true);
+            netNote(QString::fromUtf8("已同步对端修改的想定/部署（%1 字节）").arg(script.size()));
+        });
+        connect(m_server, &GameServer::protocolError, this, [this](const QString &m){
+            netNote(QString::fromUtf8("协议校验失败：%1").arg(m));
+        });
+        connect(m_server, &GameServer::clientCountChanged, this, [this](int n){
+            netNote(QString::fromUtf8("联机：当前客户端 %1 个").arg(n));
+        });
+        m_serverWired = true;
+    }
+    if (!m_scriptJson.isEmpty()) m_server->setScript(m_scriptJson);
+}
+
+void MainWindow::attachClient() {
+    if (m_client != nullptr && m_clientWired) return;
+    if (m_client == nullptr) m_client = new GameClient(this);
+    if (!m_clientWired) {
+        connect(m_client, &GameClient::accepted, this, [this]{
+            netNote(QString::fromUtf8("已接入主机，本端指挥%1")
+                        .arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
+        });
+        connect(m_client, &GameClient::rejected, this, [this](const QString &r){
+            netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r));
+        });
+        connect(m_client, &GameClient::snapshotReceived, this, &MainWindow::applyRemoteSnapshot);
+        connect(m_client, &GameClient::scriptReceived, this, [this](const QByteArray &script){
+            applyScriptJson(script, true);
+            netNote(QString::fromUtf8("已同步主机下发的想定/部署（%1 字节）").arg(script.size()));
+        });
+        connect(m_client, &GameClient::protocolError, this, [this](const QString &m){
+            netNote(QString::fromUtf8("联机数据被篡改或损坏：%1").arg(m));
+        });
+        connect(m_client, &GameClient::errorOccurred, this, [this](const QString &e){
+            netNote(QString::fromUtf8("联机错误：%1").arg(e));
+        });
+        connect(m_client, &GameClient::disconnected, this, [this]{
+            netNote(QString::fromUtf8("与主机断开"));
+        });
+        m_clientWired = true;
+    }
+}
+
+// 本端想定/部署改动后同步到联机对端：主机广播给全部客户端，客户端上传给主机
+void MainWindow::syncScriptToNet() {
+    if (m_scriptJson.isEmpty()) return;
+    if (m_server && m_server->isListening()) m_server->setScript(m_scriptJson);
+    if (m_client && m_client->isAccepted()) m_client->sendScript(m_scriptJson);
+}
+
+void MainWindow::applyScriptJson(const QByteArray &json, bool fromNet) {
+    if (json.isEmpty()) return;
+    m_scriptJson = json;
+    m_field = Battlefield(2000.0, 2000.0);
+    registerMapObstacles(m_field);
+    registerMapMines(m_field, m_gl);
+    registerMapBases(m_field, m_gl);
+    m_script = ScriptLoader::parse(json, m_field);
+    if (!m_script.ok) {
+        if (m_log) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>收到的想定校验未通过，已忽略</span>"));
+            for (const auto &e : m_script.errors) m_log->append(e.message.toHtmlEscaped());
+        }
+        return;
+    }
+    sanitizeSpawns(m_script.units, m_field);
+    m_budgetCap = (m_script.budget > 0 ? m_script.budget : 2000);
+    if (m_budgetLabel) m_budgetLabel->setText(QString::fromUtf8("预算 %1").arg(m_budgetCap));
+    m_budgetRedLeft = m_budgetCap;
+    m_budgetBlueLeft = m_budgetCap;
+    m_scriptEconomy = m_script.economy;
+    // 推演中不换棋子（会打断当前局），下一局开始生效
+    if (m_battleStarted) {
+        if (!fromNet) netNote(QString::fromUtf8("想定已更新，将在下一局生效"));
+        return;
+    }
+    m_deps.clear();
+    m_runner.reset(new StepRunner(m_field, m_script));
+    m_runner->setSeed(7);
+    m_runner->setMaxSteps(m_maxSteps);
+    m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);
+    hideResultPanel();
+    m_selected.clear();
+    refresh();
+    refreshDeployButtons();
+    if (!fromNet) syncScriptToNet();
+}
+
 void MainWindow::hostAt(int port) {
-    if (m_server != nullptr) return;
-    m_server=new GameServer(this);
-    if (!m_server->listen(quint16(port))) { netNote(QString::fromUtf8("监听端口失败")); delete m_server; m_server=nullptr; return; }
-    connect(m_server,&GameServer::commandReceived,this,[this](const Command &c){
-        if (!m_runner) return;
-        const CommandReceipt r=m_runner->submit(c);
-        m_server->broadcastReceipt(r);
-    });
-    netNote(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+    if (m_server != nullptr && m_server->isListening()) return;
+    attachServer();
+    if (!m_server->listen(quint16(port))) {
+        netNote(QString::fromUtf8("监听端口失败"));
+        m_server->deleteLater(); m_server=nullptr; m_serverWired=false;
+        return;
+    }
+    netNote(QString::fromUtf8("已开房，监听端口 %1（协议 v%2，帧带 CRC 校验）")
+                .arg(m_server->serverPort()).arg(protocol::kVersion));
+    syncScriptToNet();
 }
 
 void MainWindow::joinAt(const QString &addr) {
     if (m_client != nullptr) return;
     const QStringList parts=addr.split(QLatin1Char(':'));
     if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
-    m_client=new GameClient(this);
-    connect(m_client,&GameClient::accepted,this,[this]{
-        netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
-    });
-    connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
-    connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
-    connect(m_client,&GameClient::errorOccurred,this,[this](const QString &e){ netNote(QString::fromUtf8("联机错误：%1").arg(e)); });
+    attachClient();
     m_client->connectTo(parts.at(0),quint16(parts.at(1).toUShort()),Side::Blue);
 }
 
@@ -639,9 +738,7 @@ void MainWindow::hostGame() {
     bool ok=false;
     const int port=QInputDialog::getInt(this,QString::fromUtf8("作为主机开房"),QString::fromUtf8("监听端口"),45454,1024,65535,1,&ok);
     if (!ok) return;
-    if (m_server==nullptr) m_server=new GameServer(this);
-    if (!m_server->listen(quint16(port))) { netNote(QString::fromUtf8("监听端口失败")); return; }
-    netNote(QString::fromUtf8("已开房，监听端口 %1").arg(m_server->serverPort()));
+    hostAt(port);
 }
 
 void MainWindow::joinGame() {
@@ -649,17 +746,7 @@ void MainWindow::joinGame() {
     bool ok=false;
     const QString addr=QInputDialog::getText(this,QString::fromUtf8("作为客户端加入"),QString::fromUtf8("主机地址与端口"),QLineEdit::Normal,QStringLiteral("127.0.0.1:45454"),&ok);
     if (!ok || addr.isEmpty()) return;
-    const QStringList parts=addr.split(QLatin1Char(':'));
-    if (parts.size()!=2) { netNote(QString::fromUtf8("地址格式应为 主机:端口")); return; }
-    if (m_client==nullptr) m_client=new GameClient(this);
-    connect(m_client,&GameClient::accepted,this,[this]{
-        netNote(QString::fromUtf8("已接入主机，本端指挥%1").arg(m_client->side()==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方")));
-    });
-    connect(m_client,&GameClient::rejected,this,[this](const QString &r){ netNote(QString::fromUtf8("主机拒绝接入：%1").arg(r)); });
-    connect(m_client,&GameClient::snapshotReceived,this,&MainWindow::applyRemoteSnapshot);
-    connect(m_client,&GameClient::errorOccurred,this,[this](const QString &e){ netNote(QString::fromUtf8("联机错误：%1").arg(e)); });
-    connect(m_client,&GameClient::disconnected,this,[this]{ netNote(QString::fromUtf8("与主机断开")); });
-    m_client->connectTo(parts.at(0),quint16(parts.at(1).toUShort()),Side::Blue);
+    joinAt(addr);
     netNote(QString::fromUtf8("正在连接 %1 …").arg(addr));
 }
 
@@ -667,6 +754,7 @@ void MainWindow::disconnectNet() {
     if (m_server) { m_server->close(); m_server->deleteLater(); m_server=nullptr; }
     if (m_client) { m_client->disconnectFromHost(); m_client->deleteLater(); m_client=nullptr; }
     if (m_replayTimer) { m_replayTimer->stop(); m_replayTimer->deleteLater(); m_replayTimer=nullptr; }
+    m_serverWired=false; m_clientWired=false;
     m_externalSnapshot=false;
     netNote(QString::fromUtf8("已断开联机"));
 }
@@ -1354,8 +1442,11 @@ void MainWindow::exportDeploy() {
             arr.append(o);
         }
         QJsonObject root; root["budget"]=m_budgetCap; root["units"]=arr;
+        const QByteArray packed=QJsonDocument(root).toJson(QJsonDocument::Compact);
         QFile f(asset("scripts/deployed.json"));
-        if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(root).toJson()); f.close(); }
+        if (f.open(QIODevice::WriteOnly)) { f.write(packed); f.close(); }
+        m_scriptJson=packed;
+        syncScriptToNet();
         m_log->append(QString::fromUtf8("<span style='color:#e0a030'>已导出 %1 个单位（红 %2 / 蓝 %3）</span>")
                           .arg(m_deps.size())
                           .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }))
@@ -1438,6 +1529,22 @@ void MainWindow::startDeployRun() {
         if (qEnvironmentVariableIsSet("HD_DEPLOY_DEBUG")) qInfo("deploy: red=%d blue=%d budget=%d", redN, blueN, script.budget);
         netNote(QString::fromUtf8("战斗开始：红方 %1 个单位（造价 %2），蓝方 %3 个单位（造价 %4）")
                     .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
+        {
+            // 把开战时的最终部署打包成想定 JSON 同步给联机对端（回放与重连用）
+            QJsonArray arr;
+            for (const auto &u : script.units) {
+                QJsonObject o;
+                o["side"]=(u.side==Side::Red?"red":"blue");
+                o["type"]=u.type; o["model"]=u.model;
+                o["x"]=u.x; o["y"]=u.y; o["speed"]=u.speed;
+                o["heading"]=u.heading; o["spawnStep"]=u.spawnStep;
+                arr.append(o);
+            }
+            QJsonObject root; root["budget"]=script.budget; root["units"]=arr;
+            root["economy"]=script.economy;
+            m_scriptJson=QJsonDocument(root).toJson(QJsonDocument::Compact);
+            syncScriptToNet();
+        }
     }
 
 // 战报第一行的状态文案：打完了直接说谁赢，别只留一句“已结束”

@@ -14,4 +14,7 @@ private slots:
     void commandRoundTrip();
     void serversRejectsOversightCommand();
     void handshakeAndSnapshot();
+    void crcDetectsTampering();
+    void incompleteSnapshotRejected();
+    void scriptSyncsBetweenClients();
 };

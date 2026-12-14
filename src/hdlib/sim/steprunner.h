@@ -111,7 +111,8 @@ public:
     static constexpr int kBombCooldownSteps = 8;   // 飞机沿航线每 2 秒投一轮炸弹
     static constexpr int kAirstrikeCost = 250;     // 呼叫一次轰炸机的现金花费
     // 呼叫空中打击：扣 250 现金、从 from 沿直线飞往 to，航线下方敌方地面单位挨炸。
-    bool callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QString *reason = nullptr);
+    // free=true 仅调试观察用：不检查/不扣现金。
+    bool callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QString *reason = nullptr, bool free = false);
     // 采矿队按路自动往返；阵亡后每路单独冷却，冷却结束补一支，不花经济、不重复生成。
     static constexpr int kMinerRespawnSteps = 40;    // 4 步/秒 → 10 秒
     void setMinerWavesEnabled(bool on);

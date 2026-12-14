@@ -1885,7 +1885,8 @@ void MainWindow::onGroundClick(const QVector3D &g) {
                 if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>航线太短（至少 150），已取消空中打击</span>"));
                 return;
             }
-            const Side side = (m_client && m_client->isAccepted()) ? m_client->side() : m_depSide;
+            const bool dbg = (m_uiMode == UiMode::Debug);
+            const Side side = dbg ? m_debugViewSide : ((m_client && m_client->isAccepted()) ? m_client->side() : m_depSide);
             Command c;
             c.id = StepRunner::makeCommandId();
             c.side = side;
@@ -1893,7 +1894,15 @@ void MainWindow::onGroundClick(const QVector3D &g) {
             c.type = CmdType::Airstrike;
             c.pointX = from.x; c.pointY = from.y;
             c.point2X = to.x; c.point2Y = to.y;
-            if (m_client && m_client->isAccepted()) {
+            if (dbg) {
+                QString reason;
+                const bool ok = m_runner && m_runner->callAirstrike(side, from, to, &reason, true);
+                if (m_log) m_log->append(ok
+                    ? QString::fromUtf8("<span style='color:#e0a030'>调试空中打击（免费，%1）：(%2,%3) → (%4,%5)</span>")
+                          .arg(side == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方"))
+                          .arg(from.x,0,'f',0).arg(from.y,0,'f',0).arg(to.x,0,'f',0).arg(to.y,0,'f',0)
+                    : QString::fromUtf8("<span style='color:#e06a5a'>空中打击被拒：%1</span>").arg(reason));
+            } else if (m_client && m_client->isAccepted()) {
                 m_client->sendCommand(c);
                 if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e0a030'>空中打击指令已发往主机：(%1,%2) → (%3,%4)</span>")
                     .arg(from.x,0,'f',0).arg(from.y,0,'f',0).arg(to.x,0,'f',0).arg(to.y,0,'f',0));
@@ -2052,9 +2061,10 @@ void MainWindow::beginAirstrikePick()
         return;
     }
     if (m_airstrikePick) { cancelAirstrikePick(); return; }
-    const Side side = (m_client && m_client->isAccepted()) ? m_client->side() : m_depSide;
+    const bool dbg = (m_uiMode == UiMode::Debug);
+    const Side side = dbg ? m_debugViewSide : ((m_client && m_client->isAccepted()) ? m_client->side() : m_depSide);
     const int cash = (side == Side::Red) ? m_snap.redCash : m_snap.blueCash;
-    if (cash < StepRunner::kAirstrikeCost) {
+    if (!dbg && cash < StepRunner::kAirstrikeCost) {
         if (m_log) m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>金钱不足：空中打击需要 %1，现有 %2</span>")
                                       .arg(StepRunner::kAirstrikeCost).arg(cash));
         netNote(QString::fromUtf8("金钱不足：空中打击需要 %1，现有 %2").arg(StepRunner::kAirstrikeCost).arg(cash));
@@ -2069,11 +2079,16 @@ void MainWindow::beginAirstrikePick()
     m_airstrikePick = true;
     m_airstrikeHaveStart = false;
     if (m_deployHint) {
-        m_deployHint->setText(QString::fromUtf8("空中打击（花费 %1）：点击航线起点（右键取消）").arg(StepRunner::kAirstrikeCost));
+        m_deployHint->setText(dbg
+            ? QString::fromUtf8("空中打击（调试免费，当前观察方：%1）：点击航线起点（右键取消）")
+                  .arg(side == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方"))
+            : QString::fromUtf8("空中打击（花费 %1）：点击航线起点（右键取消）").arg(StepRunner::kAirstrikeCost));
         m_deployHint->adjustSize();
         m_deployHint->show();
     }
-    netNote(QString::fromUtf8("空中打击：依次点击航线起点、终点，轰炸机将沿红色直线航线轰炸下方敌方地面单位"));
+    netNote(dbg
+        ? QString::fromUtf8("调试空中打击：依次点击航线起点、终点（免费，按当前观察方呼叫轰炸机）")
+        : QString::fromUtf8("空中打击：依次点击航线起点、终点，轰炸机将沿红色直线航线轰炸下方敌方地面单位"));
 }
 
 void MainWindow::cancelAirstrikePick()
@@ -2148,7 +2163,13 @@ void MainWindow::applyUiMode() {
     vis(m_btnReset, single || dbg);
     vis(m_btnFog, true);
     vis(m_btnEcon, true);
-    vis(m_btnAirstrike, single || net);
+    vis(m_btnAirstrike, single || net || dbg);
+    if (m_btnAirstrike) {
+        m_btnAirstrike->setLabel(dbg ? QString::fromUtf8("调试空袭") : QString::fromUtf8("空中打击 250"));
+        m_btnAirstrike->setToolTip(dbg
+            ? QString::fromUtf8("调试模式：免费呼叫轰炸机，按当前观察方（红/蓝）出动；依次点航线起点、终点")
+            : QString::fromUtf8("花 250 现金呼叫一架轰炸机：依次点击航线起点、终点，红色直线航线下方敌方地面单位会被轰炸"));
+    }
     vis(m_maxLabel, single || dbg);
     vis(m_spinMaxSteps, single || dbg);
 
@@ -2192,7 +2213,7 @@ void MainWindow::applyUiMode() {
                 m_modeHint->setText(QString::fromUtf8("开房 / 加入后双方各自手动部署己方单位；开战前按 Esc 返回封面"));
             }
         } else {
-            m_modeHint->setText(QString::fromUtf8("双方 AI 同阵容、镜像路线；当前观察：%1（可切换，迷雾保持开启）")
+            m_modeHint->setText(QString::fromUtf8("双方 AI 同阵容、镜像路线；当前观察：%1（可切换，迷雾保持开启）；「调试空袭」免费，按当前观察方呼叫轰炸机")
                                     .arg(m_debugViewSide == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方")));
         }
     }

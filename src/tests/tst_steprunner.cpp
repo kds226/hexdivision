@@ -271,6 +271,28 @@ void TestStepRunner::aircraftBombsAlongRoute() {
     QCOMPARE(runner.cash(Side::Red), 0);
 }
 
+// 调试观察用：free=true 的空中打击不看现金、不扣钱，仍能正常出动并广播航线。
+void TestStepRunner::airstrikeDebugFree() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red",  "type": "tank", "model": "light", "x": 300, "y": 900, "heading": 0},
+        {"side": "blue", "type": "tank", "model": "light", "x": 1100, "y": 400, "heading": 180}
+      ]
+    })");
+    QVERIFY(script.ok);
+    StepRunner runner(field(), script);
+    runner.setSeed(3);
+    runner.setAiEnabled(false);
+    runner.setStartingCash(0, 0);
+
+    QString reason;
+    QVERIFY2(runner.callAirstrike(Side::Red, Vec2{500, 400}, Vec2{1500, 400}, &reason, true), qPrintable(reason));
+    QCOMPARE(runner.cash(Side::Red), 0);       // 免费：不扣钱
+    runner.step();
+    QVERIFY(runner.snapshot().hasAirstrike);   // 航线照常广播给渲染层
+}
+
 // 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。
 void TestStepRunner::delayedRocketDamageOnImpact() {
     const LoadResult script = scriptFrom(R"({

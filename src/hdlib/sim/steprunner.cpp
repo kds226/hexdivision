@@ -1904,7 +1904,7 @@ void StepRunner::phaseBombing()
 }
 
 // 呼叫空中打击：花 250 现金，从 from 沿直线飞往 to，航线下方敌方地面单位挨炸；一次只能有一波。
-bool StepRunner::callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QString *reason)
+bool StepRunner::callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QString *reason, bool free)
 {
     auto fail = [&](const QString &why) {
         if (reason != nullptr) *reason = why;
@@ -1916,18 +1916,18 @@ bool StepRunner::callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QStr
     if (!m_field.contains(from) || !m_field.contains(to)) return fail(QString::fromUtf8("航线超出地图"));
     const double dist = std::hypot(to.x - from.x, to.y - from.y);
     if (dist < 150.0) return fail(QString::fromUtf8("航线太短（至少 150）"));
-    if (cash(side) < kAirstrikeCost) {
+    if (!free && cash(side) < kAirstrikeCost) {
         return fail(QString::fromUtf8("金钱不足（空中打击需要 %1，现有 %2）")
                         .arg(kAirstrikeCost).arg(cash(side)));
     }
     const int si = side == Side::Red ? 0 : 1;
-    m_cash[si] -= kAirstrikeCost;
+    if (!free) m_cash[si] -= kAirstrikeCost;
     const QString id = QStringLiteral("%1-A%2").arg(side == Side::Red ? QStringLiteral("R") : QStringLiteral("B"))
                            .arg(m_units.size());
     const double heading = std::atan2(to.y - from.y, to.x - from.x) * 180.0 / 3.14159265358979323846;
     Unit *u = spawnUnit(side, QStringLiteral("aircraft"), QStringLiteral("bomber"), from, heading, id);
     if (u == nullptr) {
-        m_cash[si] += kAirstrikeCost;
+        if (!free) m_cash[si] += kAirstrikeCost;
         return fail(QString::fromUtf8("轰炸机生成失败"));
     }
     u->setMoveTo(to);
@@ -1947,7 +1947,8 @@ bool StepRunner::callAirstrike(Side side, const Vec2 &from, const Vec2 &to, QStr
                      QString::fromUtf8("%1 呼叫空中打击：(%2,%3) → (%4,%5)，花费 %6")
                          .arg(side == Side::Red ? QStringLiteral("红") : QStringLiteral("蓝"))
                          .arg(from.x, 0, 'f', 0).arg(from.y, 0, 'f', 0)
-                         .arg(to.x, 0, 'f', 0).arg(to.y, 0, 'f', 0).arg(kAirstrikeCost));
+                         .arg(to.x, 0, 'f', 0).arg(to.y, 0, 'f', 0)
+                         .arg(free ? QStringLiteral("0（调试）") : QString::number(kAirstrikeCost)));
     }
     return true;
 }

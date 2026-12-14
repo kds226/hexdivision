@@ -989,6 +989,8 @@ void StepRunner::phaseTarget() {
                 picked != nullptr && picked->isAlive() &&
                 picked->side() != u->side() &&
                 u->weapon()->canEngage(picked->spec().domain) &&
+                (picked->spec().type != QLatin1String("aircraft") ||
+                 u->spec().type == QLatin1String("infantry")) &&
                 geometry::withinRange(u->position(), picked->position(), u->spec().range) &&
                 (!m_field.inDenseForest(picked->position()) ||
                  forestDetected[sideIndex(u->side())].contains(picked->id())) &&
@@ -1018,6 +1020,10 @@ void StepRunner::phaseTarget() {
             const QSet<QString> &seen = forestDetected[sideIndex(u->side())];
             for (Unit *candidate : raw) {
                 if (candidate == nullptr || !candidate->isAlive() || candidate->side() == u->side()) {
+                    continue;
+                }
+                if (candidate->spec().type == QLatin1String("aircraft") &&
+                    u->spec().type != QLatin1String("infantry")) {
                     continue;
                 }
                 if (!m_field.inDenseForest(candidate->position()) || seen.contains(candidate->id())) {

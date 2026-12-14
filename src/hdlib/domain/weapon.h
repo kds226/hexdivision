@@ -126,7 +126,10 @@ class MissileLauncher : public Army {};
 class Atgm : public Army {};
 
 // 单兵：直射。
-class Infantry : public Army {};
+class Infantry : public Army {
+public:
+    bool canEngage(UnitDomain target) const override;
+};
 
 // 雷达：不参与攻击。
 class Radar : public Army {};

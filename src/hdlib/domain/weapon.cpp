@@ -126,8 +126,8 @@ const ModelSpec *specTable() {
          QString::fromUtf8("战斗轰炸机"), 400, 120, 5.2, 44, 14, 200.0, 4, 250.0,
          AttackKind::Direct, UnitDomain::Air},
         {QStringLiteral("aircraft"), QStringLiteral("uav"),
-         QString::fromUtf8("无人机"), 150, 50, 5.5, 14, 5, 150.0, 6, 350.0,
-         AttackKind::Direct, UnitDomain::Air},
+         QString::fromUtf8("无人机"), 150, 50, 5.5, 0, 5, 0.0, 0, 350.0,
+         AttackKind::None, UnitDomain::Air},
 
         {QStringLiteral("antiair"), QStringLiteral("portable"),
          QString::fromUtf8("便携防空"), 110, 50, 2.2, 22, 5, 250.0, 6, 200.0,
@@ -213,6 +213,11 @@ bool Troops::requiresLineOfSight() const {
 
 bool Troops::canEngage(UnitDomain target) const {
     return target == UnitDomain::Ground;
+}
+
+bool Infantry::canEngage(UnitDomain target) const {
+    // 步兵可以用轻武器打低空无人机；其他地面兵种默认不打空中目标。
+    return target == UnitDomain::Ground || target == UnitDomain::Air;
 }
 
 bool Troops::ignoresObstacles() const {

@@ -68,12 +68,6 @@ int main(int argc,char**argv){
             anim->setStartValue(1.0);
             anim->setEndValue(0.0);
             anim->setEasingCurve(QEasingCurve::InOutCubic);
-            auto *zoom = new QPropertyAnimation(cover, "geometry", cover);
-            zoom->setDuration(720);
-            zoom->setStartValue(cover->geometry());
-            zoom->setEndValue(cover->geometry().adjusted(-120, -64, 120, 64));
-            zoom->setEasingCurve(QEasingCurve::OutCubic);
-            zoom->start(QPropertyAnimation::DeleteWhenStopped);
             QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w]{
                 cover->hide();
                 cover->setGraphicsEffect(nullptr);

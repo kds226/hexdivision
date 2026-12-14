@@ -451,170 +451,94 @@ void CoverWindow::drawFrame(QPainter &p)
 
 void CoverWindow::drawTacticalRoutes(QPainter &p)
 {
-    // 中程火箭炮打击：左下发射车、抛物线飞行的粗导弹、长尾迹、命中装甲目标
-    const QPointF A(width() * 0.18, height() * 0.78);
-    const QPointF B(width() * 0.58, height() * 0.38);
-    const QPointF C(width() * 0.34, height() * 0.15);
+    // 抛物线弹道：从左侧发射点飞向右侧目标点，沿弧线带尾迹与落点爆炸
+    const QPointF A(width() * 0.20, height() * 0.80);
+    const QPointF B(width() * 0.58, height() * 0.34);
+    const QPointF C(width() * 0.36, height() * 0.12);
     auto bezier = [&](qreal t) {
         const qreal u = 1.0 - t;
         return QPointF(u * u * A.x() + 2.0 * u * t * C.x() + t * t * B.x(),
                        u * u * A.y() + 2.0 * u * t * C.y() + t * t * B.y());
     };
-    auto tangent = [&](qreal t) {
-        const qreal u = 1.0 - t;
-        return QPointF(2.0 * u * (C.x() - A.x()) + 2.0 * t * (B.x() - C.x()),
-                       2.0 * u * (C.y() - A.y()) + 2.0 * t * (B.y() - C.y()));
-    };
 
     p.save();
     p.setBrush(Qt::NoBrush);
 
-    // 目标装甲车
-    p.save();
-    p.translate(B);
-    p.scale(1.5, 1.5);
-    const qreal hitShake = (m_time * 0.16 > 0.90) ? std::sin(m_time * 70.0) * 2.0 : 0.0;
-    p.translate(hitShake, 0.0);
-    p.setPen(QPen(QColor(226, 188, 118, 180), 1.2));
-    p.setBrush(QColor(22, 28, 26, 230));
-    p.drawRoundedRect(QRectF(-20, -7, 40, 14), 2, 2);
-    p.drawEllipse(QPointF(-2, -2), 7, 5);
-    p.drawLine(QPointF(3, -4), QPointF(22, -11));
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(104, 190, 150, 160), 1.0));
-    p.drawRect(QRectF(-20, -18, 34, 4));
-    p.setBrush(QColor(104, 190, 150, 180));
-    p.drawRect(QRectF(-20, -18, 26, 4));
-    p.setBrush(Qt::NoBrush);
-    p.restore();
+    // 完整弹道：淡金色细线
+    p.setPen(QPen(QColor(226, 188, 118, 45), 1.2));
+    QPointF prev = A;
+    for (int i = 1; i <= 48; ++i) {
+        const QPointF q = bezier(qreal(i) / 48.0);
+        p.drawLine(prev, q);
+        prev = q;
+    }
 
-    // 发射车
+    // 已经飞过的尾迹
+    const qreal t = std::fmod(m_time * 0.16, 1.0);
+    const int steps = 44;
+    prev = A;
+    for (int i = 1; i <= steps; ++i) {
+        const qreal f = qreal(i) / steps;
+        if (f > t) break;
+        const QPointF q = bezier(f);
+        const int alpha = int(210.0 * (0.25 + 0.75 * f));
+        p.setPen(QPen(QColor(255, 152, 44, 22), 7.0));
+        p.drawLine(prev, q);
+        p.setPen(QPen(QColor(255, 176, 66, alpha), 2.2));
+        p.drawLine(prev, q);
+        prev = q;
+    }
+
+    // 弹头与烟迹
+    const QPointF head = bezier(t);
+    for (int k = 1; k <= 7; ++k) {
+        const qreal ft = qMax<qreal>(0.0, t - k * 0.013);
+        const QPointF q = bezier(ft);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(208, 196, 174, int(62.0 * (1.0 - k / 8.0))));
+        p.drawEllipse(q, 2.0 + k * 0.7, 2.0 + k * 0.7);
+    }
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(255, 232, 160, 90), 8.0));
+    p.drawEllipse(head, 4.0, 4.0);
+    p.setBrush(QColor(255, 246, 200, 255));
+    p.setPen(Qt::NoPen);
+    p.drawEllipse(head, 2.2, 2.2);
+    p.setBrush(Qt::NoBrush);
+
+    // 发射点的小车与炮口焰
     p.save();
     p.translate(A);
-    p.scale(1.45, 1.45);
     p.setPen(QPen(QColor(226, 188, 118, 180), 1.2));
-    p.setBrush(QColor(18, 28, 30, 235));
-    p.drawRoundedRect(QRectF(-34, -8, 60, 16), 3, 3);
-    p.setBrush(QColor(10, 17, 19, 235));
-    p.drawEllipse(QPointF(-22, 9), 5, 5);
-    p.drawEllipse(QPointF(-4, 9), 5, 5);
-    p.drawEllipse(QPointF(14, 9), 5, 5);
-    p.setBrush(QColor(26, 36, 34, 235));
-    p.save();
-    p.translate(4, -13);
-    p.rotate(-28);
-    for (int i = 0; i < 3; ++i) {
-        p.drawRoundedRect(QRectF(-20, -4 + i * 7, 42, 5), 1.5, 1.5);
-    }
-    p.restore();
+    p.setBrush(QColor(17, 30, 34, 220));
+    p.drawRoundedRect(QRectF(-15, -6, 30, 12), 2, 2);
+    p.drawLine(QPointF(8, -4), QPointF(25, -12));
     p.setBrush(Qt::NoBrush);
-    p.restore();
-
-    // 淡弹道
-    p.setPen(QPen(QColor(226, 188, 118, 38), 1.0));
-    QPointF prev = A + QPointF(14, -16);
-    for (int i = 1; i <= 52; ++i) {
-        const QPointF q = bezier(qreal(i) / 52.0);
-        p.drawLine(prev, q);
-        prev = q;
-    }
-
-    const qreal t = std::fmod(m_time * 0.16, 1.0);
-    const bool flying = t < 0.92;
-    const QPointF head = bezier(t);
-    const QPointF dir = tangent(t);
-    const qreal ang = std::atan2(dir.y(), dir.x());
-
-    // 尾迹：粗烟 + 橙色余烬
-    const int trailSteps = 36;
-    for (int i = 0; i <= trailSteps; ++i) {
-        const qreal f = qreal(i) / trailSteps;
-        if (f > t) break;
-        const QPointF q = bezier(f);
-        const qreal fade = qBound<qreal>(0.0, (t - f) / 0.45, 1.0);
-        const qreal size = 6.0 + 18.0 * fade;
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(226, 216, 196, int(150.0 * (1.0 - fade) + 30.0)));
-        p.drawEllipse(q + QPointF(0, 2.0 * std::sin(f * 30.0)), size, size * 0.8);
-        if (i % 3 == 0) {
-            p.setBrush(QColor(255, 148, 52, int(150.0 * (1.0 - fade))));
-            p.drawEllipse(q, 2.6, 2.6);
-        }
-    }
-    p.setBrush(Qt::NoBrush);
-
-    // 已飞过的一段亮尾
-    prev = bezier(0.0);
-    for (int i = 1; i <= 36; ++i) {
-        const qreal f = qreal(i) / 36.0;
-        if (f > t) break;
-        const QPointF q = bezier(f);
-        p.setPen(QPen(QColor(255, 120, 30, 45), 18.0));
-        p.drawLine(prev, q);
-        p.setPen(QPen(QColor(255, 184, 78, 235), 4.8));
-        p.drawLine(prev, q);
-        prev = q;
-    }
-
-    if (flying) {
-        // 大导弹弹体
-        p.save();
-        p.translate(head);
-        p.rotate(ang * 180.0 / 3.14159265);
-        p.scale(1.75, 1.75);
-        p.setPen(QPen(QColor(255, 218, 146, 220), 1.0));
-        p.setBrush(QColor(196, 196, 182, 255));
-        p.drawRoundedRect(QRectF(-20, -5, 30, 10), 2, 2);
-        p.setBrush(QColor(240, 240, 226, 255));
-        QPolygonF nose;
-        nose << QPointF(10, -5) << QPointF(23, 0) << QPointF(10, 5);
-        p.drawPolygon(nose);
-        p.setBrush(QColor(120, 122, 112, 255));
-        QPolygonF fin1, fin2;
-        fin1 << QPointF(-15, -5) << QPointF(-25, -14) << QPointF(-10, -5);
-        fin2 << QPointF(-15, 5) << QPointF(-25, 14) << QPointF(-10, 5);
-        p.drawPolygon(fin1);
-        p.drawPolygon(fin2);
-        // 尾焰
-        QLinearGradient flame(-22, 0, -58, 0);
-        flame.setColorAt(0.0, QColor(255, 246, 190, 245));
-        flame.setColorAt(0.35, QColor(255, 154, 42, 230));
-        flame.setColorAt(1.0, QColor(255, 70, 20, 0));
-        p.setBrush(flame);
-        p.setPen(Qt::NoPen);
-        QPolygonF plume;
-        plume << QPointF(-20, -7) << QPointF(-54 - 8.0 * std::sin(m_time * 30.0), 0) << QPointF(-20, 7);
-        p.drawPolygon(plume);
-        p.restore();
-        p.setPen(QPen(QColor(255, 246, 204, 150), 10.0));
-        p.drawPoint(head);
+    if (t < 0.10) {
+        const qreal f = 1.0 - t / 0.10;
+        p.setPen(QPen(QColor(255, 220, 120, int(230 * f)), 2.0));
         for (int k = 0; k < 6; ++k) {
-            const qreal life = std::fmod(m_time * 2.2 + k * 0.17, 1.0);
-            const QPointF back = head - QPointF(std::cos(ang), std::sin(ang)) * (22.0 + 26.0 * life);
-            const QPointF side(-std::sin(ang), std::cos(ang));
-            p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 180 + int(40 * life), 80, int(180 * (1.0 - life))));
-            p.drawEllipse(back + side * (std::sin(m_time * 9.0 + k) * 7.0), 1.5, 1.5);
+            const qreal a = 6.2831853 * k / 6.0;
+            p.drawLine(QPointF(25, -12), QPointF(25 + std::cos(a) * 12.0 * f, -12 + std::sin(a) * 12.0 * f));
         }
     }
+    p.restore();
 
-    // 命中爆炸
-    if (t >= 0.88 && t < 0.98) {
-        const qreal e = qBound<qreal>(0.0, (t - 0.88) / 0.10, 1.0);
-        const qreal rr = 14.0 + 60.0 * e;
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(255, 160, 56, int(190 * (1.0 - e))));
-        p.drawEllipse(B, 12.0 + 18.0 * e, 12.0 + 18.0 * e);
-        p.setBrush(QColor(255, 225, 150, int(190 * (1.0 - e))));
-        p.drawEllipse(B, 3.0 + 5.0 * e, 3.0 + 5.0 * e);
-        p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(QColor(255, 170, 72, int(180 * (1.0 - e))), 2.0));
-        p.drawEllipse(B, rr, rr);
-        p.setPen(QPen(QColor(255, 226, 160, int(230 * (1.0 - e))), 1.2));
-        for (int k = 0; k < 14; ++k) {
-            const qreal a = 6.2831853 * k / 14.0 + 0.2;
-            p.drawLine(B, B + QPointF(std::cos(a) * rr * 1.4, std::sin(a) * rr * 1.4));
+    // 落点爆炸
+    if (t > 0.88) {
+        const qreal e = (t - 0.88) / 0.12;
+        const qreal radius = 8.0 + 34.0 * e;
+        p.setPen(QPen(QColor(255, 166, 64, int(180 * (1.0 - e))), 2.0));
+        p.drawEllipse(B, radius, radius);
+        p.setPen(QPen(QColor(255, 230, 160, int(230 * (1.0 - e))), 1.2));
+        for (int k = 0; k < 12; ++k) {
+            const qreal a = 6.2831853 * k / 12.0 + 0.2;
+            p.drawLine(B, B + QPointF(std::cos(a) * radius * 1.35, std::sin(a) * radius * 1.35));
         }
+        p.setBrush(QColor(255, 190, 90, int(120 * (1.0 - e))));
+        p.setPen(Qt::NoPen);
+        p.drawEllipse(B, 6.0 + 8.0 * e, 6.0 + 8.0 * e);
+        p.setBrush(Qt::NoBrush);
     }
     p.restore();
 }

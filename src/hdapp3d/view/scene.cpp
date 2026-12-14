@@ -4153,7 +4153,9 @@ private:
         }
     }
     float sightOf(const RenderUnit &u) const {
-        return u.sight > 0.0f ? u.sight : sightOfModel(u.model);
+        // 只认单位自带的 sight（由型号表换算）。不能按模型兜底：部署预览幽灵单位
+        // 以前没填 sight，fallback 到模型表里 400~850 的兜底值，一放重型反坦克就把全图点亮。
+        return u.sight > 0.0f ? u.sight : 0.0f;
     }
 
     void recomputeFog() {

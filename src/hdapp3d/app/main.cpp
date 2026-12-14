@@ -37,6 +37,7 @@ int main(int argc,char**argv){
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
             || args[i]=="--camera" || args[i].startsWith("--seq") || args[i]=="--debug"
+            || args[i]=="--deployfogtest"
             || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby") skipCover = true;
     }
 
@@ -176,6 +177,12 @@ int main(int argc,char**argv){
             w->debugSetAutoPick("tank", "medium");
             w->debugClickDeploy();
             QTimer::singleShot(600, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
+        }
+        if (args[i]=="--deployfogtest") {
+            // 回归：部署重型反坦克幽灵后，迷雾仍应只在己方视野内透开，不能全图点亮。
+            w->debugSetAutoPick("atgm", "heavy");
+            w->debugClickDeploy();
+            QTimer::singleShot(700, w, [w]{ w->debugPlaceAt(300.0, 300.0); });
         }
     }
     // --camera x,y,zoom：截图/调试用，放在最后应用，避免被部署对焦覆盖。

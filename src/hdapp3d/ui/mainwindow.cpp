@@ -1351,6 +1351,9 @@ void MainWindow::rebuildDeployView() {
                 su.hp=u.hp; su.maxHp=u.maxHp;
                 su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
                 su.type=u.type; su.modelName=u.model;
+                if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
+                    su.sight = float(spec->sight * kWorldPerDomain);
+                }
                 units.push_back(su);
             }
         }
@@ -1368,6 +1371,10 @@ void MainWindow::rebuildDeployView() {
             su.side=d.side;
             su.hp=100; su.maxHp=100; su.ammo=8; su.maxAmmo=8;
             su.type=d.type; su.modelName=d.model;
+            // 部署幽灵单位同样按型号表填视野；缺省 0 会按旧渲染兜底把迷雾点亮。
+            if (const ModelSpec *spec = WeaponRegistry::instance().find(d.type, d.model)) {
+                su.sight = float(spec->sight * kWorldPerDomain);
+            }
             units.push_back(su);
         }
         if (m_silentSwap && m_gl != nullptr) {

@@ -1,6 +1,9 @@
 #include <QApplication>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QEasingCurve>
 #include <QFontDatabase>
 #include "ui/mainwindow.h"
 #include "ui/cover.h"
@@ -47,14 +50,31 @@ int main(int argc,char**argv){
 
     CoverWindow *cover = nullptr;
     if (!skipCover) {
-        cover = new CoverWindow;
-        cover->resize(1280,800);
+        // 封面直接作为主窗口的子控件，游戏画面已经在下面跑；
+        // 进入时只淡出封面，不再关闭/重开两个窗口。
+        w->show();
+        w->raise();
+        cover = new CoverWindow(w);
+        cover->setGeometry(w->rect());
+        cover->show();
+        cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
             if (mode != CoverWindow::Mode::Single) return;
-            cover->hide();
-            w->show();
+            auto *effect = new QGraphicsOpacityEffect(cover);
+            effect->setOpacity(1.0);
+            cover->setGraphicsEffect(effect);
+            auto *anim = new QPropertyAnimation(effect, "opacity", cover);
+            anim->setDuration(720);
+            anim->setStartValue(1.0);
+            anim->setEndValue(0.0);
+            anim->setEasingCurve(QEasingCurve::InOutCubic);
+            QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w]{
+                cover->hide();
+                cover->setGraphicsEffect(nullptr);
+                w->setFocus();
+            });
+            anim->start(QPropertyAnimation::DeleteWhenStopped);
         });
-        cover->show();
 
         if (!coverShot.isEmpty()) {
             // 只截封面

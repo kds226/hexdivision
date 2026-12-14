@@ -73,6 +73,40 @@ Vec2 worldToDomain(const QVector3D &w) {
                 (double(w.z()) + 300.0) / kWorldPerDomain};
 }
 
+// 把 A* 折线加工成贴地、圆滑的展示路径：先加密，再做两轮 Chaikin 圆角，最后按地形高度抬起。
+std::vector<QVector3D> terrainHuggingPath(const std::vector<QVector3D> &pts)
+{
+    if (pts.size() < 2) return pts;
+    std::vector<QVector3D> dense;
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        const QVector3D a = pts[i], b = pts[i + 1];
+        const float dx = b.x() - a.x(), dz = b.z() - a.z();
+        const float len = std::sqrt(dx * dx + dz * dz);
+        const int n = qMax(1, int(std::ceil(len / 10.0f)));
+        for (int k = 0; k < n; ++k) {
+            const float t = float(k) / float(n);
+            dense.push_back(QVector3D(a.x() + dx * t, 0.0f, a.z() + dz * t));
+        }
+    }
+    dense.push_back(pts.back());
+    for (int iter = 0; iter < 2; ++iter) {
+        std::vector<QVector3D> out;
+        out.reserve(dense.size() * 2);
+        out.push_back(dense.front());
+        for (size_t i = 0; i + 1 < dense.size(); ++i) {
+            const QVector3D &a = dense[i], &b = dense[i + 1];
+            out.push_back(a * 0.75f + b * 0.25f);
+            out.push_back(a * 0.25f + b * 0.75f);
+        }
+        out.push_back(dense.back());
+        dense.swap(out);
+    }
+    for (QVector3D &p : dense) {
+        p.setY(terrain::ground(p.x(), p.z()).y() + 0.55f);
+    }
+    return dense;
+}
+
 // 角落部署区：红方左上 (0,0) 一角，蓝方右下 (2000,2000) 一角
 bool inDeployCorner(Side side, double x, double y) {
     if (x < kMapMin || x > kMapMax || y < kMapMin || y > kMapMax) {
@@ -130,6 +164,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addWidget(m_btnPlay); top->addWidget(m_btnStep); top->addWidget(m_btnReset);
         m_btnFog->setFixedWidth(132);
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
+        m_modeTag = new QLabel(QString::fromUtf8("单人模式"), this);
+        m_modeTag->setAlignment(Qt::AlignCenter);
+        m_modeTag->setMinimumHeight(30);
+        top->addSpacing(10);
+        top->addWidget(m_modeTag);
         top->addStretch();
         // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1200 ≈ 5 分钟）
         m_maxLabel = new QLabel(QString::fromUtf8("上限"), this);
@@ -158,11 +197,6 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addWidget(m_chipStep); top->addWidget(m_chipRed); top->addWidget(m_chipBlue);
 
         auto *deployRow = new QHBoxLayout;
-        m_modeTag = new QLabel(QString::fromUtf8("单人模式"), this);
-        m_modeTag->setAlignment(Qt::AlignCenter);
-        m_modeTag->setMinimumHeight(30);
-        deployRow->addWidget(m_modeTag);
-        deployRow->addSpacing(8);
         // 阵容先选，部署后开：两个入口都做成菜单，省掉一整排兵种按钮
         m_btnSide = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("选择阵容"));
         m_btnSide->setFixedWidth(132);
@@ -214,6 +248,22 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnRegen->setToolTip(QString::fromUtf8("调试模式：重新生成双方全兵种并开战"));
         connect(m_btnRegen,&QAbstractButton::clicked,this,[this]{ startDebugMode(); });
         deployRow->addWidget(m_btnRegen);
+        m_btnDebugView = makeButton(this, QString::fromUtf8("◐"), QString::fromUtf8("观察蓝方"));
+        m_btnDebugView->setFixedWidth(108);
+        m_btnDebugView->setToolTip(QString::fromUtf8("调试模式：切换战争迷雾的观察方（红/蓝），双方 AI 都会同时行动"));
+        connect(m_btnDebugView, &QAbstractButton::clicked, this, [this]{
+            if (!m_gl) return;
+            m_debugViewSide = (m_debugViewSide == Side::Red) ? Side::Blue : Side::Red;
+            m_gl->setViewSide(m_debugViewSide);
+            m_gl->requestUpdate();
+            applyUiMode();
+            refresh();
+        });
+        deployRow->addWidget(m_btnDebugView);
+        m_modeHint = new QLabel(QString(), this);
+        m_modeHint->setStyleSheet(QStringLiteral("color:#7f92a5;font-size:11px;padding-left:6px;"));
+        m_modeHint->setMinimumHeight(30);
+        deployRow->addWidget(m_modeHint);
         deployRow->addStretch();
         m_btnHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
         m_btnHost->setFixedWidth(84);
@@ -244,8 +294,8 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         panel->setObjectName("infoPanel");
         panel->setFixedWidth(320);
         auto *right = new QVBoxLayout(panel);
-        right->setContentsMargins(12,12,12,12);
-        right->setSpacing(10);
+        right->setContentsMargins(10,10,10,10);
+        right->setSpacing(8);
         m_card = new UnitCard;
         right->addWidget(m_card);
         auto *cmdGrid = new QGridLayout;
@@ -254,7 +304,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnTurn = new IconButton(QString::fromUtf8("↻"), QString::fromUtf8("改向 90"));
         m_btnTarget = new IconButton(QString::fromUtf8("◎"), QString::fromUtf8("指定目标"));
         m_btnClear = new IconButton(QString::fromUtf8("✕"), QString::fromUtf8("取消覆盖"));
-        for (auto *b : {m_btnHold,m_btnTurn,m_btnTarget,m_btnClear}) b->setFixedWidth(150);
+        for (auto *b : {m_btnHold,m_btnTurn,m_btnTarget,m_btnClear}) { b->setFixedWidth(150); b->setFixedHeight(44); }
         cmdGrid->addWidget(m_btnHold,0,0); cmdGrid->addWidget(m_btnTurn,0,1);
         cmdGrid->addWidget(m_btnTarget,1,0); cmdGrid->addWidget(m_btnClear,1,1);
         right->addLayout(cmdGrid);
@@ -277,7 +327,8 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_log = new QTextEdit;
         m_log->setReadOnly(true);
         m_log->setFrameShape(QFrame::NoFrame);
-        m_log->setMinimumHeight(120);
+        m_log->setMinimumHeight(62);
+        logPanel->setFixedHeight(124);
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(12,10,12,10);
         lay->setSpacing(10);
@@ -1166,14 +1217,17 @@ void MainWindow::autoDeploy() {
     };
     std::vector<QVector3D> cells;
     std::vector<QVector3D> baseCells;
-    for (int gx=0; gx<kGridCount; ++gx) {
-        const double bx=gx*kGridStep+20.0;
-        for (int gz=0; gz<kGridCount; ++gz) {
-            const double by=gz*kGridStep+20.0;
-            if (!inDeployCorner(m_depSide, bx, by)) continue;
-            if (m_field.blocked(Vec2{bx,by})) continue;
-            cells.push_back(domainToWorld(bx,by));
-            if (m_field.inOwnBase(m_depSide, Vec2{bx,by})) baseCells.push_back(domainToWorld(bx,by));
+    // 红蓝使用同一组「镜像格」：红 (rx,ry) ↔ 蓝 (2000-rx,2000-ry)，保证自动部署完全对称。
+    for (int gx=0; gx<15; ++gx) {
+        const double rx = 20.0 + gx * kGridStep;
+        for (int gz=0; gz<15; ++gz) {
+            const double ry = 20.0 + gz * kGridStep;
+            const Vec2 rp{rx, ry}, bp{2000.0 - rx, 2000.0 - ry};
+            if (m_field.blocked(rp) || m_field.blocked(bp)) continue;
+            const double bx = (m_depSide == Side::Red) ? rx : bp.x;
+            const double by = (m_depSide == Side::Red) ? ry : bp.y;
+            cells.push_back(domainToWorld(bx, by));
+            if (m_field.inOwnBase(m_depSide, Vec2{bx, by})) baseCells.push_back(domainToWorld(bx, by));
         }
     }
     // 只重置当前部署方，另一方的部署与预算保持不动
@@ -1486,11 +1540,8 @@ void MainWindow::onGroundClick(const QVector3D &g) {
 void MainWindow::moveTest() {
     selectFirstUnit();
     if (m_selected.isEmpty()) return;
-    Command c;
-    c.id=StepRunner::makeCommandId();
-    c.side=Side::Red; c.unitId=m_selected;
-    c.type=CmdType::MoveTo; c.pointX=400.0; c.pointY=600.0;
-    if (m_runner) m_runner->submit(c);
+    // 走真实右键指令入口，顺带显示贴地起伏的 A* 路径。
+    onGroundOrder(domainToWorld(400.0, 600.0));
 }
 
 void MainWindow::onGroundOrder(const QVector3D &world) {
@@ -1516,7 +1567,7 @@ void MainWindow::onGroundOrder(const QVector3D &world) {
             worldPath.push_back(domainToWorld(ux, uy));
             worldPath.push_back(world);
         }
-        m_gl->setOrderPath(worldPath, m_selected);
+        m_gl->setOrderPath(terrainHuggingPath(worldPath), m_selected);
     }
     if (m_targeting) {
         m_targeting = false;
@@ -1636,7 +1687,23 @@ void MainWindow::applyUiMode() {
     vis(m_btnJoin, net);
     vis(m_btnOff, net);
     vis(m_btnRegen, dbg);
+    vis(m_btnDebugView, dbg);
     vis(m_budgetLabel, single);
+
+    if (m_btnDebugView) {
+        m_btnDebugView->setLabel(m_debugViewSide == Side::Red ? QString::fromUtf8("观察蓝方")
+                                                              : QString::fromUtf8("观察红方"));
+    }
+    if (m_modeHint) {
+        if (single) {
+            m_modeHint->setText(QString::fromUtf8("选择阵容 → 部署 → 开战；右键地面移动（路径贴地随地形起伏），点选/框选单位"));
+        } else if (net) {
+            m_modeHint->setText(QString::fromUtf8("开房 / 加入后等待对手；开战前按 Esc 或「返回封面」退出联机"));
+        } else {
+            m_modeHint->setText(QString::fromUtf8("双方 AI 同阵容、镜像路线；当前观察：%1（可切换，迷雾保持开启）")
+                                    .arg(m_debugViewSide == Side::Red ? QString::fromUtf8("红方") : QString::fromUtf8("蓝方")));
+        }
+    }
 
     if (m_modeTag) {
         QString text, color, border;
@@ -1657,6 +1724,7 @@ void MainWindow::startDebugMode() {
     m_deploy = false;
     m_gl->setDeployMode(false);
     m_depSide = Side::Red;
+    m_debugViewSide = Side::Red;
     m_gl->setViewSide(Side::Red);
     autoDeploy();
     m_depSide = Side::Blue;
@@ -1750,8 +1818,20 @@ void MainWindow::startDeployRun() {
         m_lastPos.clear();
         m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
         m_runner->setSeed(7);
-        // 没花完的部署预算转成开局现金，战斗中用来买增援
-        m_runner->setStartingCash(qMax(0,m_budgetRedLeft),qMax(0,m_budgetBlueLeft));
+        // 没花完的部署预算转成开局现金；没手动部署、回退到想定脚本的一方要扣掉脚本自带兵力造价，
+        // 否则蓝方会白拿整笔 2400 预算（旧版单机里蓝方现金 2400、红方只剩 960 的不对等）。
+        {
+            bool redDeployed = false, blueDeployed = false;
+            for (const auto &d : m_deps) {
+                if (d.side == Side::Red) redDeployed = true;
+                else blueDeployed = true;
+            }
+            int redStart = m_budgetRedLeft;
+            int blueStart = m_budgetBlueLeft;
+            if (!redDeployed) redStart = qMax(0, script.budget - base.redCost);
+            if (!blueDeployed) blueStart = qMax(0, script.budget - base.blueCost);
+            m_runner->setStartingCash(qMax(0, redStart), qMax(0, blueStart));
+        }
         m_runner->setMaxSteps(m_maxSteps);
         hideResultPanel();
         m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);

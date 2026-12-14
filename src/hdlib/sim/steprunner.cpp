@@ -168,11 +168,12 @@ Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model
     // 新到场的单元立刻有指令，否则 runAi 会把它当前压兵推向前线
     const QString &t = weapon->spec().type;
     AiOrder order;
-    if (t == QLatin1String("artillery") || t == QLatin1String("radar")
-        || t == QLatin1String("miner")) {
+    if (t == QLatin1String("miner")
+        || (t == QLatin1String("artillery") && weapon->spec().model == QLatin1String("rocket"))) {
         order.role = 0;
-    } else if (t == QLatin1String("infantry") || t == QLatin1String("engineer")
-               || t == QLatin1String("atgm") || t == QLatin1String("antiair")) {
+    } else if (t == QLatin1String("radar") || t == QLatin1String("infantry")
+               || t == QLatin1String("engineer") || t == QLatin1String("atgm")
+               || t == QLatin1String("antiair")) {
         order.role = 2;
     }
     order.scout = pos;
@@ -487,6 +488,11 @@ void StepRunner::setupAi()
             route = seq[otherIdx[side]++ % 3];
         }
         if (route < 0) route = centerMine;
+        // 蓝方走红方的 180° 镜像路线：红 NE ↔ 蓝 SW、红 SW ↔ 蓝 NE、中央不变。
+        if (side == 1) {
+            if (route == neMine) route = swMine;
+            else if (route == swMine) route = neMine;
+        }
         routeOf.insert(u->id(), route);
     }
 
@@ -508,8 +514,9 @@ void StepRunner::setupAi()
         const bool sensor = type == QLatin1String("radar")
                             || (type == QLatin1String("aircraft")
                                 && u->spec().model == QLatin1String("uav"));
-        if (type == QLatin1String("artillery") || type == QLatin1String("miner")) {
-            order.role = 0;
+        if (type == QLatin1String("miner")
+            || (type == QLatin1String("artillery") && u->spec().model == QLatin1String("rocket"))) {
+            order.role = 0;   // 只有采矿队与固定火箭炮原地；自行炮要前出到中央路
         } else if (sensor || type == QLatin1String("infantry") || type == QLatin1String("engineer")
                    || type == QLatin1String("atgm") || type == QLatin1String("antiair")) {
             order.role = 2;
@@ -891,13 +898,27 @@ void StepRunner::runAi()
                 }
             }
             if (neediest == nullptr) {
-                // 全员弹药满：退回本方基地附近待命，等下一轮有人打空再出车。
-                const BaseArea *base = baseOf(unit->side());
-                if (base != nullptr
-                    && !geometry::withinRange(base->center, unit->position(), base->radius * 0.6)
-                    && m_stepNo >= order.nextDecision) {
-                    issueNavMove(unit, base->center);
-                    order.nextDecision = m_stepNo + 60;
+                // 全员弹药满：不再趴基地，跟着主力战斗群一起推进。
+                Unit *anchor = nullptr;
+                double bestScore = -1e18;
+                for (const auto &mate : m_units) {
+                    if (!mate->isAlive() || mate->side() != unit->side() || mate.get() == unit) continue;
+                    if (mate->weapon() == nullptr || !mate->weapon()->isCombatant()) continue;
+                    if (mate->spec().type == QLatin1String("miner")) continue;
+                    const double dxc = mate->position().x - m_field.width() * 0.5;
+                    const double dyc = mate->position().y - m_field.height() * 0.5;
+                    const double score = mate->spec().cost * 2.0
+                                         - std::sqrt(dxc * dxc + dyc * dyc) * 0.15;
+                    if (score > bestScore) { bestScore = score; anchor = mate.get(); }
+                }
+                if (anchor != nullptr) {
+                    if (!geometry::withinRange(unit->position(), anchor->position(), m_supplyRadius * 0.7)
+                        && m_stepNo >= order.nextDecision) {
+                        issueNavMove(unit, anchor->position());
+                        order.nextDecision = m_stepNo + 30;
+                    } else {
+                        unit->setHolding(true);
+                    }
                 } else {
                     unit->setHolding(true);
                 }

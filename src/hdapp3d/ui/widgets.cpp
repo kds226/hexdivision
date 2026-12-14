@@ -72,7 +72,7 @@ void StatChip::paintEvent(QPaintEvent *)
     p.drawText(QRectF(12,21,r.width()-16,20), Qt::AlignLeft|Qt::AlignVCenter, m_value);
 }
 
-UnitCard::UnitCard(QWidget *parent) : QWidget(parent) { setFixedHeight(200); }
+UnitCard::UnitCard(QWidget *parent) : QWidget(parent) { setFixedHeight(150); }
 
 void UnitCard::setUnit(const UnitSnapshot &u) { m_has=true; m_u=u; update(); }
 
@@ -87,24 +87,29 @@ void UnitCard::paintEvent(QPaintEvent *)
     p.drawRoundedRect(r,8,8);
     QFont tf("ZCOOL QingKe HuangYou",12); tf.setBold(true); p.setFont(tf);
     p.setPen(QColor(0xd9,0xb0,0x5c));
-    p.drawText(QRectF(14,10,200,20), Qt::AlignLeft|Qt::AlignVCenter, QString::fromUtf8("单位信息"));
+    p.drawText(QRectF(14,8,200,20), Qt::AlignLeft|Qt::AlignVCenter, QString::fromUtf8("单位信息"));
     if (!m_has) {
-        p.setPen(QColor(0x6f,0x82,0x95));
+        p.setPen(QColor(0x8a,0x9c,0xae));
         QFont f("Microsoft YaHei",9); p.setFont(f);
-        p.drawText(QRectF(14,44,r.width()-28,30), Qt::AlignLeft, QString::fromUtf8("未选中单位"));
+        p.drawText(QRectF(14,40,r.width()-28,18), Qt::AlignLeft, QString::fromUtf8("未选中单位"));
+        p.setPen(QColor(0x5f,0x75,0x88));
+        QFont hf("Microsoft YaHei",8); p.setFont(hf);
+        p.drawText(QRectF(14,64,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("左键点选 / 框选多单位，右键地面移动"));
+        p.drawText(QRectF(14,82,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("右键敌人指定目标；移动路径贴地随地形起伏"));
+        p.drawText(QRectF(14,100,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("黄圈射程 / 蓝圈视野 / 金色贴地移动路径"));
         return;
     }
     const QColor sideColor = (m_u.side==Side::Red) ? QColor(0xd0,0x4a,0x3a) : QColor(0x3f,0x78,0xd0);
-    p.fillRect(QRectF(r.left()+8, 38, 3, r.height()-52), sideColor);
-    QFont nf("ZCOOL QingKe HuangYou",13); nf.setBold(true); p.setFont(nf);
+    p.fillRect(QRectF(r.left()+8, 34, 3, r.height()-46), sideColor);
+    QFont nf("ZCOOL QingKe HuangYou",12); nf.setBold(true); p.setFont(nf);
     p.setPen(QColor(0xe2,0xea,0xf2));
-    p.drawText(QRectF(20,36,r.width()-30,18), Qt::AlignLeft|Qt::AlignVCenter, m_u.id);
-    QFont sf("ZCOOL QingKe HuangYou",10); p.setFont(sf);
+    p.drawText(QRectF(20,28,r.width()-30,16), Qt::AlignLeft|Qt::AlignVCenter, m_u.id);
+    QFont sf("ZCOOL QingKe HuangYou",9); p.setFont(sf);
     p.setPen(QColor(0x9a,0xac,0xbf));
     const QString shownName = m_displayName.isEmpty() ? QString("%1/%2").arg(m_u.type, m_u.model) : m_displayName;
-    p.drawText(QRectF(20,56,r.width()-30,16), Qt::AlignLeft, QString("%1 · %2").arg(m_u.side==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"), shownName));
-    p.drawText(QRectF(20,76,r.width()-30,16), Qt::AlignLeft, QString::fromUtf8("位置 (%1, %2)   方向 %3°").arg(m_u.pos.x,0,'f',0).arg(m_u.pos.y,0,'f',0).arg(m_u.heading,0,'f',0));
-    p.drawText(QRectF(20,96,r.width()-30,16), Qt::AlignLeft, QString::fromUtf8("目标 %1").arg(m_u.targetId.isEmpty()?QString::fromUtf8("无"):m_u.targetId));
+    p.drawText(QRectF(20,44,r.width()-30,14), Qt::AlignLeft, QString("%1 · %2").arg(m_u.side==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方"), shownName));
+    p.drawText(QRectF(20,58,r.width()-30,14), Qt::AlignLeft, QString::fromUtf8("位置 (%1, %2)   方向 %3°").arg(m_u.pos.x,0,'f',0).arg(m_u.pos.y,0,'f',0).arg(m_u.heading,0,'f',0));
+    p.drawText(QRectF(20,72,r.width()-30,14), Qt::AlignLeft, QString::fromUtf8("目标 %1").arg(m_u.targetId.isEmpty()?QString::fromUtf8("无"):m_u.targetId));
     const int barX = 20, barW = int(r.width())-40;
     auto drawBar=[&](int y,const QString &label,double ratio,const QColor &c){
         p.setPen(QColor(0x7f,0x92,0xa5)); QFont f("ZCOOL QingKe HuangYou",9); p.setFont(f);
@@ -114,13 +119,13 @@ void UnitCard::paintEvent(QPaintEvent *)
         QRectF fg=bg; fg.setWidth(bg.width()*qBound(0.0,ratio,1.0));
         p.setBrush(c); p.drawRoundedRect(fg,3,3);
     };
-    drawBar(120, QString::fromUtf8("生命 %1/%2").arg(m_u.hp).arg(m_u.maxHp), m_u.maxHp>0?double(m_u.hp)/m_u.maxHp:0.0, sideColor);
-    drawBar(158, QString::fromUtf8("弹药 %1/%2").arg(m_u.ammo).arg(m_u.maxAmmo), m_u.maxAmmo>0?double(m_u.ammo)/m_u.maxAmmo:0.0, QColor(0xd9,0xb0,0x5c));
+    drawBar(88, QString::fromUtf8("生命 %1/%2").arg(m_u.hp).arg(m_u.maxHp), m_u.maxHp>0?double(m_u.hp)/m_u.maxHp:0.0, sideColor);
+    drawBar(114, QString::fromUtf8("弹药 %1/%2").arg(m_u.ammo).arg(m_u.maxAmmo), m_u.maxAmmo>0?double(m_u.ammo)/m_u.maxAmmo:0.0, QColor(0xd9,0xb0,0x5c));
 }
 
 MiniMap::MiniMap(QWidget *parent) : QWidget(parent)
 {
-    setFixedHeight(196);
+    setFixedHeight(250);
     terrain::build();
     m_terrain = QImage(160, 160, QImage::Format_RGB888);
     if (!m_terrain.isNull()) {
@@ -147,7 +152,7 @@ void MiniMap::setCamera(const QVector3D &center, float halfHeight, float yawDeg)
 QRectF MiniMap::mapRect() const
 {
     const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
-    const qreal side = qMin<qreal>(150.0, r.height() - 36.0);
+    const qreal side = qMin<qreal>(160.0, r.height() - 88.0);
     return QRectF(r.left() + 10.0, r.top() + 28.0, side, side);
 }
 
@@ -175,7 +180,12 @@ void MiniMap::paintEvent(QPaintEvent *)
     titleFont.setBold(true);
     p.setFont(titleFont);
     p.setPen(QColor(0xd9, 0xb0, 0x5c));
-    p.drawText(QRectF(12, 7, 150, 18), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("战场态势"));
+    p.drawText(QRectF(12, 7, 170, 18), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("战场态势"));
+    p.setPen(QColor(0x5f, 0x7a, 0x88));
+    QFont smallFont("Microsoft YaHei");
+    smallFont.setPixelSize(9);
+    p.setFont(smallFont);
+    p.drawText(QRectF(110, 7, 170, 18), Qt::AlignRight | Qt::AlignVCenter, QString::fromUtf8("地形沙盘 · 经济对比"));
 
     const QRectF field = mapRect();
     const qreal side = field.width();
@@ -183,7 +193,6 @@ void MiniMap::paintEvent(QPaintEvent *)
         return QPointF(field.left() + dx / 2000.0 * side, field.top() + dy / 2000.0 * side);
     };
 
-    // ---------- 地形沙盘底图 ----------
     {
         QPainterPath clip;
         clip.addRoundedRect(field, 4, 4);
@@ -194,25 +203,22 @@ void MiniMap::paintEvent(QPaintEvent *)
         } else {
             p.fillRect(field, QColor(0x1c, 0x28, 0x1d));
         }
-        // 轻微压暗，让上面叠的单位/矿点更清楚
-        p.fillRect(field, QColor(4, 9, 12, 36));
+        p.fillRect(field, QColor(4, 9, 12, 34));
         p.restore();
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor(0x35, 0x50, 0x57), 1));
         p.drawRoundedRect(field, 4, 4);
     }
 
-    // 基地圈
     for (int i = 0; i < 2; ++i) {
         const Side sd = (i == 0) ? Side::Red : Side::Blue;
         const QPointF c = toMap((i == 0 ? 300.0 : 1700.0), (i == 0 ? 300.0 : 1700.0));
         const qreal rad = 240.0 / 2000.0 * side;
-        p.setBrush(sd == Side::Red ? QColor(0xd0, 0x4a, 0x3a, 42) : QColor(0x3f, 0x78, 0xd0, 42));
-        p.setPen(QPen(sd == Side::Red ? QColor(0xe0, 0x6a, 0x5a, 165) : QColor(0x6a, 0x9a, 0xe8, 165), 1.2));
+        p.setBrush(sd == Side::Red ? QColor(0xd0, 0x4a, 0x3a, 40) : QColor(0x3f, 0x78, 0xd0, 40));
+        p.setPen(QPen(sd == Side::Red ? QColor(0xe0, 0x6a, 0x5a, 170) : QColor(0x6a, 0x9a, 0xe8, 170), 1.2));
         p.drawEllipse(c, rad, rad);
     }
 
-    // 矿场：金圈；有可见采矿队时按所属方染色
     static const double kMinePos[3][2] = {{1800.0, 200.0}, {200.0, 1800.0}, {1000.0, 1000.0}};
     for (const auto &mp : kMinePos) {
         int redMiners = 0, blueMiners = 0;
@@ -224,19 +230,18 @@ void MiniMap::paintEvent(QPaintEvent *)
             }
         }
         const QPointF c = toMap(mp[0], mp[1]);
-        const qreal rad = qMax<qreal>(3.2, 100.0 / 2000.0 * side);
+        const qreal rad = qMax<qreal>(3.0, 100.0 / 2000.0 * side);
         QColor edge(0xe8, 0xc4, 0x7a, 220);
         if (redMiners > 0 && blueMiners == 0) edge = QColor(0xe8, 0x6a, 0x5a, 235);
         else if (blueMiners > 0 && redMiners == 0) edge = QColor(0x6a, 0x9a, 0xf0, 235);
-        p.setBrush(QColor(0xe8, 0xc4, 0x7a, redMiners + blueMiners > 0 ? 70 : 32));
+        p.setBrush(QColor(0xe8, 0xc4, 0x7a, redMiners + blueMiners > 0 ? 70 : 28));
         p.setPen(QPen(edge, 1.4));
         p.drawEllipse(c, rad, rad);
         p.setBrush(edge);
         p.setPen(Qt::NoPen);
-        p.drawEllipse(c, 1.6, 1.6);
+        p.drawEllipse(c, 1.5, 1.5);
     }
 
-    // 选中单位的射程/视野圈
     if (!m_selected.isEmpty() && (m_selRange > 0.0 || m_selSight > 0.0)) {
         for (const auto &u : m_snap.units) {
             if (u.id != m_selected) continue;
@@ -257,7 +262,6 @@ void MiniMap::paintEvent(QPaintEvent *)
         }
     }
 
-    // 单位：只画当前可见的（己方全在可见集合里；敌方需当前被点亮）
     for (const auto &u : m_snap.units) {
         if (m_hasVisible && !m_visibleUnits.contains(u.id)) continue;
         const QPointF c = toMap(u.pos.x, u.pos.y);
@@ -277,7 +281,6 @@ void MiniMap::paintEvent(QPaintEvent *)
         }
     }
 
-    // 视角范围
     if (m_camHalf > 0.0f) {
         const double dx = (m_camCenter.x() + 300.0) / 600.0 * 2000.0;
         const double dy = (m_camCenter.z() + 300.0) / 600.0 * 2000.0;
@@ -293,43 +296,64 @@ void MiniMap::paintEvent(QPaintEvent *)
         p.drawPolygon(poly);
     }
 
-    // ---------- 右侧：双方经济/积分对比 ----------
-    const qreal ex = field.right() + 9.0;
-    const qreal ew = qMax<qreal>(80.0, r.right() - 8.0 - ex);
+    // 地图右侧图例
+    {
+        const qreal lx = field.right() + 10.0;
+        QFont lf("Microsoft YaHei");
+        lf.setPixelSize(9);
+        p.setFont(lf);
+        auto legendDot = [&](qreal y, const QColor &c, const QString &text) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(c);
+            p.drawEllipse(QPointF(lx + 4, y + 6), 3.0, 3.0);
+            p.setPen(QColor(0xa8, 0xb8, 0xc6));
+            p.drawText(QRectF(lx + 13, y, 100, 13), Qt::AlignLeft | Qt::AlignVCenter, text);
+        };
+        legendDot(field.top() + 4.0, QColor(0xe0, 0x6a, 0x5a), QString::fromUtf8("红方基地"));
+        legendDot(field.top() + 22.0, QColor(0x6a, 0x9a, 0xe8), QString::fromUtf8("蓝方基地"));
+        legendDot(field.top() + 40.0, QColor(0xe8, 0xc4, 0x7a), QString::fromUtf8("矿场 · 染色=占矿"));
+        p.setPen(QPen(QColor(220, 230, 245, 190), 1.1));
+        p.setBrush(Qt::NoBrush);
+        p.drawPolygon(QPolygonF() << QPointF(lx + 4, field.top() + 57)
+                                  << QPointF(lx + 8, field.top() + 62)
+                                  << QPointF(lx + 4, field.top() + 67)
+                                  << QPointF(lx, field.top() + 62));
+        p.setPen(QColor(0xa8, 0xb8, 0xc6));
+        p.drawText(QRectF(lx + 13, field.top() + 56.0, 100, 13), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("镜头范围"));
+        p.setPen(QColor(0x5f, 0x7a, 0x88));
+        p.drawText(QRectF(lx, field.top() + 82.0, 100, 30), Qt::AlignLeft | Qt::TextWordWrap,
+                   QString::fromUtf8("点击沙盘跳转\n镜头；敌人只在当前视野显示"));
+    }
+
+    // 地图下方：双方经济/积分
     QFont f("Microsoft YaHei");
     f.setPixelSize(10);
     QFont fs("Microsoft YaHei");
     fs.setPixelSize(9);
-    auto drawRow = [&](qreal y, const QColor &c, const QString &text, const QFont &font) {
+    auto sgn = [](int v) { return QString("%1%2").arg(v >= 0 ? "+" : "").arg(v); };
+    const qreal y0 = field.bottom() + 7.0;
+    const qreal lx = 10.0, rx = 150.0;
+    auto text = [&](qreal x, qreal y, qreal w, const QColor &c, const QString &t, const QFont &font) {
         p.setFont(font);
         p.setPen(c);
-        p.drawText(QRectF(ex, y, ew, 13), Qt::AlignLeft | Qt::AlignVCenter, text);
+        p.drawText(QRectF(x, y, w, 12), Qt::AlignLeft | Qt::AlignVCenter, t);
     };
-    drawRow(field.top() - 1.0, QColor(0xd9, 0xb0, 0x5c), QString::fromUtf8("经济对比"), titleFont);
-    auto sgn = [](int v) { return QString("%1%2").arg(v >= 0 ? "+" : "").arg(v); };
-    const int cashGap = m_snap.redCash - m_snap.blueCash;
-    const int incomeGap = m_snap.redIncome - m_snap.blueIncome;
-    const int mineGap = m_snap.redMines - m_snap.blueMines;
-    const int scoreGap = m_snap.redScore - m_snap.blueScore;
-
-    drawRow(field.top() + 16.0, QColor(0xf0, 0x7a, 0x68),
-            QString::fromUtf8("红 金%1  +%2/s").arg(m_snap.redCash).arg(m_snap.redIncome), f);
-    drawRow(field.top() + 30.0, QColor(0xa8, 0x8f, 0x8a),
-            QString::fromUtf8("矿%1 兵%2 分%3").arg(m_snap.redMines).arg(m_snap.redCost).arg(m_snap.redScore), fs);
-    drawRow(field.top() + 47.0, QColor(0x7a, 0xa8, 0xf5),
-            QString::fromUtf8("蓝 金%1  +%2/s").arg(m_snap.blueCash).arg(m_snap.blueIncome), f);
-    drawRow(field.top() + 61.0, QColor(0x8f, 0x9f, 0xb8),
-            QString::fromUtf8("矿%1 兵%2 分%3").arg(m_snap.blueMines).arg(m_snap.blueCost).arg(m_snap.blueScore), fs);
+    text(lx, y0, 136, QColor(0xf0, 0x7a, 0x68),
+         QString::fromUtf8("红 金%1 +%2/s").arg(m_snap.redCash).arg(m_snap.redIncome), f);
+    text(rx, y0, 136, QColor(0x7a, 0xa8, 0xf5),
+         QString::fromUtf8("蓝 金%1 +%2/s").arg(m_snap.blueCash).arg(m_snap.blueIncome), f);
+    text(lx, y0 + 14.0, 136, QColor(0xa8, 0x8f, 0x8a),
+         QString::fromUtf8("矿%1 兵%2 分%3").arg(m_snap.redMines).arg(m_snap.redCost).arg(m_snap.redScore), fs);
+    text(rx, y0 + 14.0, 136, QColor(0x8f, 0x9f, 0xb8),
+         QString::fromUtf8("矿%1 兵%2 分%3").arg(m_snap.blueMines).arg(m_snap.blueCost).arg(m_snap.blueScore), fs);
     p.setPen(QPen(QColor(0x24, 0x38, 0x44), 1));
-    const qreal sepY = field.top() + 80.0;
-    p.drawLine(QPointF(ex, sepY), QPointF(r.right() - 8.0, sepY));
-    const QColor gapCol(0xf2, 0xd2, 0x8a);
-    drawRow(field.top() + 86.0, gapCol,
-            QString::fromUtf8("差额 金%1").arg(sgn(cashGap)), f);
-    drawRow(field.top() + 101.0, gapCol,
-            QString::fromUtf8("收入%1/s 矿%2").arg(sgn(incomeGap)).arg(sgn(mineGap)), fs);
-    drawRow(field.top() + 116.0, gapCol,
-            QString::fromUtf8("积分差 %1").arg(sgn(scoreGap)), fs);
+    p.drawLine(QPointF(lx, y0 + 28.0), QPointF(r.right() - 8.0, y0 + 28.0));
+    text(lx, y0 + 32.0, 276, QColor(0xf2, 0xd2, 0x8a),
+         QString::fromUtf8("差额  金%1   收入%2/s   矿%3   积分%4")
+             .arg(sgn(m_snap.redCash - m_snap.blueCash))
+             .arg(sgn(m_snap.redIncome - m_snap.blueIncome))
+             .arg(sgn(m_snap.redMines - m_snap.blueMines))
+             .arg(sgn(m_snap.redScore - m_snap.blueScore)), fs);
 }
 
 IconButton *makeButton(QWidget *parent, const QString &symbol, const QString &text)

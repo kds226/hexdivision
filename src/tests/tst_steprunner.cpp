@@ -73,8 +73,9 @@ void TestStepRunner::aiSpreadsAndHoldsArtillery() {
             continue;
         }
         if (u.type == QLatin1String("artillery")) {
-            QVERIFY(std::fabs(u.pos.x - artilleryBefore.x) < 1.0);
-            QVERIFY(std::fabs(u.pos.y - artilleryBefore.y) < 1.0);
+            // 自行炮不再开局趴基地：和中央路一起前出（固定火箭炮才是唯一静止的）。
+            QVERIFY2(std::hypot(u.pos.x - artilleryBefore.x, u.pos.y - artilleryBefore.y) > 20.0,
+                     "自行炮开局仍保持静止");
         } else if (u.type == QLatin1String("tank")) {
             const double dx = u.pos.x - (u.id == after.units[0].id ? 300.0 : 320.0);
             Q_UNUSED(dx);

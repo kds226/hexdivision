@@ -6,6 +6,7 @@
 #include <QString>
 
 class QTimer;
+class QMovie;
 class QPainter;
 class QMouseEvent;
 class QKeyEvent;
@@ -49,6 +50,8 @@ private:
     void beginEnter(Mode mode);
 
     QPixmap m_bg;
+    QPixmap m_movieFrame;
+    class QMovie *m_movie = nullptr;
     QTimer *m_anim = nullptr;
     qreal m_time = 0.0;
     int m_hover = -1;

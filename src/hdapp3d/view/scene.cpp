@@ -1712,6 +1712,12 @@ public:
     float cameraHalfHeight() const override { return m_zoom; }
     float cameraYawDegrees() const override { return m_yaw; }
     void setViewSide(Side side) override {
+        if (m_friendly != side) {
+            // 换阵营视角时清空“已探索”记忆，否则上一方看到的区域会一直半亮
+            if (!m_seen.empty()) {
+                std::fill(m_seen.begin(), m_seen.end(), 0);
+            }
+        }
         m_friendly = side;
         invalidateFog();
     }

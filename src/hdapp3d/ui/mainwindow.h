@@ -62,11 +62,14 @@ public:
     void replayLast();
     void autoDeploy();
     void startDebugMode();
+    enum class UiMode { Single, Net, Debug };
+    void setUiMode(UiMode mode);
     void selectFirstUnit();
     void onBoxSelect(const QStringList &ids);
     void focusCameraAt(double domainX, double domainY);
     void moveTest();
     void startDeployRun();
+    void applyUiMode();
     void applyRemoteSnapshot(const Snapshot &snapshot);
     void netNote(const QString &message);
     void demoDeploy();
@@ -112,6 +115,10 @@ private:
     void sendCommand(CmdType type, double heading=0.0);
     void beginTargetPick();
     void sendTargetCommand(const QString &targetId);
+    UiMode m_uiMode = UiMode::Single;
+    QLabel *m_modeTag=nullptr;
+    QLabel *m_maxLabel=nullptr;
+    IconButton *m_btnHost=nullptr,*m_btnJoin=nullptr,*m_btnReplay=nullptr,*m_btnOff=nullptr,*m_btnRegen=nullptr;
     BattleScene *m_gl=nullptr; QTextEdit *m_log=nullptr;
     QWidget *m_labelOverlay=nullptr;
     UnitCard *m_card=nullptr; MiniMap *m_mini=nullptr;

@@ -1589,6 +1589,10 @@ public:
         m_dirty = true;
     }
     bool fogEnabled() const override { return m_fog; }
+    bool unitVisibleById(const QString &id) const override {
+        auto it = m_ru.constFind(id);
+        return it != m_ru.constEnd() && unitVisible(it.value());
+    }
 
     void setDeployMode(bool on) override {
         m_deploy = on;   // 视野不在这里动：是否开迷雾由主窗口按按钮状态决定

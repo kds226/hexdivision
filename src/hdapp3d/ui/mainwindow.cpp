@@ -132,8 +132,8 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addSpacing(12); top->addWidget(m_btnFog); top->addWidget(m_btnEcon);
         top->addStretch();
         // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1200 ≈ 5 分钟）
-        auto *maxLabel = new QLabel(QString::fromUtf8("上限"), this);
-        maxLabel->setStyleSheet(QStringLiteral("color:#6f8092;font-size:11px;"));
+        m_maxLabel = new QLabel(QString::fromUtf8("上限"), this);
+        m_maxLabel->setStyleSheet(QStringLiteral("color:#6f8092;font-size:11px;"));
         m_spinMaxSteps = new QSpinBox(this);
         m_spinMaxSteps->setRange(200, 20000);
         m_spinMaxSteps->setSingleStep(100);
@@ -151,13 +151,18 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
                 m_runner->setMaxSteps(v);
             }
         });
-        top->addWidget(maxLabel); top->addWidget(m_spinMaxSteps);
+        top->addWidget(m_maxLabel); top->addWidget(m_spinMaxSteps);
         m_chipStep = new StatChip(QString::fromUtf8("步数"), QColor(0x6f,0x8f,0xb0));
         m_chipRed = new StatChip(QString::fromUtf8("红方"), QColor(0xd0,0x4a,0x3a));
         m_chipBlue = new StatChip(QString::fromUtf8("蓝方"), QColor(0x3f,0x78,0xd0));
         top->addWidget(m_chipStep); top->addWidget(m_chipRed); top->addWidget(m_chipBlue);
 
         auto *deployRow = new QHBoxLayout;
+        m_modeTag = new QLabel(QString::fromUtf8("单人模式"), this);
+        m_modeTag->setAlignment(Qt::AlignCenter);
+        m_modeTag->setMinimumHeight(30);
+        deployRow->addWidget(m_modeTag);
+        deployRow->addSpacing(8);
         // 阵容先选，部署后开：两个入口都做成菜单，省掉一整排兵种按钮
         m_btnSide = makeButton(this, QString::fromUtf8("●"), QString::fromUtf8("选择阵容"));
         m_btnSide->setFixedWidth(132);
@@ -204,23 +209,28 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_btnExport->setFixedWidth(88);
         connect(m_btnExport,&QAbstractButton::clicked,this,[this]{ exportDeploy(); });
         deployRow->addWidget(m_btnExport);
+        m_btnRegen = makeButton(this, QString::fromUtf8("↻"), QString::fromUtf8("重生成"));
+        m_btnRegen->setFixedWidth(98);
+        m_btnRegen->setToolTip(QString::fromUtf8("调试模式：重新生成双方全兵种并开战"));
+        connect(m_btnRegen,&QAbstractButton::clicked,this,[this]{ startDebugMode(); });
+        deployRow->addWidget(m_btnRegen);
         deployRow->addStretch();
-        auto *bHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
-        bHost->setFixedWidth(84);
-        connect(bHost,&QAbstractButton::clicked,this,[this]{ hostGame(); });
-        deployRow->addWidget(bHost);
-        auto *bJoin=makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("加入"));
-        bJoin->setFixedWidth(84);
-        connect(bJoin,&QAbstractButton::clicked,this,[this]{ joinGame(); });
-        deployRow->addWidget(bJoin);
-        auto *bReplay=makeButton(this, QString::fromUtf8("⟲"), QString::fromUtf8("回放"));
-        bReplay->setFixedWidth(84);
-        connect(bReplay,&QAbstractButton::clicked,this,[this]{ replayLast(); });
-        deployRow->addWidget(bReplay);
-        auto *bOff=makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("断开"));
-        bOff->setFixedWidth(84);
-        connect(bOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
-        deployRow->addWidget(bOff);
+        m_btnHost=makeButton(this, QString::fromUtf8("⇧"), QString::fromUtf8("开房"));
+        m_btnHost->setFixedWidth(84);
+        connect(m_btnHost,&QAbstractButton::clicked,this,[this]{ hostGame(); });
+        deployRow->addWidget(m_btnHost);
+        m_btnJoin=makeButton(this, QString::fromUtf8("⇩"), QString::fromUtf8("加入"));
+        m_btnJoin->setFixedWidth(84);
+        connect(m_btnJoin,&QAbstractButton::clicked,this,[this]{ joinGame(); });
+        deployRow->addWidget(m_btnJoin);
+        m_btnReplay=makeButton(this, QString::fromUtf8("⟲"), QString::fromUtf8("回放"));
+        m_btnReplay->setFixedWidth(84);
+        connect(m_btnReplay,&QAbstractButton::clicked,this,[this]{ replayLast(); });
+        deployRow->addWidget(m_btnReplay);
+        m_btnOff=makeButton(this, QString::fromUtf8("✕"), QString::fromUtf8("断开"));
+        m_btnOff->setFixedWidth(84);
+        connect(m_btnOff,&QAbstractButton::clicked,this,[this]{ disconnectNet(); });
+        deployRow->addWidget(m_btnOff);
         m_budgetLabel = new QLabel(QString::fromUtf8("预算 %1").arg(m_budgetCap));
         m_budgetLabel->setObjectName("status");
         deployRow->addWidget(m_budgetLabel);
@@ -348,6 +358,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         m_log->append(QString::fromUtf8("<span style='color:#e0a030'>怎么开局：① 点「选择阵容」选红方/蓝方　"
             "② 点「部署」选大类、再选型号　③ 在绿色格子里点一下放兵（右键删除），放好点「开战」</span>"));
         m_store=new RecordStore(QCoreApplication::applicationDirPath()+"/hddivision.db");
+        applyUiMode();
     }
 
 void MainWindow::tick() {
@@ -396,9 +407,10 @@ void MainWindow::paintWorldLabels(QPainter &p) {
         p.setPen(QColor(206, 226, 210));
         p.drawText(box.adjusted(8, 18, -8, -3), Qt::AlignLeft | Qt::AlignVCenter, info);
     };
-    // 固定火箭炮始终带名字，避免和普通火炮混淆
+    // 固定火箭炮始终带名字，避免和普通火炮混淆；但战争迷雾下被遮住的敌人不显示
     for (const auto &u : m_snap.units) {
         if (u.type == QLatin1String("artillery") && u.model == QLatin1String("rocket")) {
+            if (m_gl && !m_gl->unitVisibleById(u.id)) continue;
             drawUnitLabel(u, u.id == m_selected);
         }
     }
@@ -612,6 +624,7 @@ void MainWindow::loadScript(const QString &path) {
 
 void MainWindow::showNetLobby()
 {
+    setUiMode(UiMode::Net);
     if (m_netLobby) { m_netLobby->deleteLater(); m_netLobby = nullptr; }
     m_netLobby = new NetLobby(this);
     m_netLobby->setGeometry(rect());
@@ -667,6 +680,7 @@ void MainWindow::beginRoomScan()
 
 QString MainWindow::prepareNetHost(int port)
 {
+    setUiMode(UiMode::Net);
     if (m_client != nullptr) { netNote(QString::fromUtf8("已是客户端，不能开房")); return QString(); }
     if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
     m_sideChosen = true;
@@ -704,6 +718,7 @@ void MainWindow::startNetHost(int port)
 
 void MainWindow::beginHostedBattle()
 {
+    setUiMode(UiMode::Net);
     if (m_battleStarted) return;
     if (m_netLobby) {
         m_netLobby->hide();
@@ -719,6 +734,7 @@ void MainWindow::beginHostedBattle()
 
 void MainWindow::startNetJoin(const QString &addr)
 {
+    setUiMode(UiMode::Net);
     if (m_server != nullptr) { netNote(QString::fromUtf8("已是主机，不能加入")); return; }
     if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
     if (m_netLobby) m_netLobby->showJoining(addr);
@@ -1537,9 +1553,53 @@ void MainWindow::exportDeploy() {
                           .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Blue; })));
     }
 
+void MainWindow::setUiMode(UiMode mode) {
+    m_uiMode = mode;
+    applyUiMode();
+}
+
+// 三种模式只保留各自用得上的顶栏控件：单人摆兵、联机开房/加入、调试重生成。
+void MainWindow::applyUiMode() {
+    const bool single = (m_uiMode == UiMode::Single);
+    const bool net = (m_uiMode == UiMode::Net);
+    const bool dbg = (m_uiMode == UiMode::Debug);
+    auto vis = [](QWidget *w, bool on) { if (w) w->setVisible(on); };
+
+    vis(m_btnPlay, single || dbg);
+    vis(m_btnStep, single || dbg);
+    vis(m_btnReset, single || dbg);
+    vis(m_btnFog, true);
+    vis(m_btnEcon, true);
+    vis(m_maxLabel, single || dbg);
+    vis(m_spinMaxSteps, single || dbg);
+
+    vis(m_btnSide, single);
+    vis(m_btnDeploy, single);
+    vis(m_btnClearDep, single);
+    vis(m_btnAuto, single);
+    vis(m_btnExport, single);
+    vis(m_btnReplay, single);
+    vis(m_btnHost, net);
+    vis(m_btnJoin, net);
+    vis(m_btnOff, net);
+    vis(m_btnRegen, dbg);
+    vis(m_budgetLabel, single);
+
+    if (m_modeTag) {
+        QString text, color, border;
+        if (single) { text = QString::fromUtf8("单人模式"); color = QString::fromUtf8("#ffd27a"); border = QString::fromUtf8("#6a5630"); }
+        else if (net) { text = QString::fromUtf8("联机对战"); color = QString::fromUtf8("#86c8ff"); border = QString::fromUtf8("#2f5674"); }
+        else { text = QString::fromUtf8("调试模式"); color = QString::fromUtf8("#8fe0a8"); border = QString::fromUtf8("#356a45"); }
+        m_modeTag->setText(text);
+        m_modeTag->setStyleSheet(QStringLiteral("QLabel{color:%1;background:rgba(10,16,22,220);border:1px solid %2;border-radius:4px;padding:5px 12px;font-weight:bold;letter-spacing:1px;}")
+                                    .arg(color, border));
+    }
+}
+
 void MainWindow::startDebugMode() {
     // 调试模式：双方都自动生成完整兵种，直接开战并开全图视野，用于讲解/排障。
     if (!m_gl) return;
+    setUiMode(UiMode::Debug);
     m_sideChosen = true;
     m_deploy = false;
     m_gl->setDeployMode(false);
@@ -1554,7 +1614,9 @@ void MainWindow::startDebugMode() {
     if (m_runner) {
         m_runner->setMaxSteps(m_maxSteps);
     }
-    setGodView();
+    // 调试模式也保持战争迷雾，上帝视角只由顶部按钮手动切换
+    m_gl->setFogEnabled(true);
+    if (m_btnFog) m_btnFog->setLabel(QString::fromUtf8("己方视角"));
     m_gl->focusAt(domainToWorld(1000.0, 1000.0));
     m_gl->setCameraZoom(130.0f);
     if (m_log) {

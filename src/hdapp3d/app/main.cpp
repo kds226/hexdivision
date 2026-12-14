@@ -29,7 +29,7 @@ int main(int argc,char**argv){
         if (args[i]=="--seq") { seqPrefix=args[i+1]; seqCount=40; }
     }
 
-    // 封面先出来：三种模式里只有「单人模拟」接进战场，其余两项目前给提示。
+    // 封面先出来：单人模式、联机对战、调试模式三个独立入口。
     // 带演示/截图参数时直接进战场，免得命令行流程被封面挡住。
     bool skipCover = false;
     for (int i=1;i<args.size();++i) {
@@ -60,7 +60,9 @@ int main(int argc,char**argv){
         cover->show();
         cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
-            if (mode == CoverWindow::Mode::Net) {
+            if (mode == CoverWindow::Mode::Single) {
+                w->setUiMode(MainWindow::UiMode::Single);
+            } else if (mode == CoverWindow::Mode::Net) {
                 w->showNetLobby();
                 cover->raise();
             }

@@ -83,6 +83,8 @@ public:
     virtual float modelSightRadius(int modelIndex) const = 0;
     // 指定目标模式：显示我方视野圈与到悬停目标的弹道示意。
     virtual void setTargetingMode(bool on) = 0;
+    // 空中打击航线选择模式：左键点地面依次给起点/终点，右键取消；不触发选中/框选。
+    virtual void setStrikePick(bool on) = 0;
     // 移动路径提示：世界坐标 waypoints，显示数秒后淡出。
     virtual void setOrderPath(const std::vector<QVector3D> &path, const QString &unitId) = 0;
     // 雷达/无人机探出密林目标时，树冠变半透明以便看见单位

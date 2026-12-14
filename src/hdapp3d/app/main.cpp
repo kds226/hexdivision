@@ -39,7 +39,7 @@ int main(int argc,char**argv){
             || args[i]=="--camera" || args[i].startsWith("--seq") || args[i]=="--debug"
             || args[i]=="--deployfogtest"
             || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby"
-            || args[i]=="--sideselect" || args[i]=="--chooseside") skipCover = true;
+            || args[i]=="--sideselect" || args[i]=="--chooseside" || args[i]=="--airstriketest") skipCover = true;
     }
 
     // 自检参数自动开启诊断日志
@@ -129,6 +129,10 @@ int main(int argc,char**argv){
         if (args[i]=="--deploydemo") w->demoDeploy();
         if (args[i]=="--deployauto") w->autoDeploy();
         if (args[i]=="--deploystart") w->startDeployRun();
+        if (args[i]=="--airstriketest") {
+            skipCover = true;
+            QTimer::singleShot(700, w, [w]{ w->debugAirstrikeTest(); });
+        }
         if (args[i]=="--selectfirst") w->selectFirstUnit();
         if (args[i]=="--movetest") w->moveTest();
         if (args[i]=="--steps" && i+1<args.size()) w->advance(args[i+1].toInt());

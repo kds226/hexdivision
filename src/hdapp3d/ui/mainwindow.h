@@ -89,6 +89,7 @@ public:
     int m_deployCellsCount = 0;
     QString m_autoPickType, m_autoPickModel;
     void debugSetAutoPick(const QString &type, const QString &model);
+    void debugAirstrikeTest();
     void debugClickDeploy();
     void debugClickPlay();
     void debugPlayState(const char *tag);

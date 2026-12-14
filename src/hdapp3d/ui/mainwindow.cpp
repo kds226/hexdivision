@@ -2037,6 +2037,14 @@ void MainWindow::focusCameraAt(double domainX, double domainY) {
 }
 
 // 呼叫空中打击：先检查现金，再进入“点起点 → 点终点”的航线选择；右键或再点按钮取消。
+// 截图/回归用：走与按钮+两次地面点击相同的逻辑，呼叫一条固定航线。
+void MainWindow::debugAirstrikeTest()
+{
+    beginAirstrikePick();
+    onGroundClick(domainToWorld(650.0, 650.0));
+    onGroundClick(domainToWorld(1350.0, 1350.0));
+}
+
 void MainWindow::beginAirstrikePick()
 {
     if (m_deploy || !m_battleStarted) {

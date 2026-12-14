@@ -1668,6 +1668,11 @@ public:
     }
     int deployPreviewModel() const override { return m_previewModel; }
     float modelSightRadius(int modelIndex) const override { return sightOfModel(qBound(0, modelIndex, kUnitModelCount - 1)); }
+    void setStrikePick(bool on) override {
+        m_strikePick = on;
+        m_dirty = true;
+    }
+
     void setTargetingMode(bool on) override {
         m_targetingMode = on;
         if (!on) { m_targetPreviewId.clear(); }
@@ -3283,6 +3288,11 @@ void main(){
         m_cursorPos = e->pos();
         m_dragging = false;
         m_boxSelectActive = false;
+        if (m_strikePick) {
+            // 航线选点：按下不选单位/不框选，等松开时把地面点交给主窗口。
+            m_leftDown = false;
+            return;
+        }
         if (e->button() == Qt::LeftButton) {
             m_leftDown = true;
             if (m_deploy) {
@@ -3344,6 +3354,21 @@ void main(){
     }
 
     void mouseReleaseEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton && m_strikePick) {
+            m_leftDown = false;
+            m_dragging = false;
+            m_boxSelectActive = false;
+            QVector3D g;
+            if (screenToGround(e->pos(), g) && m_onGroundClick) m_onGroundClick(g);
+            return;
+        }
+        if (e->button() == Qt::RightButton && m_strikePick) {
+            m_panDown = false;
+            m_dragging = false;
+            QVector3D g;
+            if (screenToGround(e->pos(), g) && m_onGroundRightClick) m_onGroundRightClick(g);
+            return;
+        }
         if (e->button() == Qt::LeftButton) {
             m_leftDown = false;
             if (m_boxSelectActive && m_dragging && m_onBoxSelect) {
@@ -5128,6 +5153,7 @@ private:
     bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
     bool m_targetingMode = false;
+    bool m_strikePick = false;
     bool m_forestReveal = false;
     QString m_targetPreviewId;
     std::vector<QVector3D> m_orderPath;

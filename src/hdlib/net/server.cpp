@@ -59,7 +59,8 @@ void GameServer::onReadyRead() {
 
     protocol::MessageType type;
     QJsonObject payload;
-    while (protocol::takeFrame(&buffer, &type, &payload)) {
+    QString error;
+    while (protocol::takeFrame(&buffer, &type, &payload, &error)) {
         switch (type) {
         case protocol::MessageType::Hello:
             handleHello(socket, payload);
@@ -84,9 +85,15 @@ void GameServer::onReadyRead() {
                     break;
                 }
                 emit commandReceived(command);
+            } else {
+                emit protocolError(QString::fromUtf8("指令数据不完整或类型非法，已丢弃"));
             }
             break;
         }
+
+        case protocol::MessageType::Script:
+            handleScript(socket, payload);
+            break;
 
         case protocol::MessageType::Deploy: {
             if (!m_sides.contains(socket)) {
@@ -103,6 +110,9 @@ void GameServer::onReadyRead() {
         default:
             break;
         }
+    }
+    if (!error.isEmpty()) {
+        emit protocolError(error);
     }
 }
 
@@ -121,7 +131,50 @@ void GameServer::handleHello(QTcpSocket *socket, const QJsonObject &payload) {
     }
     m_sides.insert(socket, side);
     sendWelcome(socket, true, QString());
+    // 新加入的客户端先拿一份当前脚本/想定，保证双方看到的是同一份
+    if (!m_script.isEmpty()) {
+        sendScriptFrame(socket, m_script);
+    }
     emit clientCountChanged(m_sides.size());
+}
+
+void GameServer::handleScript(QTcpSocket *socket, const QJsonObject &payload) {
+    if (!m_sides.contains(socket)) {
+        return;
+    }
+    const QByteArray script = payload.value(QStringLiteral("script")).toString().toUtf8();
+    const quint32 expected = static_cast<quint32>(
+        payload.value(QStringLiteral("checksum")).toDouble(-1.0));
+    if (script.isEmpty() || protocol::checksumOf(script) != expected) {
+        emit protocolError(QString::fromUtf8("客户端上传的想定校验和不符，可能被篡改，已拒绝"));
+        return;
+    }
+    m_script = script;
+    // 广播给除上传者外的所有客户端（上传者本地已有）
+    for (QTcpSocket *peer : m_sides.keys()) {
+        if (peer != socket) {
+            sendScriptFrame(peer, m_script);
+        }
+    }
+    emit scriptReceived(m_script);
+}
+
+void GameServer::setScript(const QByteArray &scriptJson) {
+    if (scriptJson.isEmpty()) {
+        return;
+    }
+    m_script = scriptJson;
+    for (QTcpSocket *socket : m_sides.keys()) {
+        sendScriptFrame(socket, m_script);
+    }
+}
+
+void GameServer::sendScriptFrame(QTcpSocket *socket, const QByteArray &scriptJson) {
+    QJsonObject payload;
+    payload.insert(QStringLiteral("script"), QString::fromUtf8(scriptJson));
+    payload.insert(QStringLiteral("checksum"),
+                   static_cast<double>(protocol::checksumOf(scriptJson)));
+    sendFrame(socket, protocol::MessageType::Script, payload);
 }
 
 void GameServer::sendWelcome(QTcpSocket *socket, bool accepted, const QString &reason) {

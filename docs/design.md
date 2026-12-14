@@ -555,3 +555,19 @@ AI 每 12 步重新评估一次（`AiOrder::nextDecision`），决策顺序固�
 步数上限由顶栏 `QSpinBox`（`m_spinMaxSteps`，200–20000，默认 1200）控制，
 改动时直接写进正在跑的 Runner。
 
+## 联机协议加固（FR-NET-06 ~ 08）
+
+- **帧格式**：`4 字节长度 + 4 字节 CRC32 + JSON 正文`。CRC32 覆盖整个 JSON，任何字节改动都会在
+  `protocol::takeFrame` 里被识别并丢弃该帧，不会把半截数据当成合法消息。
+- **长度保护**：长度字段为 0 或超过 8 MB 直接判定损坏并清空缓冲，避免伪造长度造成内存暴涨。
+- **版本校验**：`kVersion = 2`，`takeFrame` 先查版本再解析消息；握手层另有 hello 里的版本比对，
+  不一致时 Welcome 返回拒绝原因（「协议版本不一致」）。
+- **字段完整性**：`jsonToSnapshot` / `jsonToCommand` / `jsonToReceipt` 对必填字段（单位坐标、血量、
+  阵营、指令类型等）逐一校验，缺字段或取值非法整帧拒绝，由 `Client/Server` 发出 `protocolError`，
+  界面在战报里提示「数据被篡改或损坏 / 协议校验失败」，不会静默采用坏数据。
+- **想定同步**：新增 `Script` 消息，正文 `{script, checksum}`，`checksum` 是对脚本字节的 CRC32。
+  客户端连接成功时主机补发当前想定；主机改变想定/部署时广播；客户端在未开战时改部署会回传主机，
+  由主机校验后转发给其余客户端（主机为主）。开战瞬间主机会把最终部署打包成同一格式的想定广播，
+  所以加入的客户端看到的是本局真实的兵种和站位，而不是默认想定。
+- **异常上报**：`GameClient::protocolError`、`GameServer::protocolError` 分别连到界面战报。
+

@@ -375,3 +375,20 @@
 
 **验证**：`--deploydemo --deploystart --steps 1300` → 红方胜利（2277 对 998，第 1200 步，按积分）；
 `--noeconomy --steps 3000` → 蓝方胜利（674 对 794）。18 套件 174 项测试全过。
+
+### 2026-12-14 · 联机补齐 FR-NET-06 ~ 08
+
+**背景**：联机只有握手、快照广播、指令回传三件，FR-NET-06（版本不一致提示）、
+FR-NET-07（想定同步）、FR-NET-08（帧校验）是空的；`hostGame()` 还没连 `commandReceived`。
+
+**改动**
+
+- 协议升到 v2：帧加 4 字节 CRC32，长度字段上限 8 MB，帧内带版本与消息类型；`takeFrame` 增加
+  `error` 输出，损坏帧丢弃并上报，不再静默吞掉。
+- 新增 `Script` 消息与 `checksumOf()`；`GameServer::setScript()/script()`、
+  `GameClient::sendScript()` 打通；新客户端接入补发脚本；开战时主机广播最终部署 JSON。
+- 快照/指令/回执反序列化改为严格校验，缺字段或取值范围不对整帧拒绝。
+- 界面：`attachServer()/attachClient()/syncScriptToNet()/applyScriptJson()`，
+  修掉 `hostGame()` 未接 `commandReceived`、`joinGame()` 重复 `connect` 两处隐患；
+  `loadScript/exportDeploy/startDeployRun` 都会同步想定。
+- 测试：`TestProtocol` 增 3 条（CRC 篡改、快照缺字段、想定两客户端互通），18 套件 177 项全过。

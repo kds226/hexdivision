@@ -59,11 +59,11 @@ void TestEconomy::minerSpec() {
     QCOMPARE(miner->attack, 0);
     QCOMPARE(miner->range, 0.0);
     QCOMPARE(miner->maxAmmo, 0);
-    QCOMPARE(miner->sight, 80.0);
+    QCOMPARE(miner->sight, 50.0);
     QCOMPARE(miner->kind, AttackKind::None);
 }
 
-// 采矿车停在矿场里，每秒产 4 金，即每步 1 金。
+// 采矿车停在矿场里，每秒产 2 金，即每步 0.5 金（4 步 2 金）。
 void TestEconomy::incomeAccruesInMine() {
     const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
     const LoadResult script = scriptFrom(kMinerInMine, f);
@@ -76,9 +76,9 @@ void TestEconomy::incomeAccruesInMine() {
     for (int i = 0; i < 4; ++i) {
         runner.step();
     }
-    // 4 步 × 1 金 = 4 金
-    QCOMPARE(runner.cash(Side::Red), 4);
-    QCOMPARE(runner.snapshot().redCash, 4);
+    // 4 步 × 0.5 金 = 2 金
+    QCOMPARE(runner.cash(Side::Red), 2);
+    QCOMPARE(runner.snapshot().redCash, 2);
     QCOMPARE(runner.snapshot().redIncome, StepRunner::kMineIncomePerSecond);
 }
 
@@ -189,7 +189,7 @@ void TestEconomy::oneSidedMineIsOwned() {
     QCOMPARE(snap.redMines, 1);
     QCOMPARE(snap.blueMines, 0);
     QCOMPARE(snap.redIncome, StepRunner::kMineIncomePerSecond);
-    QCOMPARE(runner.cash(Side::Red), 4);
+    QCOMPARE(runner.cash(Side::Red), 2);
 }
 
 // 增援要花钱：钱不够就拒绝，钱够就扣款并给出单元编号。
@@ -206,7 +206,7 @@ void TestEconomy::reinforcementCostsCash() {
     StepRunner runner(f, script);
     runner.setStartingCash(100, 0);
 
-    // 轻型坦克 120 金，只有 100 金
+    // 轻型坦克 170 金，只有 100 金
     const StepRunner::ReinforcementResult poor =
         runner.requestReinforcement(Side::Red, QStringLiteral("tank"), QStringLiteral("light"),
                                     Vec2{400.0, 400.0});
@@ -220,7 +220,7 @@ void TestEconomy::reinforcementCostsCash() {
                                     Vec2{400.0, 400.0});
     QVERIFY(ok.ok);
     QVERIFY(!ok.unitId.isEmpty());
-    QCOMPARE(runner.cash(Side::Red), 200 - 120);
+    QCOMPARE(runner.cash(Side::Red), 200 - 170);
 }
 
 // 只能往本方半场投：蓝方点到红方半场要被拒。
@@ -352,5 +352,5 @@ void TestEconomy::economyToggleTakesEffectMidRun() {
     for (int i = 0; i < 4; ++i) {
         runner.step();
     }
-    QCOMPARE(runner.cash(Side::Red) - before, 4);
+    QCOMPARE(runner.cash(Side::Red) - before, 2);
 }

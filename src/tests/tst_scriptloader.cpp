@@ -32,9 +32,9 @@ void TestScriptLoader::validScript() {
     QVERIFY2(r.ok, qPrintable(r.errors.isEmpty() ? QString() : r.errors.first().message));
     QCOMPARE(r.units.size(), 2);
     QCOMPARE(r.budget, 2000);
-    QCOMPARE(r.redCost, 200);
-    QCOMPARE(r.blueCost, 120);
-    QCOMPARE(ScriptLoader::totalCost(r), 320);
+    QCOMPARE(r.redCost, 280);   // 中型坦克
+    QCOMPARE(r.blueCost, 170);  // 轻型坦克
+    QCOMPARE(ScriptLoader::totalCost(r), 450);
 
     QCOMPARE(r.units.at(0).side, Side::Red);
     QCOMPARE(r.units.at(0).type, QStringLiteral("tank"));
@@ -141,7 +141,7 @@ void TestScriptLoader::outOfBattlefield() {
 
 // 造价超限时一次报出双方总额，而不是在第一个超额单元处中断。
 void TestScriptLoader::overBudget() {
-    // 每方各一台中型坦克（造价 200），预算只给 150，双方都超限
+    // 每方各一台中型坦克（造价 280），预算只给 150，双方都超限
     const QByteArray json = R"({
       "budget": 150,
       "units": [
@@ -152,8 +152,8 @@ void TestScriptLoader::overBudget() {
     const LoadResult r = ScriptLoader::parse(json, field());
 
     QVERIFY(!r.ok);
-    QCOMPARE(r.redCost, 200);
-    QCOMPARE(r.blueCost, 200);
+    QCOMPARE(r.redCost, 280);
+    QCOMPARE(r.blueCost, 280);
     // 两侧都超限，应各报一条
     int budgetErrors = 0;
     for (const ScriptError &e : r.errors) {

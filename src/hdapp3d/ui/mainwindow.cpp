@@ -1208,10 +1208,10 @@ void MainWindow::focusDeployZone() {
 
 void MainWindow::autoDeploy() {
     struct P { const char *type; const char *model; };
-    // 常规兵种自检阵容；固定火箭炮单独放一辆，方便验证手动目标与全图射程。
+    // 常规兵种自检阵容（8 个作战/支援单位，预算 1800 花掉 1580）；固定火箭炮单独放一辆。
     static const P ps[] = {
-        {"tank","medium"}, {"tank","medium"},
-        {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
+        {"tank","medium"}, {"armor","ifv"},
+        {"artillery","light"}, {"artillery","rocket"},
         {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
         {"supply","truck"}
     };
@@ -1816,22 +1816,21 @@ void MainWindow::startDeployRun() {
     m_lastIds.clear();
         m_lastHp.clear();
         m_lastPos.clear();
-        m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
-        m_runner->setSeed(7);
-        // 没花完的部署预算转成开局现金；没手动部署、回退到想定脚本的一方要扣掉脚本自带兵力造价，
-        // 否则蓝方会白拿整笔 2400 预算（旧版单机里蓝方现金 2400、红方只剩 960 的不对等）。
+        // 先按部署记录算开局现金，再清 m_deps（清完再查会误判双方都没部署，全部走脚本回退）。
+        int redStart = m_budgetRedLeft;
+        int blueStart = m_budgetBlueLeft;
         {
             bool redDeployed = false, blueDeployed = false;
             for (const auto &d : m_deps) {
                 if (d.side == Side::Red) redDeployed = true;
                 else blueDeployed = true;
             }
-            int redStart = m_budgetRedLeft;
-            int blueStart = m_budgetBlueLeft;
             if (!redDeployed) redStart = qMax(0, script.budget - base.redCost);
             if (!blueDeployed) blueStart = qMax(0, script.budget - base.blueCost);
-            m_runner->setStartingCash(qMax(0, redStart), qMax(0, blueStart));
         }
+        m_deps.clear();          // 已经灌进 Runner，留着只会在增援时画出幽灵单位
+        m_runner->setSeed(7);
+        m_runner->setStartingCash(qMax(0, redStart), qMax(0, blueStart));
         m_runner->setMaxSteps(m_maxSteps);
         hideResultPanel();
         m_runner->setEconomyEnabled(m_economy && m_scriptEconomy);

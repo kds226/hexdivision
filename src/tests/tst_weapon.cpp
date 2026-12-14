@@ -108,7 +108,7 @@ void TestWeapon::typicalDeploymentCost() {
     total += cost("radar", "short", 2);
     total += cost("engineer", "combat", 2);
 
-    QCOMPARE(total, 1940);
+    QCOMPARE(total, 2600);
 }
 
 // 部署面板只展示 5 个预设型号，价格与速度一律读型号表（不再另存一份）。
@@ -117,11 +117,11 @@ void TestWeapon::deployPresetCosts() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
     struct Expect { const char *type; const char *model; int cost; double speed; };
     static const Expect expects[] = {
-        {"tank", "medium", 200, 2.0},
-        {"armor", "ifv", 150, 3.2},
-        {"artillery", "light", 180, 2.0},
-        {"infantry", "rifle", 40, 2.0},
-        {"atgm", "portable", 90, 2.8},
+        {"tank", "medium", 280, 2.0},
+        {"armor", "ifv", 190, 3.2},
+        {"artillery", "light", 250, 2.0},
+        {"infantry", "rifle", 60, 2.0},
+        {"atgm", "portable", 110, 2.8},
     };
     for (const auto &e : expects) {
         const ModelSpec *s = reg.find(QString::fromLatin1(e.type), QString::fromLatin1(e.model));

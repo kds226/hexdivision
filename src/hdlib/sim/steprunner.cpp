@@ -473,8 +473,8 @@ void StepRunner::setupAi()
             const int seq[3] = {neMine, swMine, centerMine};
             route = seq[minerIdx[side]++ % 3];
         } else if (t == QLatin1String("tank")) {
-            // 一辆坦克去西南角矿当机动队，一辆留中央主力
-            const int seq[3] = {swMine, centerMine, neMine};
+            // 常规阵容只有一辆坦克：留在中央主力；额外坦克再去角落。
+            const int seq[3] = {centerMine, swMine, neMine};
             route = seq[tankIdx[side]++ % 3];
         } else if (t == QLatin1String("armor")) {
             const int seq[3] = {neMine, swMine, centerMine};
@@ -1144,8 +1144,8 @@ void StepRunner::aiSpendCash() {
         const char *type;
         const char *model;
     };
-    static constexpr int kBuyThreshold = 220;
-    static constexpr std::size_t kMaxUnitsPerSide = 9;
+    static constexpr int kBuyThreshold = 200;
+    static constexpr std::size_t kMaxUnitsPerSide = 11;
 
     for (int s = 0; s < 2; ++s) {
         const Side side = s == 0 ? Side::Red : Side::Blue;

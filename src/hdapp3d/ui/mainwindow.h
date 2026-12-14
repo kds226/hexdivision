@@ -162,8 +162,8 @@ private:
     int m_selCost=160;
     // 部署：红蓝双方各有一份预算，上限取自想定脚本的 budget。
     Side m_depSide=Side::Red;
-    int m_budgetCap=2000;
-    int m_budgetRedLeft=2000, m_budgetBlueLeft=2000;
+    int m_budgetCap=1800;
+    int m_budgetRedLeft=1800, m_budgetBlueLeft=1800;
     int &budgetLeft() { return m_depSide==Side::Red ? m_budgetRedLeft : m_budgetBlueLeft; }
     int spentOn(Side s) const;
     void setDeploySide(Side s);

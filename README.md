@@ -67,7 +67,7 @@ src/
 │   ├── core/               资源路径解析
 │   └── assets/             模型、字体、想定脚本、CC0 UI 素材
 ├── tools/                  文档构建脚本（Markdown → LaTeX → PDF）
-└── tests/                  Qt Test 单元测试（16 套件 158 项）
+└── tests/                  Qt Test 单元测试（18 套件 174 项）
 ```
 
 分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，包含任何界面头文件即编译失败；

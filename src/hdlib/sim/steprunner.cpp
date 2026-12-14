@@ -410,10 +410,13 @@ void StepRunner::setupAi()
 
         AiOrder order;
         const QString &type = u->spec().type;
-        if (type == QLatin1String("artillery") || type == QLatin1String("radar")
-            || type == QLatin1String("miner")) {
+        // 雷达/无人机没枪，但视野大：让它们前出到中线附近当眼睛，别在家趴着。
+        const bool sensor = type == QLatin1String("radar")
+                            || (type == QLatin1String("aircraft")
+                                && u->spec().model == QLatin1String("uav"));
+        if (type == QLatin1String("artillery") || type == QLatin1String("miner")) {
             order.role = 0;
-        } else if (type == QLatin1String("infantry") || type == QLatin1String("engineer")
+        } else if (sensor || type == QLatin1String("infantry") || type == QLatin1String("engineer")
                    || type == QLatin1String("atgm") || type == QLatin1String("antiair")) {
             order.role = 2;
         }
@@ -424,9 +427,15 @@ void StepRunner::setupAi()
         order.scout.y = u->position().y + fy * depth * 0.0 + ry * lateral;
         order.scout.x = qBound(60.0, order.scout.x, m_field.width() - 60.0);
         order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
-        // 先横向散开，再按角色向前推进一段。
+        // 先横向散开，再按角色向前推进一段。传感器直接给到中线附近的观测位。
         order.scout.x += fx * depth;
         order.scout.y += fy * depth;
+        if (sensor) {
+            order.scout.x = m_field.width() * 0.5 + fx * 140.0 + rx * lateral * 0.5;
+            order.scout.y = m_field.height() * 0.5 + fy * 140.0 + ry * lateral * 0.5;
+            order.scout.x = qBound(60.0, order.scout.x, m_field.width() - 60.0);
+            order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
+        }
         order.scoutDone = (order.role == 0);
         order.fx = fx;
         order.fy = fy;
@@ -436,6 +445,17 @@ void StepRunner::setupAi()
             u->setHolding(true);
         }
     }
+}
+
+// 直接把伤害记到某个单元头上：给想定脚本与回归测试摆初始伤亡，不走战斗判定。
+bool StepRunner::damageUnit(const QString &unitId, int amount)
+{
+    Unit *unit = findUnit(unitId);
+    if (unit == nullptr || !unit->isAlive() || amount <= 0) {
+        return false;
+    }
+    unit->applyDamage(amount);
+    return true;
 }
 
 void StepRunner::setBaseArea(Side side, const Vec2 &center, double radius)
@@ -788,10 +808,43 @@ void StepRunner::runAi()
         const bool hasTarget = target != nullptr && target->isAlive();
         const double range = unit->spec().range;
 
+        // 残血（30% 以下）先脱离战场回基地待命：修不了血，但能停下送人头，
+        // 顺便把弹药补满再上去。走回圈里后原地待命，由后续补给/增援接手。
+        if (hasTarget && unit->maxHp() > 0 && unit->currentHp() * 10 <= unit->maxHp() * 3) {
+            const BaseArea *base = baseOf(unit->side());
+            const bool home = base != nullptr
+                              && geometry::withinRange(unit->position(), base->center, base->radius * 0.8);
+            if (!home && m_stepNo >= order.nextDecision) {
+                const Vec2 fallback = base != nullptr ? base->center : unit->position();
+                // 丢掉目标，否则 nextDecision 到期前它还会站在射程里对射，一步都不退
+                unit->setTargetId(QString());
+                issueNavMove(unit, fallback);
+                order.nextDecision = m_stepNo + 50;
+                order.retreating = true;
+                continue;
+            }
+            if (home) {
+                unit->setHolding(true);
+                continue;
+            }
+        }
+
         if (hasTarget) {
             const double dx = target->position().x - unit->position().x;
             const double dy = target->position().y - unit->position().y;
             const double dist = std::sqrt(dx * dx + dy * dy);
+            // 远程单位（火炮/火箭炮/反坦克导弹车）被贴脸就往后撤，保持射程优势：
+            // 撤到 0.8 倍射程处，别退到基地圈外去送。
+            if (range >= 280.0 && dist < range * 0.55 && dist > 1.0 && m_stepNo >= order.nextDecision) {
+                // 同样要先松开目标，不然 engaging 会把它钉在原地继续对射
+                unit->setTargetId(QString());
+                const Vec2 away{unit->position().x - dx / dist * range * 0.5,
+                                unit->position().y - dy / dist * range * 0.5};
+                issueNavMove(unit, Vec2{qBound(60.0, away.x, m_field.width() - 60.0),
+                                        qBound(60.0, away.y, m_field.height() - 60.0)});
+                order.nextDecision = m_stepNo + 30;
+                continue;
+            }
             if (order.role != 0 && dist > range * 0.85 && m_stepNo >= order.nextDecision) {
                 issueNavMove(unit, target->position());
                 order.nextDecision = m_stepNo + 45;
@@ -846,10 +899,22 @@ void StepRunner::runAi()
         }
         if (order.scoutDone) {
             // 到达散开位置后短暂停留，再沿进攻方向推进一段，形成边散开边探图的节奏。
+            // 雷达/无人机只推到观测线就停住，不给对面当靶子。
+            const bool sensor = unit->spec().type == QLatin1String("radar")
+                                || (unit->spec().type == QLatin1String("aircraft")
+                                    && unit->spec().model == QLatin1String("uav"));
             if (m_stepNo >= order.nextDecision) {
                 Vec2 next{order.scout.x + order.fx * 150.0, order.scout.y + order.fy * 150.0};
                 next.x = qBound(60.0, next.x, m_field.width() - 60.0);
                 next.y = qBound(60.0, next.y, m_field.height() - 60.0);
+                if (sensor) {
+                    const double line = m_field.width() * 0.5;
+                    if (isRed ? next.x > line + 120.0 : next.x < line - 120.0) {
+                        unit->setHolding(true);
+                        order.nextDecision = m_stepNo + 200;
+                        continue;
+                    }
+                }
                 const double ndx = next.x - unit->position().x;
                 const double ndy = next.y - unit->position().y;
                 if (std::sqrt(ndx * ndx + ndy * ndy) > 40.0) {
@@ -889,12 +954,6 @@ void StepRunner::aiSpendCash() {
         const char *type;
         const char *model;
     };
-    static const Buy kPriority[] = {
-        {"tank", "medium"},   // 200：主力
-        {"atgm", "portable"}, // 90：反装甲
-        {"infantry", "rifle"},// 40：占位
-        {"tank", "heavy"},    // 320：重装
-    };
     static constexpr int kBuyThreshold = 220;
     static constexpr std::size_t kMaxUnitsPerSide = 9;
 
@@ -919,17 +978,70 @@ void StepRunner::aiSpendCash() {
             continue;
         }
         // 家里的采矿车没了就先补车：没车就没有现金流，补兵也白搭。
+        // 其次是补给车——弹药打空要回基地，有车能省一趟路。
         int minerCount = 0;
+        int supplyCount = 0;
         for (const auto &u : m_units) {
-            if (u->isAlive() && u->side() == side && u->spec().type == QLatin1String("miner")) {
+            if (!u->isAlive() || u->side() != side) {
+                continue;
+            }
+            if (u->spec().type == QLatin1String("miner")) {
                 ++minerCount;
+            } else if (u->spec().type == QLatin1String("supply")) {
+                ++supplyCount;
             }
         }
-        const Buy minerPick{"miner", "standard"};
-        const Buy &pick = minerCount == 0
-                              ? minerPick
-                              : kPriority[std::size_t(m_stepNo / 200)
-                                           % (sizeof(kPriority) / sizeof(kPriority[0]))];
+
+        // 再看对面是什么构成，按克制关系下单，而不是永远买同一辆车。
+        int foeArmor = 0;
+        int foeSoft = 0;
+        int foeAir = 0;
+        int ownAntiAir = 0;
+        for (const auto &u : m_units) {
+            if (!u->isAlive()) {
+                continue;
+            }
+            const QString &type = u->spec().type;
+            if (u->side() == side) {
+                if (type == QLatin1String("antiair")) {
+                    ++ownAntiAir;
+                }
+                continue;
+            }
+            if (type == QLatin1String("tank") || type == QLatin1String("armor")
+                || type == QLatin1String("antiair")) {
+                ++foeArmor;
+            } else if (type == QLatin1String("infantry") || type == QLatin1String("atgm")
+                       || type == QLatin1String("engineer")) {
+                ++foeSoft;
+            } else if (type == QLatin1String("aircraft")) {
+                ++foeAir;
+            }
+        }
+
+        Buy pick;
+        if (minerCount == 0) {
+            pick = Buy{"miner", "standard"};
+        } else if (supplyCount == 0 && count >= 5) {
+            pick = Buy{"supply", "truck"};
+        } else if (foeAir > 0 && ownAntiAir == 0) {
+            pick = Buy{"antiair", "spaag"};     // 对面有飞机而自己没防空，先补防空
+        } else if (foeAir > ownAntiAir) {
+            pick = Buy{"antiair", "portable"};
+        } else if (foeArmor * 2 > foeArmor + foeSoft) {
+            pick = Buy{"atgm", "vehicle"};      // 装甲多就上反坦克车
+        } else if (foeSoft * 2 > foeArmor + foeSoft) {
+            pick = Buy{"artillery", "light"};   // 步兵多就用面杀伤
+        } else {
+            static const Buy kRotation[] = {
+                Buy{"tank", "medium"},
+                Buy{"atgm", "portable"},
+                Buy{"tank", "heavy"},
+                Buy{"infantry", "rifle"},
+            };
+            pick = kRotation[std::size_t(m_stepNo / 200)
+                             % (sizeof(kRotation) / sizeof(kRotation[0]))];
+        }
         const ModelSpec *spec = WeaponRegistry::instance().find(QLatin1String(pick.type), QLatin1String(pick.model));
         if (spec == nullptr || m_cash[s] < double(spec->cost)) {
             continue;
@@ -1101,6 +1213,12 @@ void StepRunner::phaseTarget() {
             u->setTargetId(QString());
             continue;
         }
+        // 正在脱战的单位不再重新锁敌，否则 phaseTarget 每次都会把它钉回原地对射
+        auto orderIt = m_ai.constFind(u->id());
+        if (orderIt != m_ai.constEnd() && orderIt->retreating) {
+            u->setTargetId(QString());
+            continue;
+        }
         // 打空一个基数后按补给周期补满，否则部队几秒哑火，后半场再无交火。
         // 弹药只在本方基地圈内或补给车旁边补满（见 resupplyPass）。
         if (u->ammo() <= 0) {
@@ -1158,7 +1276,7 @@ void StepRunner::phaseTarget() {
                     candidates.append(candidate);
                 }
             }
-            target = TargetSelector::nearest(*u, candidates, m_field, *m_visibility);
+            target = TargetSelector::smart(*u, candidates, m_field, *m_visibility);
         }
 
         u->setTargetId(target != nullptr ? target->id() : QString());
@@ -1306,6 +1424,9 @@ Snapshot StepRunner::snapshot() const {
             continue;
         }
         UnitSnapshot us = u->snapshot();
+        us.hasMoveTo = u->hasMoveTo();
+        us.moveToX = u->moveToPoint().x;
+        us.moveToY = u->moveToPoint().y;
         if (!us.targetId.isEmpty()) {
             for (const std::unique_ptr<Unit> &t : m_units) {
                 if (t->id() == us.targetId) {

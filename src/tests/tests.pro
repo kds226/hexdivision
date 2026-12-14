@@ -23,6 +23,7 @@ CONFIG(debug, debug|release) {
 }
 
 HEADERS += \
+    tst_ai.h \
     tst_battlefield.h \
     tst_combat.h \
     tst_command.h \
@@ -43,6 +44,7 @@ HEADERS += \
 
 SOURCES += \
     main_tests.cpp \
+    tst_ai.cpp \
     tst_battlefield.cpp \
     tst_combat.cpp \
     tst_command.cpp \

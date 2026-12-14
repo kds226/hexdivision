@@ -101,12 +101,16 @@ public:
     void setSupplyRadius(double radius) { m_supplyRadius = radius; }
     double supplyRadius() const { return m_supplyRadius; }
 
+    // 直接把伤害记到某个单元头上。给想定脚本和回归测试摆初始伤亡用。
+    bool damageUnit(const QString &unitId, int amount);
+
 private:
     void buildUnits(const LoadResult &script);
     // 按当前战场与单元取舍现金：每步调用，累加矿场产出的零头。
     void accrueIncome();
     // AI 攒够钱就补兵，让矿场收入变成战力。
     void aiSpendCash();
+
     // 在一局进行中把一个新单元投放到战场上。
     Unit *spawnUnit(Side side, const QString &type, const QString &model,
                     const Vec2 &pos, double heading, const QString &unitId);
@@ -127,6 +131,7 @@ private:
         double fy = 0.0;
         bool scoutDone = false;
         bool playerControlled = false;
+        bool retreating = false;   // 残血脱战回基地，补满再归队
         int nextDecision = 0;
     };
     void setupAi();

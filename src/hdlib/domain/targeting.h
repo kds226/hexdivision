@@ -36,4 +36,12 @@ public:
     // 返回射程内最近的可见敌方单元；没有合格目标时返回 nullptr。
     static Unit *nearest(Unit &self, const QVector<Unit *> &all, const Battlefield &field,
                          const Visibility &visibility);
+
+    // 战术打分版：同样只考虑射程内可见可交战的敌人，但按「距离 + 兵种克制 +
+    // 目标价值 + 是否残血」综合排序，分低者优先。目标相同分时取编号小者。
+    static Unit *smart(Unit &self, const QVector<Unit *> &all, const Battlefield &field,
+                       const Visibility &visibility);
+
+    // 单个候选的打分（距离项由调用方决定是否加入），供测试与调试查看。
+    static double score(Unit &self, const Unit &candidate, double distance);
 };

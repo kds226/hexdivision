@@ -26,6 +26,9 @@ struct UnitSnapshot {
     double targetX = 0.0;    // 目标位置；即使目标不在快照里也保留
     double targetY = 0.0;
     bool hasTargetPos = false;
+    double moveToX = 0.0;    // AI 当前下达的行进点，观战与回归测试都要用
+    double moveToY = 0.0;
+    bool hasMoveTo = false;
     UnitState state = UnitState::Waiting;
     DeathCause deathCause = DeathCause::None;
     int spawnStep = 0;

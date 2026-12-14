@@ -61,6 +61,7 @@ public:
     void disconnectNet();
     void replayLast();
     void autoDeploy();
+    void startDebugMode();
     void selectFirstUnit();
     void onBoxSelect(const QStringList &ids);
     void focusCameraAt(double domainX, double domainY);

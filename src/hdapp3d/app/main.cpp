@@ -36,7 +36,7 @@ int main(int argc,char**argv){
         if (args[i]=="--deploydemo" || args[i]=="--deployauto" || args[i]=="--menushot" || args[i]=="--clicktest" || args[i].startsWith("--steps")
             || args[i]=="--replay" || args[i]=="--combatdemo" || args[i]=="--host" || args[i]=="--join"
             || args[i]=="--skipcover" || args[i]=="--reinforcedebug" || args[i]=="--flowtest"
-            || args[i]=="--camera" || args[i].startsWith("--seq")
+            || args[i]=="--camera" || args[i].startsWith("--seq") || args[i]=="--debug"
             || args[i]=="--nethost" || args[i]=="--netjoin" || args[i]=="--netlobby") skipCover = true;
     }
 
@@ -60,7 +60,6 @@ int main(int argc,char**argv){
         cover->show();
         cover->raise();
         QObject::connect(cover, &CoverWindow::modeChosen, [cover, w](CoverWindow::Mode mode){
-            if (mode == CoverWindow::Mode::Ai) return;
             if (mode == CoverWindow::Mode::Net) {
                 w->showNetLobby();
                 cover->raise();
@@ -76,6 +75,9 @@ int main(int argc,char**argv){
             QObject::connect(anim, &QPropertyAnimation::finished, cover, [cover, w, mode]{
                 cover->hide();
                 cover->setGraphicsEffect(nullptr);
+                if (mode == CoverWindow::Mode::Debug) {
+                    w->startDebugMode();
+                }
                 w->setFocus();
             });
             anim->start(QPropertyAnimation::DeleteWhenStopped);
@@ -93,6 +95,7 @@ int main(int argc,char**argv){
         w->show();
     }
     for (int i=1;i<args.size();++i) {
+        if (args[i]=="--debug") w->startDebugMode();
         if (args[i]=="--deploydemo") w->demoDeploy();
         if (args[i]=="--deployauto") w->autoDeploy();
         if (args[i]=="--deploystart") w->startDeployRun();

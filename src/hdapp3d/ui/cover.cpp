@@ -16,7 +16,7 @@
 #include <cmath>
 
 namespace {
-constexpr int kCardCount = 2;
+constexpr int kCardCount = 3;
 
 struct CardDef {
     const char *index;
@@ -29,8 +29,9 @@ struct CardDef {
 };
 
 const CardDef kCards[kCardCount] = {
-    {"01", "CAMPAIGN", "开始推演", "选阵营 · 摆兵 · 实时推演", "调试模式 / READY", true, CoverWindow::Mode::Single},
+    {"01", "CAMPAIGN", "单人模式", "选阵营 · 摆兵 · 实时推演", "单机 / READY", true, CoverWindow::Mode::Single},
     {"02", "MULTIPLAYER", "联机对战", "两台机器开房 / 加入，同步推演", "联机 / LAN", true, CoverWindow::Mode::Net},
+    {"03", "DEBUG", "调试模式", "全兵种自动生成 · 直接开战", "调试 / SANDBOX", true, CoverWindow::Mode::Debug},
 };
 
 QColor gold() { return QColor(226, 188, 118); }
@@ -85,10 +86,10 @@ void CoverWindow::layoutCards()
 {
     const int margin = qMax(46, int(width() * 0.062));
     const int cardW = qMin(438, int(width() * 0.37));
-    const int cardH = qBound(108, int(height() * 0.152), 136);
-    const int gap = 16;
+    const int cardH = qBound(96, int(height() * 0.128), 118);
+    const int gap = 12;
     const int x = width() - margin - cardW;
-    const int y = qMax(int(height() * 0.40), 292);
+    const int y = qMax(int(height() * 0.34), 252);
     for (int i = 0; i < kCardCount; ++i) {
         m_cardRect[i] = QRect(x, y + i * (cardH + gap), cardW, cardH);
     }
@@ -586,7 +587,6 @@ void CoverWindow::drawTransition(QPainter &p)
 void CoverWindow::beginEnter(Mode mode)
 {
     if (m_leaving) return;
-    if (mode == Mode::Ai) return;
     m_leaving = true;
     m_leaveMode = mode;
     m_leaveT = 0.0;
@@ -600,7 +600,5 @@ void CoverWindow::choose(Mode mode)
         emit modeChosen(mode);
         return;
     }
-    m_hint = QString::fromUtf8("联网对战还在开发中，先用调试模式");
-    m_hintLife = 2.4;
-    update();
+    beginEnter(mode);
 }

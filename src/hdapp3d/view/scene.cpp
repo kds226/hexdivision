@@ -4013,14 +4013,14 @@ private:
 
     float sightOfModel(int model) const {
         switch (model) {
-        case 5: return 280.0f;   // 雷达：探测距离远
+        case 5: return 200.0f;   // 雷达：已压小探测距离
         case 8: return 140.0f;   // 有人机
         case 9: return 150.0f;   // 无人机：探测范围小，但不受地形限制
         case 3: return 300.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
         case 2: return 130.0f;   // 自行火炮
         case 6:
         case 7: return 62.0f;    // 步兵
-        case 10: return 500.0f;  // 固定火箭炮
+        case 10: return 0.0f;    // 固定火箭炮没有视野，只能靠队友提供目标
         default: return 78.0f;
         }
     }
@@ -5122,9 +5122,12 @@ int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("radar")) return 5;
     if (type == QLatin1String("infantry")) return 6;
     // 采矿车借用工程车辆的模型
-    if (type == QLatin1String("engineer") || type == QLatin1String("miner")
-        || type == QLatin1String("supply")) {
-        return 7;   // 补给车先复用工程车/采矿车的模型
+    // 采矿车、补给车用装甲车/卡车体，不再做成步兵
+    if (type == QLatin1String("miner") || type == QLatin1String("supply")) {
+        return 1;
+    }
+    if (type == QLatin1String("engineer")) {
+        return 7;
     }
     if (type == QLatin1String("aircraft")) return modelName == QLatin1String("uav") ? 9 : 8;
     return 1;

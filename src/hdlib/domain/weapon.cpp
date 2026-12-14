@@ -77,7 +77,7 @@ const ModelSpec *specTable() {
 
         // 固定火箭炮：四发一轮、射程覆盖大半战场，只能手动指定目标。
         {QStringLiteral("artillery"), QStringLiteral("rocket"),
-         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 3000.0, 4, 700.0,
+         QString::fromUtf8("固定火箭炮"), 320, 120, 0.0, 60, 8, 3000.0, 4, 0.0,
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),
@@ -111,13 +111,13 @@ const ModelSpec *specTable() {
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("radar"), QStringLiteral("short"),
-         QString::fromUtf8("近程雷达"), 100, 50, 1.5, 0, 3, 0.0, 0, 400.0,
+         QString::fromUtf8("近程雷达"), 100, 50, 1.5, 0, 3, 0.0, 0, 180.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("medium"),
-         QString::fromUtf8("中程雷达"), 180, 70, 1.2, 0, 4, 0.0, 0, 550.0,
+         QString::fromUtf8("中程雷达"), 180, 70, 1.2, 0, 4, 0.0, 0, 230.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("long"),
-         QString::fromUtf8("远程雷达"), 280, 90, 1.0, 0, 5, 0.0, 0, 700.0,
+         QString::fromUtf8("远程雷达"), 280, 90, 1.0, 0, 5, 0.0, 0, 280.0,
          AttackKind::None, UnitDomain::Ground},
 
         {QStringLiteral("aircraft"), QStringLiteral("attacker"),

@@ -12,6 +12,21 @@
 #include "domain/geometry.h"
 #include "sim/crowdprobe.h"
 
+namespace {
+// 与场景雾层一致的目视半径：固定火箭炮为 0，雷达已压小，其他按原版模型。
+double observerSight(const ModelSpec &spec)
+{
+    if (spec.type == QLatin1String("artillery") && spec.model == QLatin1String("rocket")) return 0.0;
+    if (spec.type == QLatin1String("radar")) return 200.0;
+    if (spec.type == QLatin1String("aircraft")) return spec.model == QLatin1String("uav") ? 150.0 : 140.0;
+    if (spec.type == QLatin1String("missile")) return 300.0;
+    if (spec.type == QLatin1String("artillery")) return 130.0;
+    if (spec.type == QLatin1String("infantry") || spec.type == QLatin1String("miner")
+        || spec.type == QLatin1String("supply") || spec.type == QLatin1String("engineer")) return 62.0;
+    return 78.0;
+}
+}
+
 StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
     : m_field(std::move(field)),
       m_log(log),
@@ -178,6 +193,11 @@ StepRunner::ReinforcementResult StepRunner::requestReinforcement(Side side,
     }
     if (!m_field.isInOwnHalf(side, pos)) {
         result.reason = QString::fromUtf8("只能投放到本方半场");
+        return result;
+    }
+    if (spec->type == QLatin1String("artillery") && spec->model == QLatin1String("rocket")
+        && !m_field.inOwnBase(side, pos)) {
+        result.reason = QString::fromUtf8("固定火箭炮只能部署在基地");
         return result;
     }
     if (m_field.blocked(pos)) {
@@ -498,6 +518,11 @@ void StepRunner::resupplyPass()
             continue;
         }
         if (u->spec().maxAmmo <= 0 || u->ammo() >= u->maxAmmo()) {
+            continue;
+        }
+        // 固定火箭炮不补弹：4 发打完就结束，不能靠基地/补给车无限打击。
+        if (u->spec().type == QLatin1String("artillery")
+            && u->spec().model == QLatin1String("rocket")) {
             continue;
         }
         bool supplied = m_field.inOwnBase(u->side(), u->position());
@@ -1208,6 +1233,20 @@ void StepRunner::phaseTarget() {
         }
     }
 
+    // 队友目视到的目标：固定火箭炮必须由其他友军提供目标，自己 0 视野。
+    QSet<QString> spotted[2];
+    for (const std::unique_ptr<Unit> &target : m_units) {
+        if (!target->isAlive()) continue;
+        for (const std::unique_ptr<Unit> &observer : m_units) {
+            if (!observer->isAlive() || observer->side() == target->side()) continue;
+            const double r = observerSight(observer->spec());
+            if (r <= 0.0) continue;
+            if (geometry::withinRange(observer->position(), target->position(), r)) {
+                spotted[sideIndex(observer->side())].insert(target->id());
+            }
+        }
+    }
+
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive()) {
             continue;
@@ -1244,7 +1283,9 @@ void StepRunner::phaseTarget() {
                 (!m_field.inDenseForest(picked->position()) ||
                  forestDetected[sideIndex(u->side())].contains(picked->id())) &&
                 (!u->weapon()->requiresLineOfSight() ||
-                 !m_field.blockedSegment(u->position(), picked->position()));
+                 !m_field.blockedSegment(u->position(), picked->position())) &&
+                (!u->weapon()->spec().manualTarget ||
+                 spotted[sideIndex(u->side())].contains(picked->id()));
             if (usable) {
                 target = picked;
             } else {

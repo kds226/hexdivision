@@ -14,11 +14,11 @@ class QResizeEvent;
 class QEvent;
 
 // 封面：战场实景底图 + 战术扫描动画 + 模式卡片。
-// 当前开放「调试模式」（内部即人机对战），联网对战显示为开发中。
+// 三个独立入口：单人模式、联机对战、调试模式。
 class CoverWindow : public QWidget {
     Q_OBJECT
 public:
-    enum class Mode { Ai, Single, Net };
+    enum class Mode { Single, Net, Debug };
     explicit CoverWindow(QWidget *parent = nullptr);
 
 signals:
@@ -56,7 +56,7 @@ private:
     qreal m_time = 0.0;
     int m_hover = -1;
     QPointF m_mouse;
-    QRect m_cardRect[2];
+    QRect m_cardRect[3];
     QString m_hint;
     qreal m_hintLife = 0.0;
     bool m_leaving = false;

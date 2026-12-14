@@ -1061,6 +1061,8 @@ void MainWindow::refreshDeployCells() {
                 ? (m_depSide == Side::Blue ? bx >= kHalfLine : bx < kHalfLine)
                 : inDeployCorner(m_depSide, bx, by);
             if (!inZone) continue;
+            if (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket")
+                && !m_field.inOwnBase(m_depSide, Vec2{bx,by})) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(domainToWorld(bx,by));
         }
@@ -1097,9 +1099,11 @@ void MainWindow::autoDeploy() {
     static const P ps[] = {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-        {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"}
+        {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
+        {"miner","standard"}, {"supply","truck"}
     };
     std::vector<QVector3D> cells;
+    std::vector<QVector3D> baseCells;
     for (int gx=0; gx<kGridCount; ++gx) {
         const double bx=gx*kGridStep+20.0;
         for (int gz=0; gz<kGridCount; ++gz) {
@@ -1107,6 +1111,7 @@ void MainWindow::autoDeploy() {
             if (!inDeployCorner(m_depSide, bx, by)) continue;
             if (m_field.blocked(Vec2{bx,by})) continue;
             cells.push_back(domainToWorld(bx,by));
+            if (m_field.inOwnBase(m_depSide, Vec2{bx,by})) baseCells.push_back(domainToWorld(bx,by));
         }
     }
     // 只重置当前部署方，另一方的部署与预算保持不动
@@ -1123,7 +1128,10 @@ void MainWindow::autoDeploy() {
         const ModelSpec *spec=WeaponRegistry::instance().find(ty,mo);
         const int price=spec?spec->cost:0;
         if (price>budgetLeft()) continue;
-        const QVector3D c=cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
+        const bool fixedRocket = (ty==QLatin1String("artillery") && mo==QLatin1String("rocket"));
+        const QVector3D c = (fixedRocket && !baseCells.empty())
+            ? baseCells.front()
+            : cells[(size_t(i)*cells.size()/size_t(want))%cells.size()];
         const Vec2 dp=worldToDomain(c); double bx=dp.x, by=dp.y;
         m_deps.push_back({ty,mo,bx,by,spec?spec->maxSpeed:2.0,price,s});
         budgetLeft()-=price;
@@ -1337,13 +1345,17 @@ void MainWindow::updateDeployHint() {
         const QStringList types={"tank","armor","artillery","infantry","atgm","radar","aircraft","miner","supply"};
         const int idx=qMax(0,types.indexOf(m_selType));
         const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
+        const bool fixedRocket = (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket"));
+        const QString rocketTip = fixedRocket
+            ? QString::fromUtf8("\n固定火箭炮只能部署在基地圈内；无视野、4 发打完不补弹，靠队友点亮目标")
+            : QString();
         if (m_reinforce) {
             const int cash = (m_depSide==Side::Red) ? m_snap.redCash : m_snap.blueCash;
             m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
-                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash));
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(cash) + rocketTip);
         } else {
             m_deployHint->setText(QString::fromUtf8("部署模式　当前：%1　兵种：%2（%3）　剩余预算 %4\n在%1部署区（红方左上、蓝方右下）的绿色网格内点击放置，右键删除；放好后点「开战」")
-                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()));
+                .arg(sideName).arg(names.value(idx)).arg(m_selCost).arg(budgetLeft()) + rocketTip);
         }
         m_deployHint->adjustSize();
     }
@@ -1359,6 +1371,11 @@ void MainWindow::onGroundClick(const QVector3D &g) {
         const bool inZone = m_reinforce
             ? (rightHalf ? (bx >= kHalfLine) : (bx < kHalfLine))
             : inDeployCorner(m_depSide, bx, by);
+        if (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket")
+            && !m_field.inOwnBase(m_depSide, Vec2{bx,by})) {
+            m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>固定火箭炮只能部署在基地圈内</span>"));
+            return;
+        }
         if (!inZone) {
             m_log->append(QString::fromUtf8("<span style='color:#e06a5a'>只能放在%1</span>")
                 .arg(m_reinforce
@@ -1519,6 +1536,32 @@ void MainWindow::exportDeploy() {
                           .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Red; }))
                           .arg(std::count_if(m_deps.begin(), m_deps.end(), [](const Dep &d){ return d.side==Side::Blue; })));
     }
+
+void MainWindow::startDebugMode() {
+    // 调试模式：双方都自动生成完整兵种，直接开战并开全图视野，用于讲解/排障。
+    if (!m_gl) return;
+    m_sideChosen = true;
+    m_deploy = false;
+    m_gl->setDeployMode(false);
+    m_depSide = Side::Red;
+    m_gl->setViewSide(Side::Red);
+    autoDeploy();
+    m_depSide = Side::Blue;
+    autoDeploy();
+    m_depSide = Side::Red;
+    m_gl->setViewSide(Side::Red);
+    startDeployRun();
+    if (m_runner) {
+        m_runner->setMaxSteps(m_maxSteps);
+    }
+    setGodView();
+    m_gl->focusAt(domainToWorld(1000.0, 1000.0));
+    m_gl->setCameraZoom(130.0f);
+    if (m_log) {
+        m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>调试模式：双方全兵种已自动生成，直接开战</span>"));
+    }
+    refresh();
+}
 
 void MainWindow::startDeployRun() {
         if (m_deps.empty()) {

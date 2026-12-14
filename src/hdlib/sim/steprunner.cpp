@@ -18,6 +18,34 @@ double observerSight(const ModelSpec &spec)
 {
     return spec.sight;
 }
+
+// 抛物线弹药（自行炮/导弹/固定火箭炮/反坦克与防空导弹）落地才结算伤害。
+bool delayedImpact(const ModelSpec &spec)
+{
+    return spec.kind == AttackKind::Indirect
+           || spec.type == QLatin1String("atgm")
+           || spec.type == QLatin1String("antiair");
+}
+
+// 与渲染层的飞行时间大致对齐：世界距离 = 领域距离 × 0.3；步频 4 步/秒。
+int impactDelaySteps(const ModelSpec &spec, double distance)
+{
+    double speed = 300.0, minFlight = 0.55, maxFlight = 1.2;
+    if (spec.type == QLatin1String("artillery")) {
+        if (spec.model == QLatin1String("rocket")) {
+            speed = 150.0; minFlight = 2.6; maxFlight = 5.0;
+        } else {
+            speed = 260.0; minFlight = 1.1; maxFlight = 2.1;
+        }
+    } else if (spec.type == QLatin1String("missile")) {
+        speed = 300.0; minFlight = 1.3; maxFlight = 2.4;
+    } else if (spec.type == QLatin1String("atgm") || spec.type == QLatin1String("antiair")) {
+        speed = 300.0; minFlight = 0.55; maxFlight = 1.2;
+    }
+    const double worldDist = distance * 0.3;
+    const double flight = qBound(minFlight, worldDist / speed, maxFlight);
+    return qMax(1, int(std::ceil(flight * 4.0)));
+}
 }
 
 StepRunner::StepRunner(Battlefield field, const LoadResult &script, Log *log)
@@ -275,6 +303,7 @@ void StepRunner::reset() {
     m_state = RunState::Idle;
     m_rng.seed(m_seed);
     m_pending.clear();
+    m_pendingStrikes.clear();
     m_receipts.clear();
     m_cash[0] = m_startingCash[0];
     m_cash[1] = m_startingCash[1];
@@ -1238,6 +1267,7 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
+    applyPendingStrikes();   // 之前发射的导弹/火箭/炮弹在此刻落地结算
     resupplyPass();   // 进基地圈/靠近补给车就补满，早于索敌开火
 
     // 收入按推进后的位置结算：开进矿场当步就算，开出当步就断
@@ -1516,6 +1546,29 @@ void StepRunner::phaseResolve() {
             continue;
         }
 
+        if (delayedImpact(u->spec())) {
+            // 发射时只扣弹药、记开火；伤害等落点步再算，避免“一发射目标就暴毙”。
+            u->consumeAmmo();
+            u->noteFired(m_stepNo, u->spec().fireInterval());
+            PendingStrike strike;
+            strike.attackerId = u->id();
+            strike.targetId = target->id();
+            strike.attackerSide = u->side();
+            strike.attackerSpec = u->spec();
+            strike.attackerPos = u->position();
+            strike.impactStep = m_stepNo + impactDelaySteps(u->spec(), req.distance);
+            strike.randomFactor = ctx.randomFactor;
+            m_pendingStrikes.push_back(strike);
+            if (m_log != nullptr) {
+                m_log->debug(QStringLiteral("combat"),
+                             QString::fromUtf8("%1 向 %2 发射，弹药 %3/%4，预计第 %5 步命中")
+                                 .arg(u->id(), target->id())
+                                 .arg(u->ammo()).arg(u->maxAmmo())
+                                 .arg(strike.impactStep));
+            }
+            continue;
+        }
+
         const Damage damage = CombatResolver::resolve(*u, *target, m_chain, ctx);
         u->noteFired(m_stepNo, u->spec().fireInterval());
 
@@ -1526,6 +1579,68 @@ void StepRunner::phaseResolve() {
                              .arg(damage.attackerStrength)
                              .arg(damage.defenderStrength)
                              .arg(damage.value));
+        }
+    }
+}
+
+// 第四段之后：让已经飞到的导弹/火箭/炮弹落地，在命中时点重新裁决伤害。
+void StepRunner::applyPendingStrikes()
+{
+    for (int i = 0; i < m_pendingStrikes.size();) {
+        const PendingStrike strike = m_pendingStrikes.at(i);
+        if (m_stepNo < strike.impactStep) {
+            ++i;
+            continue;
+        }
+        m_pendingStrikes.removeAt(i);
+
+        Unit *target = findUnit(strike.targetId);
+        if (target == nullptr || !target->isAlive()) {
+            if (m_log != nullptr) {
+                m_log->debug(QStringLiteral("combat"),
+                             QString::fromUtf8("第 %1 步：%2 的弹药命中时目标已不存在，落空")
+                                 .arg(m_stepNo).arg(strike.attackerId));
+            }
+            continue;
+        }
+        Unit *attacker = findUnit(strike.attackerId);
+
+        CombatContext ctx;
+        ctx.attackerType = strike.attackerSpec.type;
+        ctx.defenderType = target->spec().type;
+        ctx.attackerHpLossPercent = 100;
+        if (attacker != nullptr && attacker->isAlive() && attacker->maxHp() > 0) {
+            ctx.attackerHpLossPercent =
+                (attacker->maxHp() - attacker->currentHp()) * 100 / attacker->maxHp();
+        }
+        ctx.defenderHpLossPercent = target->maxHp() > 0
+            ? (target->maxHp() - target->currentHp()) * 100 / target->maxHp() : 0;
+        ctx.randomFactor = strike.randomFactor;
+        const Vec2 attackerPos = (attacker != nullptr && attacker->isAlive())
+            ? attacker->position() : strike.attackerPos;
+        ctx.attackerJammed = m_field.jammedAt(strike.attackerSide, attackerPos);
+        ctx.defenderInFortification =
+            m_field.fortificationBonus(target->side(), target->position()) > 0;
+        int flank = 0;
+        for (const std::unique_ptr<Unit> &candidate : m_units) {
+            if (!candidate->isAlive() || candidate->side() != strike.attackerSide
+                || candidate->id() == strike.attackerId) {
+                continue;
+            }
+            if (geometry::withinRange(candidate->position(), target->position(), 100.0)) {
+                ++flank;
+            }
+        }
+        ctx.flankCount = flank;
+
+        const Damage damage = CombatResolver::compute(strike.attackerSpec, target->spec(),
+                                                      m_chain, ctx, target->currentHp());
+        target->applyDamage(damage.value);
+        if (m_log != nullptr) {
+            m_log->debug(QStringLiteral("combat"),
+                         QString::fromUtf8("第 %1 步：%2 的延迟弹命中 %3，伤害 %4（剩余 %5/%6）")
+                             .arg(m_stepNo).arg(strike.attackerId).arg(target->id())
+                             .arg(damage.value).arg(target->currentHp()).arg(target->maxHp()));
         }
     }
 }

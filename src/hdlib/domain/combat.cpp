@@ -155,16 +155,10 @@ const ModifierChain &ModifierChain::standard() {
 
 // ===== 裁决 =====
 
-Damage CombatResolver::resolve(Unit &attacker, Unit &defender, const ModifierChain &chain,
-                               const CombatContext &ctx) {
+Damage CombatResolver::compute(const ModelSpec &attackerSpec, const ModelSpec &defenderSpec,
+                               const ModifierChain &chain, const CombatContext &ctx,
+                               int defenderHp) {
     Damage result;
-    if (!attacker.canFire() || !defender.isAlive()) {
-        return result;
-    }
-
-    const ModelSpec &attackerSpec = attacker.spec();
-    const ModelSpec &defenderSpec = defender.spec();
-
     result.baseDamage = attackerSpec.attack;
     result.attackerStrength = attackerSpec.attack + chain.attackerTotal(ctx);
     result.defenderStrength = defenderSpec.defense + chain.defenderTotal(ctx);
@@ -179,12 +173,22 @@ Damage CombatResolver::resolve(Unit &attacker, Unit &defender, const ModifierCha
     if (value < 0) {
         value = 0;
     }
-    if (value > defender.currentHp()) {
-        value = defender.currentHp();
+    if (value > defenderHp) {
+        value = defenderHp;
+    }
+    result.value = value;
+    return result;
+}
+
+Damage CombatResolver::resolve(Unit &attacker, Unit &defender, const ModifierChain &chain,
+                               const CombatContext &ctx) {
+    Damage result;
+    if (!attacker.canFire() || !defender.isAlive()) {
+        return result;
     }
 
+    result = compute(attacker.spec(), defender.spec(), chain, ctx, defender.currentHp());
     attacker.consumeAmmo();
-    defender.applyDamage(value);
-    result.value = value;
+    defender.applyDamage(result.value);
     return result;
 }

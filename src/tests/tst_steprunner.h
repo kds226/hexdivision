@@ -12,6 +12,7 @@ private slots:
     void spawnsAtScriptedStep();
     void unitsAdvanceEachStep();
     void engagesAndDamages();
+    void delayedRocketDamageOnImpact();
     void stopsFiringWithoutAmmo();
     void finishesWhenOneSideEliminated();
     void resetRestoresInitialState();

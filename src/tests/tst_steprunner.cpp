@@ -174,6 +174,72 @@ void TestStepRunner::engagesAndDamages() {
     QVERIFY(damaged || s.redAlive + s.blueAlive <= 1 || s.units.size() < 2);
 }
 
+// 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。
+void TestStepRunner::delayedRocketDamageOnImpact() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red",  "type": "artillery", "model": "rocket", "x": 300,  "y": 300, "heading": 0},
+        {"side": "red",  "type": "radar",     "model": "short",  "x": 1000, "y": 600, "heading": 0},
+        {"side": "blue", "type": "tank",      "model": "medium", "x": 1080, "y": 600, "heading": 180}
+      ]
+    })");
+    QVERIFY(script.ok);
+
+    StepRunner runner(field(), script);
+    runner.setAiEnabled(false);
+    runner.setSeed(7);
+
+    QString rocketId, tankId;
+    int tankMaxHp = 0;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.type == QLatin1String("artillery") && u.model == QLatin1String("rocket")) {
+            rocketId = u.id;
+        } else if (u.type == QLatin1String("tank")) {
+            tankId = u.id;
+            tankMaxHp = u.maxHp;
+        }
+    }
+    QVERIFY(!rocketId.isEmpty());
+    QVERIFY(!tankId.isEmpty());
+
+    // 固定火箭炮只打玩家指定目标；由前排雷达点亮蓝方坦克。
+    Command cmd;
+    cmd.id = QStringLiteral("t-delay-1");
+    cmd.side = Side::Red;
+    cmd.unitId = rocketId;
+    cmd.type = CmdType::SetTarget;
+    cmd.targetId = tankId;
+    runner.submit(cmd);
+
+    auto find = [&runner](const QString &id, UnitSnapshot *out) {
+        for (const UnitSnapshot &u : runner.snapshot().units) {
+            if (u.id == id) { *out = u; return true; }
+        }
+        return false;
+    };
+
+    // 第 1 步：火箭出膛；目标此时必须满血，不能一发射就暴毙。
+    runner.step();
+    UnitSnapshot rocket, tank;
+    QVERIFY(find(rocketId, &rocket));
+    QVERIFY(find(tankId, &tank));
+    QCOMPARE(rocket.ammo, 3);
+    QCOMPARE(tank.hp, tankMaxHp);
+
+    // 飞行 2.6 秒≈11 步，命中步是第 12 步；前 11 步目标都应保持满血。
+    for (int i = 0; i < 10; ++i) {
+        runner.step();
+    }
+    QVERIFY(find(tankId, &tank));
+    QCOMPARE(tank.hp, tankMaxHp);
+
+    // 命中步结算伤害（固定火箭炮打中型坦克伤害足以击毁；阵亡后快照不再包含它）。
+    runner.step();
+    const bool stillAlive = find(tankId, &tank);
+    QVERIFY2(!stillAlive || tank.hp < tankMaxHp, "命中步之后目标仍未掉血，延迟伤害没有落地");
+}
+
 // 弹药耗尽的单元不再攻击。
 void TestStepRunner::stopsFiringWithoutAmmo() {
     const LoadResult script = scriptFrom(R"({

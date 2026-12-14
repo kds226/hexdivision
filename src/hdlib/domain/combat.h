@@ -113,4 +113,7 @@ public:
     // 攻方无法开火时返回全零结果，不扣弹药也不扣血。
     static Damage resolve(Unit &attacker, Unit &defender, const ModifierChain &chain,
                           const CombatContext &ctx);
+    // 只算伤害、不扣弹药不扣血：供延迟命中（导弹/火箭/炮弹落地时）在命中时点重新裁决。
+    static Damage compute(const ModelSpec &attackerSpec, const ModelSpec &defenderSpec,
+                          const ModifierChain &chain, const CombatContext &ctx, int defenderHp);
 };

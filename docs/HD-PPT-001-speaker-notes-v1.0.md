@@ -22,7 +22,7 @@
 
 ## 05  对象模型：类与多态
 
-对象模型分四层：Troops 是抽象基类，fight() 纯虚、析构虚；第二层 Army 和 Airforce 两个军种；第三层是 12 个武器类型；第四层是 33 个具体型号。攻击入口只有一处 weapon->fight(req)，直射、曲射、对空、越障、延迟命中这些差异由虚函数表达，没有按型号写 switch。Unit 持有 Weapon 和状态，型号参数集中在 ModelSpec，WeaponRegistry 按名称创建，unique_ptr 管理生命周期。这样新增型号主要是加类和数据行，不用改推演流程；快照按值传递，接口用 const 引用。
+对象模型分四层：Troops 是抽象基类，fight() 纯虚、析构虚；第二层 Army 和 Airforce 两个军种；第三层是 12 个武器类型；第四层是 33 个具体型号。攻击入口只有一处 weapon->fight(req)，直射、曲射、对空、越障这些差异由虚函数表达，没有按型号写 switch。Unit 持有 Weapon 和状态，型号参数集中在 ModelSpec，WeaponRegistry 按名称创建，unique_ptr 管理生命周期。这样新增型号主要是加类和数据行，不用改推演流程；快照按值传递，接口用 const 引用。
 
 ## 06  行为模型：状态与流程
 

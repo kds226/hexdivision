@@ -132,6 +132,9 @@ private:
     struct AiOrder {
         int role = 1;      // 0=固定，1=前压，2=跟随
         int routeMine = -1; // 三路分工：0/1/2 对应东北角矿、西南角矿、中央矿；-1=自适应
+        Vec2 laneMid{0.0, 0.0}; // 角落矿路线的中途路点：让采矿队沿着黄色指引线走，不先挤中央
+        bool hasLaneMid = false;
+        bool laneMidDone = false;
         Vec2 scout{0.0, 0.0};
         double fx = 1.0;
         double fy = 0.0;

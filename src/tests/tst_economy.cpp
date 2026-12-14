@@ -52,15 +52,15 @@ void TestEconomy::minerSpec() {
     const ModelSpec *miner = WeaponRegistry::instance().find(QStringLiteral("miner"),
                                                              QStringLiteral("standard"));
     QVERIFY(miner != nullptr);
-    QCOMPARE(miner->cost, 140);
+    // 采矿队：固定配发、不占预算，只能采矿，无战斗力，视野极小。
+    QCOMPARE(miner->cost, 0);
     QCOMPARE(miner->maxHp, 110);
     QCOMPARE(miner->maxSpeed, 2.4);
-
-    const ModelSpec *rifle = WeaponRegistry::instance().find(QStringLiteral("infantry"),
-                                                             QStringLiteral("rifle"));
-    QVERIFY(rifle != nullptr);
-    // 攻击力等于一个步枪兵
-    QCOMPARE(miner->attack, rifle->attack);
+    QCOMPARE(miner->attack, 0);
+    QCOMPARE(miner->range, 0.0);
+    QCOMPARE(miner->maxAmmo, 0);
+    QCOMPARE(miner->sight, 80.0);
+    QCOMPARE(miner->kind, AttackKind::None);
 }
 
 // 采矿车停在矿场里，每秒产 4 金，即每步 1 金。

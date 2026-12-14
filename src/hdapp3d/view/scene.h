@@ -45,6 +45,8 @@ public:
     virtual void setUnitsSilent() = 0;
     virtual void setFogEnabled(bool on) = 0;
     virtual bool fogEnabled() const = 0;
+    /// 开局三路指引（己方基地 → 三处矿场）；进入战斗后打开。
+    virtual void setLaneGuide(bool on) = 0;
     /// 渲染层当前是否看得见该单位；战争迷雾下用于隐藏敌人标签。
     virtual bool unitVisibleById(const QString &id) const = 0;
     virtual void setDeployMode(bool on) = 0;

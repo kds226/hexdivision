@@ -549,7 +549,7 @@ void MainWindow::demoDeploy() {
             static const struct { const char *type; const char *model; } kShowcase[] = {
                 {"tank","medium"}, {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
                 {"infantry","rifle"}, {"radar","short"}, {"aircraft","attacker"},
-                {"miner","standard"}, {"supply","truck"}
+                {"supply","truck"}
             };
             const int n = int(sizeof(kShowcase)/sizeof(kShowcase[0]));
             for (int i=0; i<n; ++i) {
@@ -941,7 +941,7 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
     static const Cat cats[] = {
         {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
         {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"},
-        {"miner","采矿"}, {"supply","支援"}
+        {"supply","支援"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
     for (const Cat &c : cats) {
@@ -965,7 +965,6 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
             else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测密林"); }
             else if (ty == QLatin1String("aircraft")) { role = QString::fromUtf8("无人机：不攻击，近距离探测，无视地形"); }
-            else if (ty == QLatin1String("miner")) { role = QString::fromUtf8("采矿车：进矿场按秒产金"); }
             else if (ty == QLatin1String("supply")) { role = QString::fromUtf8("补给车：靠近友军补满弹药，优先找最缺弹的"); }
             a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
             hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
@@ -1116,7 +1115,7 @@ void MainWindow::autoDeploy() {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
         {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
-        {"miner","standard"}, {"miner","standard"}, {"supply","truck"}
+        {"supply","truck"}
     };
     std::vector<QVector3D> cells;
     std::vector<QVector3D> baseCells;
@@ -1357,8 +1356,8 @@ void MainWindow::rebuildDeployView() {
 // 提示条文案：部署模式看剩余预算，增援模式看可用金钱。
 void MainWindow::updateDeployHint() {
     if (m_deployHint) {
-        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("雷达"),QString::fromUtf8("飞机"),QString::fromUtf8("采矿车"),QString::fromUtf8("补给车")};
-        const QStringList types={"tank","armor","artillery","infantry","atgm","radar","aircraft","miner","supply"};
+        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("雷达"),QString::fromUtf8("飞机"),QString::fromUtf8("补给车")};
+        const QStringList types={"tank","armor","artillery","infantry","atgm","radar","aircraft","supply"};
         const int idx=qMax(0,types.indexOf(m_selType));
         const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
         const bool fixedRocket = (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket"));
@@ -1658,6 +1657,24 @@ void MainWindow::startDeployRun() {
                     (s==Side::Red?base.redCost:base.blueCost);
             }
         }
+        // 固定采矿队：每方 3 支，不占预算、不能部署/增援；开局各自去东北角、西南角、中央矿。
+        for (Side s : {Side::Red, Side::Blue}) {
+            const double bx = (s == Side::Red) ? 300.0 : 1700.0;
+            const double by = bx;
+            static const double offs[3][2] = {{-90.0, 24.0}, {44.0, -96.0}, {112.0, 96.0}};
+            for (int k = 0; k < 3; ++k) {
+                ScriptUnit mu;
+                mu.side = s;
+                mu.type = QStringLiteral("miner");
+                mu.model = QStringLiteral("standard");
+                mu.x = qBound(70.0, bx + offs[k][0], 1930.0);
+                mu.y = qBound(70.0, by + offs[k][1], 1930.0);
+                mu.speed = 2.4;
+                mu.heading = (s == Side::Red) ? 0.0 : 180.0;
+                mu.spawnStep = 0;
+                script.units.push_back(mu);
+            }
+        }
         // 手动部署也要过造价校验：与 ScriptLoader 用同一套型号表数字和同一个上限
         const int cap=script.budget;
         if (cap>0 && (script.redCost>cap || script.blueCost>cap)) {
@@ -1687,6 +1704,7 @@ void MainWindow::startDeployRun() {
         m_reinforce=false;
         m_selected.clear();
         m_gl->setFogEnabled(true);
+        m_gl->setLaneGuide(true);
         refresh();
         if (m_deployHint) m_deployHint->hide();
         m_gl->widget()->unsetCursor();

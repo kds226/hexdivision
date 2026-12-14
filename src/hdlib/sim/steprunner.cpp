@@ -174,6 +174,10 @@ StepRunner::ReinforcementResult StepRunner::requestReinforcement(Side side,
         result.reason = QString::fromUtf8("型号不存在：%1/%2").arg(type, model);
         return result;
     }
+    if (spec->type == QLatin1String("miner")) {
+        result.reason = QString::fromUtf8("采矿队由系统固定配发，不能增援");
+        return result;
+    }
     if (cash(side) < spec->cost) {
         result.reason = QString::fromUtf8("金钱不足（需要 %1，现有 %2）")
                             .arg(spec->cost)
@@ -505,6 +509,28 @@ void StepRunner::setupAi()
         order.fx = fx;
         order.fy = fy;
 
+        // 采矿队去角落矿时先走到黄色车道中途点，再折向矿场；避免寻路把红方矿工先带进中央。
+        if (type == QLatin1String("miner")
+            && (order.routeMine == neMine || order.routeMine == swMine)
+            && order.routeMine >= 0 && order.routeMine < mines.size()) {
+            const BaseArea *base = baseOf(u->side());
+            const Vec2 baseC = base != nullptr ? base->center
+                                               : Vec2{u->side() == Side::Red ? 300.0 : m_field.width() - 300.0,
+                                                      u->side() == Side::Red ? 300.0 : m_field.height() - 300.0};
+            const Vec2 endC = mines[order.routeMine].center;
+            const double ddx = endC.x - baseC.x;
+            const double ddy = endC.y - baseC.y;
+            const double dl = std::sqrt(ddx * ddx + ddy * ddy);
+            if (dl > 1.0) {
+                const double bend = (order.routeMine == neMine) ? 0.085 : -0.085;
+                const double ctrlX = (baseC.x + endC.x) * 0.5 + (-ddy / dl) * dl * bend;
+                const double ctrlY = (baseC.y + endC.y) * 0.5 + (ddx / dl) * dl * bend;
+                order.laneMid = Vec2{0.25 * baseC.x + 0.5 * ctrlX + 0.25 * endC.x,
+                                     0.25 * baseC.y + 0.5 * ctrlY + 0.25 * endC.y};
+                order.hasLaneMid = true;
+            }
+        }
+
         m_ai.insert(u->id(), order);
         if (order.role == 0) {
             u->setHolding(true);
@@ -739,9 +765,8 @@ void StepRunner::runAi()
                     break;
                 }
             }
-            if (here >= 0) {
-                // 已经进场就停住：同场有对手时按规则双方都不产钱，不需要来回挪窝，
-                // 否则被对面那辆车一挤就跑出圈，反而变成「一方独占」。
+            if (here >= 0 && (order.routeMine < 0 || here == order.routeMine)) {
+                // 已经到自己的矿就停住；只是路过别的矿（去角落矿的路线会经过中央）不驻留。
                 unit->setHolding(true);
                 continue;
             }
@@ -764,6 +789,17 @@ void StepRunner::runAi()
                         bestScore = score;
                         best = i;
                     }
+                }
+            }
+            if (best >= 0 && best == order.routeMine && order.hasLaneMid && !order.laneMidDone) {
+                if (geometry::withinRange(unit->position(), order.laneMid, 130.0)) {
+                    order.laneMidDone = true;
+                } else {
+                    if (m_stepNo >= order.nextDecision) {
+                        issueNavMove(unit, order.laneMid);
+                        order.nextDecision = m_stepNo + 40;
+                    }
+                    continue;
                 }
             }
             if (best >= 0) {
@@ -1081,17 +1117,13 @@ void StepRunner::aiSpendCash() {
         if (m_stepNo - m_lastBuyStep[s] < kBuyCooldown) {
             continue;
         }
-        // 家里的采矿车没了就先补车：没车就没有现金流，补兵也白搭。
-        // 其次是补给车——弹药打空要回基地，有车能省一趟路。
-        int minerCount = 0;
+        // 采矿队是固定配发的，不参与采买；这里只看补给车。
         int supplyCount = 0;
         for (const auto &u : m_units) {
             if (!u->isAlive() || u->side() != side) {
                 continue;
             }
-            if (u->spec().type == QLatin1String("miner")) {
-                ++minerCount;
-            } else if (u->spec().type == QLatin1String("supply")) {
+            if (u->spec().type == QLatin1String("supply")) {
                 ++supplyCount;
             }
         }
@@ -1124,9 +1156,7 @@ void StepRunner::aiSpendCash() {
         }
 
         Buy pick;
-        if (minerCount == 0) {
-            pick = Buy{"miner", "standard"};
-        } else if (supplyCount == 0 && count >= 5) {
+        if (supplyCount == 0 && count >= 5) {
             pick = Buy{"supply", "truck"};
         } else if (foeAir > 0 && ownAntiAir == 0) {
             pick = Buy{"antiair", "spaag"};     // 对面有飞机而自己没防空，先补防空

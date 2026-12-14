@@ -150,11 +150,10 @@ const ModelSpec *specTable() {
          QString::fromUtf8("筑城兵"), 120, 80, 1.6, 0, 8, 0.0, 0, 120.0,
          AttackKind::None, UnitDomain::Ground},
 
-        // 采矿车：支援单位，火力对齐步枪兵，造价/生命/速度取中型。
-        // 只有在矿场内才能产出资源，具体结算在 StepRunner。
+        // 采矿队：开局固定配发、不占预算、不能部署/增援；只能采矿，无战斗力，视野极小。
         {QStringLiteral("miner"), QStringLiteral("standard"),
-         QString::fromUtf8("采矿车"), 140, 110, 2.4, 8, 6, 125.0, 12, 160.0,
-         AttackKind::Direct, UnitDomain::Ground},
+         QString::fromUtf8("采矿队"), 0, 110, 2.4, 0, 6, 0.0, 0, 80.0,
+         AttackKind::None, UnitDomain::Ground},
 
         // 补给车：支援单位，不带武器。速度略高于采矿车、视野更远，
         // 靠到友军 90 以内就给它补满弹药（结算在 StepRunner::resupplyPass）。

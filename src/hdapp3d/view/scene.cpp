@@ -713,6 +713,45 @@ void buildSoldier(VBuild &b, const QVector3D &uniform, bool engineer) {
           uniform * 0.72f);
 }
 
+// 采矿队员：土黄工装 + 亮黄安全帽 + 镐，不拿步枪。
+void buildMiner(VBuild &b) {
+    const QVector3D uniform(0.46f, 0.38f, 0.18f);
+    const QVector3D vest(0.86f, 0.60f, 0.14f);
+    const QVector3D skin(0.46f, 0.33f, 0.24f);
+    const QVector3D boot(0.07f, 0.07f, 0.075f);
+    const QVector3D helmet(0.96f, 0.74f, 0.16f);
+    for (float zs : {-1.0f, 1.0f}) {
+        const float zc = zs * 0.085f;
+        b.plate(-0.045f, 0.075f, 0.06f, 0.44f, zc - 0.065f, zc + 0.065f, uniform * 0.86f);
+        b.plate(-0.075f, 0.085f, 0.0f, 0.07f, zc - 0.075f, zc + 0.075f, boot);
+    }
+    b.chamfer(-0.10f, 0.11f, 0.44f, 0.86f, -0.14f, 0.14f, 0.025f, uniform);
+    b.plate(-0.12f, 0.115f, 0.58f, 0.80f, -0.145f, 0.145f, vest);   // 反光背心
+    b.plate(-0.17f, -0.08f, 0.48f, 0.80f, -0.12f, 0.12f, QVector3D(0.24f, 0.28f, 0.18f));
+    b.plate(0.06f, 0.16f, 0.50f, 0.78f, 0.13f, 0.20f, uniform * 0.92f);
+    b.plate(0.10f, 0.22f, 0.55f, 0.80f, -0.20f, -0.13f, uniform * 0.92f);
+    // 镐：木柄 + 金属镐头
+    b.cyl(QVector3D(0.10f, 0.46f, 0.18f), QVector3D(0.30f, 0.94f, 0.22f), 0.014f, 5,
+          QVector3D(0.30f, 0.20f, 0.10f));
+    b.cyl(QVector3D(0.22f, 0.91f, 0.08f), QVector3D(0.38f, 0.99f, 0.36f), 0.020f, 6,
+          QVector3D(0.58f, 0.61f, 0.64f));
+    b.plate(-0.02f, 0.04f, 0.86f, 0.90f, -0.045f, 0.045f, skin);
+    b.chamfer(-0.03f, 0.07f, 0.90f, 1.00f, -0.06f, 0.06f, 0.02f, skin);
+    b.cyl(QVector3D(0.02f, 0.98f, 0.0f), QVector3D(0.02f, 1.07f, 0.0f), 0.088f, 10, helmet);
+}
+
+// 把一个 VBuild 平移到另一个 VBuild 里，用来拼 4 人采矿小队。
+void appendShifted(VBuild &dst, const VBuild &src, float dx, float dz) {
+    const unsigned int base = static_cast<unsigned int>(dst.v.size() / kVertexFloats);
+    for (size_t i = 0; i + 2 < src.v.size(); i += kVertexFloats) {
+        dst.v.push_back(src.v[i] + dx);
+        dst.v.push_back(src.v[i + 1]);
+        dst.v.push_back(src.v[i + 2] + dz);
+        for (size_t k = 3; k < kVertexFloats; ++k) dst.v.push_back(src.v[i + k]);
+    }
+    for (unsigned int idx : src.idx) dst.idx.push_back(base + idx);
+}
+
 // 阔叶树：分叉树干 + 几团错落的树冠
 void buildBroadleaf(VBuild &b, unsigned seed) {
     const QVector3D bark(0.150f, 0.112f, 0.075f);
@@ -1393,16 +1432,16 @@ struct OrderMark {
     float life = 0.0f;
 };
 
-constexpr int kUnitModelCount = 11;
-const float kUnitSize[kUnitModelCount] = {16.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f, 14.5f};
+constexpr int kUnitModelCount = 12;
+const float kUnitSize[kUnitModelCount] = {16.5f, 16.0f, 15.5f, 16.0f, 15.0f, 18.0f, 4.6f, 4.6f, 31.0f, 10.8f, 14.5f, 10.5f};
 // 每个兵种模型局部的“车头”轴：0=+X, 1=-X, 2=+Z, 3=-Z。
 // 程序化模型统一车头朝 +X（0）；飞机沿用导出时的 +X，无人机 -Z。
-constexpr int kUnitForwardAxis[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 3};
+constexpr int kUnitForwardAxis[kUnitModelCount] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0};
 
 // 世界朝向 heading（0=+X，逆时针为正）换算为实例绕 Y 的旋转角 φ。
 inline float modelYawFor(int modelIdx, float headingDeg)
 {
-    const int m = qBound(0, modelIdx, 9);
+    const int m = qBound(0, modelIdx, kUnitModelCount - 1);
     float phi = 0.0f;
     switch (kUnitForwardAxis[m]) {
     case 0: phi = -headingDeg; break;
@@ -1414,7 +1453,7 @@ inline float modelYawFor(int modelIdx, float headingDeg)
     while (phi >= 360.0f) phi -= 360.0f;
     return phi;
 }
-const bool kUnitAir[kUnitModelCount] = {false, false, false, false, false, false, false, false, true, true, false};
+const bool kUnitAir[kUnitModelCount] = {false, false, false, false, false, false, false, false, true, true, false, false};
 
 // 阴影贴图边长。2048 在 700 单位见方的光照包围盒里约为 0.35 单位/texel，
 // 配合 3x3 PCF 足够盖住坦克大小的投影，又不至于在集显上太贵。
@@ -1592,6 +1631,7 @@ public:
         m_dirty = true;
     }
     bool fogEnabled() const override { return m_fog; }
+    void setLaneGuide(bool on) override { m_laneGuide = on; m_dirty = true; }
     bool unitVisibleById(const QString &id) const override {
         auto it = m_ru.constFind(id);
         return it != m_ru.constEnd() && unitVisible(it.value());
@@ -2249,6 +2289,19 @@ void main(){
         loadObj(asset("models/units2/jet2.obj"), m_unitModels[8]);
         loadObj(asset("models/units2/drone.obj"), m_unitModels[9]);
         loadObj(asset("models/units2/mlrs.obj"), m_unitModels[10]);
+        // 采矿队在场景里是一个单位、4 个小人：4 套工装矿工并排拼成一个网格。
+        {
+            VBuild crew;
+            VBuild empty;
+            Rig none;
+            const float off[4][2] = {{0.58f, 0.00f}, {-0.26f, 0.36f}, {-0.26f, -0.36f}, {-0.82f, 0.00f}};
+            for (int i = 0; i < 4; ++i) {
+                VBuild one;
+                buildMiner(one);
+                appendShifted(crew, one, off[i][0], off[i][1]);
+            }
+            finishVehicle(crew, empty, none, m_vehicleRig[11], m_unitModels[11], m_turretModels[11]);
+        }
         loadObj(asset("models/mtn/mountains.obj"), m_bigMtn);
         loadObj(asset("models/mtn/mountain.obj"), m_smallMtn);
 
@@ -2665,6 +2718,69 @@ void main(){
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDisable(GL_DEPTH_TEST);
+            // 开局三路指引：己方基地 → 东北角矿 / 西南角矿 / 中央矿，流动的黄色渐变光带。
+            if (!m_deploy && m_laneGuide && !m_baseCenters.empty() && !m_mineCenters.empty()) {
+                const QVector3D base = (m_friendly == Side::Red || m_baseCenters.size() < 2)
+                                           ? m_baseCenters.front()
+                                           : m_baseCenters[1];
+                auto laneBand = [&](const QPointF &a, const QPointF &b, float halfW,
+                                    const QColor &c, float alpha) {
+                    if (alpha <= 0.004f || halfW <= 0.0002f) return;
+                    const float dx = float(b.x() - a.x());
+                    const float dy = float(b.y() - a.y());
+                    const float len = std::sqrt(dx * dx + dy * dy);
+                    if (len < 1e-6f) return;
+                    const float nx = -dy / len * halfW;
+                    const float ny = dx / len * halfW;
+                    const float v[] = {float(a.x() + nx), float(a.y() + ny), float(a.x() - nx), float(a.y() - ny),
+                                       float(b.x() + nx), float(b.y() + ny), float(a.x() - nx), float(a.y() - ny),
+                                       float(b.x() - nx), float(b.y() - ny), float(b.x() + nx), float(b.y() + ny)};
+                    m_overlayProg.setUniformValue("uColor", QVector4D(c.redF(), c.greenF(), c.blueF(), alpha));
+                    uploadOverlay(v, 12);
+                    glDrawArrays(GL_TRIANGLES, 0, 6);
+                };
+                for (size_t mi = 0; mi < m_mineCenters.size(); ++mi) {
+                    const QVector3D end = m_mineCenters[mi];
+                    const float dx = end.x() - base.x();
+                    const float dz = end.z() - base.z();
+                    const float dlen = std::sqrt(dx * dx + dz * dz);
+                    if (dlen < 12.0f) continue;
+                    const float nx = -dz / dlen;
+                    const float nz = dx / dlen;
+                    // 三条路做不同弧度：东北、西南、中央，像 MOBA 三路从基地分开。
+                    const float bend = (mi % 3 == 0) ? 0.085f : (mi % 3 == 1 ? -0.085f : 0.025f);
+                    const float cx = (base.x() + end.x()) * 0.5f + nx * dlen * bend;
+                    const float cz = (base.z() + end.z()) * 0.5f + nz * dlen * bend;
+                    const int N = 40;
+                    QPointF pts[N + 1];
+                    for (int i = 0; i <= N; ++i) {
+                        const float t = float(i) / float(N);
+                        const float u = 1.0f - t;
+                        const float wx = u * u * base.x() + 2.0f * u * t * cx + t * t * end.x();
+                        const float wz = u * u * base.z() + 2.0f * u * t * cz + t * t * end.z();
+                        float nd[2];
+                        projectNd(wx, wz, nd);
+                        pts[i] = QPointF(nd[0], nd[1]);
+                    }
+                    for (int i = 1; i <= N; ++i) {
+                        const float t = float(i) / float(N);
+                        // 沿路径流动的渐变：亮头随时间从基地推进到矿场，底色从暗金到亮金。
+                        const float wave = 0.5f + 0.5f * std::cos(6.2831853f * (t * 1.15f - m_time * 0.38f));
+                        const float head = std::pow(wave, 3.0f);
+                        const float alpha = 0.13f + 0.19f * t + 0.52f * head;
+                        const QColor warm(int(228 + 27 * t), int(160 + 52 * head), int(44 + 56 * head));
+                        laneBand(pts[i - 1], pts[i], 0.0085f, warm, alpha * 0.20f);   // 外晕
+                        laneBand(pts[i - 1], pts[i], 0.0032f, warm, alpha * 0.85f);   // 主光带
+                        laneBand(pts[i - 1], pts[i], 0.0013f, QColor(255, 244, 196), alpha * 0.75f);
+                    }
+                    // 矿场端一个小脉冲点
+                    const QPointF tip = pts[N];
+                    const float rr = 0.010f + 0.004f * std::sin(m_time * 4.0f);
+                    laneBand(tip + QPointF(-rr, 0), tip + QPointF(rr, 0), 0.0030f, QColor(255, 226, 130), 0.85f);
+                    laneBand(tip + QPointF(0, -rr), tip + QPointF(0, rr), 0.0030f, QColor(255, 226, 130), 0.85f);
+                }
+            }
+
             // 矿场标记：贴地圆盘，非部署态也画，让玩家看得见去哪挖矿
             if (!m_mineCenters.empty()) {
                 std::vector<float> mv;
@@ -4032,6 +4148,7 @@ private:
         case 8: return 260.0f;   // 有人机
         case 9: return 72.0f;    // 无人机兜底（正式单位用自带 sight）
         case 10: return 0.0f;    // 固定火箭炮没有视野，只能靠队友提供目标
+        case 11: return 24.0f;   // 采矿队：视野极小
         default: return 240.0f;
         }
     }
@@ -4989,6 +5106,7 @@ private:
     QString m_orderPathUnitId;
     float m_orderPathLife = 0.0f;
     std::vector<QVector3D> m_deployCells;
+    bool m_laneGuide = false;
     std::vector<QVector3D> m_mineCenters;
     std::vector<QVector3D> m_baseCenters;
     float m_baseRadius = 60.0f;
@@ -5135,10 +5253,9 @@ int unitModelIndex(const QString &type, const QString &modelName) {
     if (type == QLatin1String("radar")) return 5;
     if (type == QLatin1String("infantry")) return 6;
     // 采矿车借用工程车辆的模型
-    // 采矿车、补给车用装甲车/卡车体，不再做成步兵
-    if (type == QLatin1String("miner") || type == QLatin1String("supply")) {
-        return 1;
-    }
+    // 采矿队是 4 人小组；补给车仍是车辆
+    if (type == QLatin1String("miner")) return 11;
+    if (type == QLatin1String("supply")) return 1;
     if (type == QLatin1String("engineer")) {
         return 7;
     }

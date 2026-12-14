@@ -28,6 +28,7 @@ class QPainter;
 class GameClient;
 class RecordStore;
 class GameServer;
+class LobbyBeacon;
 
 class MainWindow : public QWidget {
 public:
@@ -48,6 +49,7 @@ public:
     void startNetLobby();
     void startNetHost(int port = 45454);
     void startNetJoin(const QString &addr);
+    void beginRoomScan();
     void play();
     void joinGame();
     void disconnectNet();
@@ -120,6 +122,9 @@ private:
     QStringList m_eventLog;
     QHash<QString,QVector3D> m_lastPos;
     GameClient *m_client=nullptr; GameServer *m_server=nullptr;
+    LobbyBeacon *m_lobbyBeacon=nullptr;
+    QStringList m_netAddrs;
+    QStringList m_netLabels;
     RecordStore *m_store=nullptr; int m_runId=-1;
     Snapshot m_viewSnap; bool m_externalSnapshot=false;
     QVector<Snapshot> m_replay; int m_replayPos=0; QTimer *m_replayTimer=nullptr;

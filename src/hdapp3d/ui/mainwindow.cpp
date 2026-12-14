@@ -14,6 +14,7 @@
 #include <QDateTime>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QNetworkInterface>
 #include <QAction>
 #include <QCursor>
 #include <QCoreApplication>
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include "net/client.h"
 #include "net/server.h"
+#include "net/discovery.h"
 #include "infra/recordstore.h"
 #include "domain/weapon.h"
 #include "nav/navgrid.h"
@@ -581,34 +583,65 @@ void MainWindow::startNetLobby()
 {
     QMessageBox box(this);
     box.setWindowTitle(QString::fromUtf8("联机对战"));
-    box.setText(QString::fromUtf8("选择联机方式：主机开房后等待另一台机器加入。"));
-    QPushButton *hostBtn = box.addButton(QString::fromUtf8("开房"), QMessageBox::AcceptRole);
-    QPushButton *joinBtn = box.addButton(QString::fromUtf8("加入"), QMessageBox::ActionRole);
+    box.setText(QString::fromUtf8("开房后另一台机器会自动发现房间；加入时自动搜索局域网。"));
+    QPushButton *hostBtn = box.addButton(QString::fromUtf8("创建房间"), QMessageBox::AcceptRole);
+    QPushButton *joinBtn = box.addButton(QString::fromUtf8("加入房间"), QMessageBox::ActionRole);
     box.addButton(QString::fromUtf8("取消"), QMessageBox::RejectRole);
     box.exec();
     if (box.clickedButton() == hostBtn) {
-        bool ok = false;
-        const int port = QInputDialog::getInt(this, QString::fromUtf8("开房"),
-            QString::fromUtf8("监听端口"), 45454, 1024, 65535, 1, &ok);
-        if (ok) startNetHost(port);
+        startNetHost(45454);   // 端口占用时自动向后尝试
     } else if (box.clickedButton() == joinBtn) {
-        bool ok = false;
-        const QString addr = QInputDialog::getText(this, QString::fromUtf8("加入主机"),
-            QString::fromUtf8("主机地址与端口"), QLineEdit::Normal,
-            QStringLiteral("127.0.0.1:45454"), &ok);
-        if (ok && !addr.isEmpty()) startNetJoin(addr);
+        beginRoomScan();
     }
+}
+
+void MainWindow::beginRoomScan()
+{
+    m_netAddrs.clear();
+    m_netLabels.clear();
+    if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
+    m_lobbyBeacon = new LobbyBeacon(this);
+    connect(m_lobbyBeacon, &LobbyBeacon::roomFound, this,
+            [this](const QString &addr, quint16 port, const QString &name) {
+        const QString target = QString("%1:%2").arg(addr).arg(port);
+        if (m_netAddrs.contains(target)) return;
+        m_netAddrs << target;
+        m_netLabels << QString("%1    %2").arg(name, target);
+    });
+    connect(m_lobbyBeacon, &LobbyBeacon::scanFinished, this, [this] {
+        if (m_netAddrs.isEmpty()) {
+            netNote(QString::fromUtf8("没有搜到房间，尝试连接本机 127.0.0.1:45454"));
+            startNetJoin(QStringLiteral("127.0.0.1:45454"));
+            return;
+        }
+        if (m_netAddrs.size() == 1) {
+            netNote(QString::fromUtf8("发现房间：%1").arg(m_netLabels.first()));
+            startNetJoin(m_netAddrs.first());
+            return;
+        }
+        bool ok = false;
+        const QString picked = QInputDialog::getItem(this, QString::fromUtf8("加入房间"),
+            QString::fromUtf8("选择要加入的房间"), m_netLabels, 0, false, &ok);
+        if (!ok) return;
+        const int idx = m_netLabels.indexOf(picked);
+        if (idx >= 0 && idx < m_netAddrs.size()) startNetJoin(m_netAddrs.at(idx));
+    });
+    m_lobbyBeacon->scan(1600);
+    netNote(QString::fromUtf8("正在搜索局域网房间…"));
 }
 
 void MainWindow::startNetHost(int port)
 {
     if (m_client != nullptr) { netNote(QString::fromUtf8("已是客户端，不能开房")); return; }
+    if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
     m_sideChosen = true;
     m_depSide = Side::Red;
     m_deploy = false;
     m_externalSnapshot = false;
     if (m_gl) m_gl->setViewSide(Side::Red);
-    hostAt(port);
+    for (int p = port; p < port + 10 && m_server == nullptr; ++p) {
+        hostAt(p);
+    }
     if (m_server == nullptr) return;
     autoDeploy();
     startDeployRun();
@@ -617,13 +650,21 @@ void MainWindow::startNetHost(int port)
     if (m_gl) m_gl->setFogEnabled(true);
     if (m_btnSide) m_btnSide->setLabel(QString::fromUtf8("◉ 红方 / 主机"));
     setWindowTitle(QString::fromUtf8("HD 兵力部署与推演仿真 · 联机主机（红方）"));
-    netNote(QString::fromUtf8("主机已开房：端口 %1，等待蓝方加入").arg(m_server->serverPort()));
+    QString ip = QStringLiteral("127.0.0.1");
+    for (const QHostAddress &a : QNetworkInterface::allAddresses()) {
+        if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback()) { ip = a.toString(); break; }
+    }
+    m_lobbyBeacon = new LobbyBeacon(this);
+    m_lobbyBeacon->startAdvertising(m_server->serverPort(), QString::fromUtf8("HD 房间"));
+    netNote(QString::fromUtf8("房间已创建：%1:%2，另一台机器点「加入房间」即可自动发现")
+                .arg(ip).arg(m_server->serverPort()));
     qInfo("net host started port=%d", port);
 }
 
 void MainWindow::startNetJoin(const QString &addr)
 {
     if (m_server != nullptr) { netNote(QString::fromUtf8("已是主机，不能加入")); return; }
+    if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
     m_sideChosen = true;
     m_depSide = Side::Blue;
     m_deploy = false;
@@ -711,6 +752,7 @@ void MainWindow::joinGame() {
 }
 
 void MainWindow::disconnectNet() {
+    if (m_lobbyBeacon) { m_lobbyBeacon->deleteLater(); m_lobbyBeacon = nullptr; }
     if (m_server) { m_server->close(); m_server->deleteLater(); m_server=nullptr; }
     if (m_client) { m_client->disconnectFromHost(); m_client->deleteLater(); m_client=nullptr; }
     if (m_replayTimer) { m_replayTimer->stop(); m_replayTimer->deleteLater(); m_replayTimer=nullptr; }

@@ -4,12 +4,11 @@
 
 ## build_docs_latex.py
 
-把 `docs/` 下的四份 Markdown 交付文档排成 LaTeX 并编译 PDF，版式与提交版一致：
+把 `docs/` 下的 v1.0 交付文档（计划/需求/概设/详设/测试/手册/总结/核查/过程记录共 9 份）排成 LaTeX 并编译 PDF，版式与提交版一致：
 
 - 封面、目录、宋体正文 + 黑体标题、页脚页码；
 - 表格用 `longtable`，图片优先取 `assets/tikz/` 下的同名矢量 PDF，缺失时回退到 `assets/images/` 的 PNG；
-- 输出覆盖 `docs/HD-SRS-001-requirements-v0.3.pdf`、`docs/HD-HLD-001-design-v0.2.pdf`、
-  `docs/HD-DLD-001-detailed-design-v0.2.pdf`、`docs/HD-STR-001-test-report-v0.2.pdf`。
+- 输出 v1.0 PDF 到 docs/：HD-PLAN-001、HD-SRS-001、HD-HLD-001、HD-DLD-001、HD-STR-001、HD-UM-001、HD-SUM-001、HD-COMP-001、HD-REC-001（均 v1.0）；旧版 PDF 归档在 docs/archive/2026-12-14-v0.x/。
 
 依赖：Python 3.10+、PyMuPDF（`fitz`）、Pillow、TeX Live（`xelatex` 与 `ctex`、`longtable`、
 `zhnumber`、`listings` 等宏包）。

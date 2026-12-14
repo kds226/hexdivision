@@ -3,8 +3,8 @@
 #include <QLabel>
 #include "ui/widgets.h"
 
-// 封面：一张占位图 + 三个模式入口。
-// 目前只有「单人模拟」接进战场，人机对战与联网对战先给提示占位。
+// 封面：一张占位图 + 模式入口。
+// 当前只有「调试模式」接进战场（内部即人机对战），联网对战暂未开放。
 class CoverWindow : public QWidget {
     Q_OBJECT
 public:

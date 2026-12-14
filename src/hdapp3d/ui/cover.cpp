@@ -65,8 +65,7 @@ CoverWindow::CoverWindow(QWidget *parent) : QWidget(parent) {
 
     struct Entry { const char *glyph; const char *label; const char *desc; CoverWindow::Mode mode; bool enabled; };
     static const Entry entries[] = {
-        {"▶", "单人模拟", "自己选阵容、摆兵、推演，随时暂停与干预", CoverWindow::Mode::Single, true},
-        {"◎", "人机对战", "由 AI 指挥一方，与你对攻", CoverWindow::Mode::Ai, false},
+        {"▶", "调试模式", "自己选阵容、摆兵、推演；AI 指挥蓝方，可随时暂停干预", CoverWindow::Mode::Single, true},
         {"⇄", "联网对战", "两台机器开房/加入，同步推演", CoverWindow::Mode::Net, false},
     };
 
@@ -115,7 +114,5 @@ void CoverWindow::choose(Mode mode) {
         emit modeChosen(mode);
         return;
     }
-    m_note->setText(QString::fromUtf8("「%1」还在做，先玩单人模拟吧")
-                        .arg(mode == Mode::Ai ? QString::fromUtf8("人机对战")
-                                              : QString::fromUtf8("联网对战")));
+    m_note->setText(QString::fromUtf8("联网对战还在做，先用调试模式"));
 }

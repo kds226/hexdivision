@@ -55,7 +55,7 @@ void TestEconomy::minerSpec() {
     // 采矿队：固定配发、不占预算，只能采矿，无战斗力，视野极小。
     QCOMPARE(miner->cost, 0);
     QCOMPARE(miner->maxHp, 110);
-    QCOMPARE(miner->maxSpeed, 2.4);
+    QCOMPARE(miner->maxSpeed, 3.0);
     QCOMPARE(miner->attack, 0);
     QCOMPARE(miner->range, 0.0);
     QCOMPARE(miner->maxAmmo, 0);

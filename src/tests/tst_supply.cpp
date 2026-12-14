@@ -80,21 +80,22 @@ void TestSupply::emptyAmmoReturnsToBase() {
     QVERIFY(tank != nullptr);
     QCOMPARE(tank->ammo, 0);
 
+    // 移速提高后 AI 补满弹会继续出基地；这里改为逐帧观察“是否曾在基地圈内补满”，
+    // 不再用固定 500 步后的位置做时序假设。
+    bool refilledInBase = false;
     for (int i = 0; i < 500 && !runner.finished(); ++i) {
         runner.step();
-    }
-
-    const UnitSnapshot *after = nullptr;
-    const Snapshot snap2 = runner.snapshot();
-    for (const UnitSnapshot &u : snap2.units) {
-        if (u.type == QLatin1String("tank")) {
-            after = &u;
+        const Snapshot snap = runner.snapshot();
+        for (const UnitSnapshot &u : snap.units) {
+            if (u.type == QLatin1String("tank") && u.ammo >= u.maxAmmo
+                && geometry::withinRange(Vec2{300.0, 300.0}, u.pos, 260.0)) {
+                refilledInBase = true;
+                break;
+            }
         }
+        if (refilledInBase) break;
     }
-    QVERIFY(after != nullptr);
-    // 回到基地圈内，且弹药补满
-    QVERIFY(geometry::withinRange(Vec2{300.0, 300.0}, after->pos, 260.0));
-    QCOMPARE(after->ammo, after->maxAmmo);
+    QVERIFY2(refilledInBase, "打空弹药的坦克没有回基地补满");
 }
 
 // 友军贴着补给车，一步之内就补满。

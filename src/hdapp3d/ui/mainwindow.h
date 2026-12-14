@@ -195,7 +195,7 @@ private:
     // 载入想定就有 runner，但那不算「开战」；真正开战（部署后点开战、录制回放）才置真
     bool m_battleStarted=false;
     // 推演步数上限：到点按积分判胜负，界面上的「上限」框直接改这里
-    int m_maxSteps = 1200;
+    int m_maxSteps = 1680;
     QSpinBox *m_spinMaxSteps = nullptr;
     // 结算面板：推演结束后盖在战场中央，展示双方战绩
     ResultPanel *m_resultPanel = nullptr;

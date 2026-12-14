@@ -171,7 +171,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
         top->addSpacing(10);
         top->addWidget(m_modeTag);
         top->addStretch();
-        // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1200 ≈ 5 分钟）
+        // 步数上限：超时按积分判胜，所以这个数值直接决定一局多长（默认 1680 ≈ 7 分钟）
         m_maxLabel = new QLabel(QString::fromUtf8("上限"), this);
         m_maxLabel->setStyleSheet(QStringLiteral("color:#6f8092;font-size:11px;"));
         m_spinMaxSteps = new QSpinBox(this);
@@ -2196,7 +2196,7 @@ void MainWindow::startDeployRun() {
                 mu.model = QStringLiteral("standard");
                 mu.x = qBound(70.0, bx + offs[k][0], 1930.0);
                 mu.y = qBound(70.0, by + offs[k][1], 1930.0);
-                mu.speed = 2.4;
+                mu.speed = 3.0;
                 mu.heading = (s == Side::Red) ? 0.0 : 180.0;
                 mu.spawnStep = 0;
                 script.units.push_back(mu);

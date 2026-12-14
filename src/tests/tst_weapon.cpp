@@ -117,11 +117,11 @@ void TestWeapon::deployPresetCosts() {
     const WeaponRegistry &reg = WeaponRegistry::instance();
     struct Expect { const char *type; const char *model; int cost; double speed; };
     static const Expect expects[] = {
-        {"tank", "medium", 280, 2.0},
-        {"armor", "ifv", 190, 3.2},
-        {"artillery", "light", 250, 2.0},
-        {"infantry", "rifle", 60, 2.0},
-        {"atgm", "portable", 110, 2.8},
+        {"tank", "medium", 280, 2.4},
+        {"armor", "ifv", 190, 3.8},
+        {"artillery", "light", 250, 2.4},
+        {"infantry", "rifle", 60, 2.4},
+        {"atgm", "portable", 110, 3.4},
     };
     for (const auto &e : expects) {
         const ModelSpec *s = reg.find(QString::fromLatin1(e.type), QString::fromLatin1(e.model));

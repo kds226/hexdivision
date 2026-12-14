@@ -55,7 +55,7 @@ void TestScriptLoader::defaultsAreApplied() {
 
     QVERIFY(r.ok);
     QCOMPARE(r.units.size(), 1);
-    QCOMPARE(r.units.at(0).speed, 2.0);  // 中型坦克的初始速度
+    QCOMPARE(r.units.at(0).speed, 2.4);  // 中型坦克的初始速度
     QCOMPARE(r.units.at(0).heading, 0.0);
     QCOMPARE(r.units.at(0).spawnStep, 0);
 }

@@ -14,6 +14,7 @@ private slots:
     void obstacleRules();
     void typicalDeploymentCost();
     void deployPresetCosts();
+    void tierProgressionRules();
     void fightDirectNeedsLineOfSight();
     void fightIndirectIgnoresLineOfSight();
     void fightAirforceIgnoresLineOfSight();

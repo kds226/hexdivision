@@ -131,6 +131,71 @@ void TestWeapon::deployPresetCosts() {
     }
 }
 
+// 分档规则：坦克/装甲越重→血越高、越慢、伤害越高、同档射程不变；
+// 导弹车越重→血越少、越慢、伤害越高、射程统一且只比坦克长一小段；雷达同血、越重越慢、视野越大。
+void TestWeapon::tierProgressionRules() {
+    const WeaponRegistry &reg = WeaponRegistry::instance();
+    auto spec = [&reg](const char *type, const char *model) -> const ModelSpec * {
+        const ModelSpec *s = reg.find(QString::fromLatin1(type), QString::fromLatin1(model));
+        Q_ASSERT(s != nullptr);
+        return s;
+    };
+    auto strictlyIncreasing = [](const QVector<int> &v) {
+        for (int i = 1; i < v.size(); ++i) if (v[i] <= v[i - 1]) return false;
+        return true;
+    };
+    auto strictlyDecreasing = [](const QVector<double> &v) {
+        for (int i = 1; i < v.size(); ++i) if (v[i] >= v[i - 1]) return false;
+        return true;
+    };
+
+    // 坦克：Hp↑ 速度↓ 攻击↑ 造价↑ 射程全等
+    {
+        const ModelSpec *a = spec("tank", "light"), *b = spec("tank", "medium"), *c = spec("tank", "heavy");
+        QVERIFY(strictlyIncreasing({a->maxHp, b->maxHp, c->maxHp}));
+        QVERIFY(strictlyDecreasing({a->maxSpeed, b->maxSpeed, c->maxSpeed}));
+        QVERIFY(strictlyIncreasing({a->attack, b->attack, c->attack}));
+        QVERIFY(strictlyIncreasing({a->cost, b->cost, c->cost}));
+        QCOMPARE(a->range, b->range);
+        QCOMPARE(b->range, c->range);
+    }
+    // 装甲车：同上
+    {
+        const ModelSpec *a = spec("armor", "scout"), *b = spec("armor", "ifv"), *c = spec("armor", "heavy");
+        QVERIFY(strictlyIncreasing({a->maxHp, b->maxHp, c->maxHp}));
+        QVERIFY(strictlyDecreasing({a->maxSpeed, b->maxSpeed, c->maxSpeed}));
+        QVERIFY(strictlyIncreasing({a->attack, b->attack, c->attack}));
+        QVERIFY(strictlyIncreasing({a->cost, b->cost, c->cost}));
+        QCOMPARE(a->range, b->range);
+        QCOMPARE(b->range, c->range);
+    }
+    // 导弹车：Hp↓ 速度↓ 攻击↑ 造价↑ 射程全等；且比坦克稍长一小段（2 倍以内），视野小于射程需要侦察
+    {
+        const ModelSpec *a = spec("missile", "short"), *b = spec("missile", "medium"), *c = spec("missile", "long");
+        QVERIFY(strictlyDecreasing({double(a->maxHp), double(b->maxHp), double(c->maxHp)}));
+        QVERIFY(strictlyDecreasing({a->maxSpeed, b->maxSpeed, c->maxSpeed}));
+        QVERIFY(strictlyIncreasing({a->attack, b->attack, c->attack}));
+        QVERIFY(strictlyIncreasing({a->cost, b->cost, c->cost}));
+        QCOMPARE(a->range, b->range);
+        QCOMPARE(b->range, c->range);
+        const double tankRange = spec("tank", "medium")->range;
+        QVERIFY2(a->range > tankRange, "导弹车应比坦克稍长");
+        QVERIFY2(a->range <= tankRange * 1.5, "导弹车射程不能超坦克太多");
+        QVERIFY(a->sight < a->range);
+        QVERIFY(b->sight < b->range);
+        QVERIFY(c->sight < c->range);
+    }
+    // 雷达：同血、速度↓、视野↑、造价↑
+    {
+        const ModelSpec *a = spec("radar", "short"), *b = spec("radar", "medium"), *c = spec("radar", "long");
+        QCOMPARE(a->maxHp, b->maxHp);
+        QCOMPARE(b->maxHp, c->maxHp);
+        QVERIFY(strictlyDecreasing({a->maxSpeed, b->maxSpeed, c->maxSpeed}));
+        QVERIFY(strictlyIncreasing({int(a->sight), int(b->sight), int(c->sight)}));
+        QVERIFY(strictlyIncreasing({a->cost, b->cost, c->cost}));
+    }
+}
+
 namespace {
 
 // 造一个射程内、弹药充足的攻击请求；按需改单个字段。

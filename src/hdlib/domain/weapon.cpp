@@ -45,24 +45,27 @@ enum SpecIndex {
 const ModelSpec *specTable() {
     static const ModelSpec kSpecs[kSpecCount] = {
         // 类型        型号        显示名            造价 生命 速度 攻 防 射程  弹药 视野
+        // 分档规则：坦克/装甲越重→血越高、越慢、伤害越高、射程同档不变；
+        // 导弹车越重→血越少、越慢、伤害越高、射程统一 240（比坦克 190 长一小段），视野低于射程需侦察点亮；
+        // 雷达三档同血（50）、越重越慢、视野越大；上述四类均越高级越贵。
         {QStringLiteral("tank"), QStringLiteral("light"),
-         QString::fromUtf8("轻型坦克"), 170, 100, 3.0, 18, 12, 160.0, 8, 180.0,
+         QString::fromUtf8("轻型坦克"), 170, 100, 3.0, 18, 12, 190.0, 8, 180.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("medium"),
          QString::fromUtf8("中型坦克"), 280, 160, 2.4, 26, 18, 190.0, 8, 215.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型坦克"), 420, 240, 1.7, 36, 26, 210.0, 6, 240.0,
+         QString::fromUtf8("重型坦克"), 420, 240, 1.7, 36, 26, 190.0, 6, 240.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("armor"), QStringLiteral("scout"),
-         QString::fromUtf8("侦察车"), 100, 60, 4.8, 10, 8, 110.0, 6, 170.0,
+         QString::fromUtf8("侦察车"), 100, 60, 4.8, 10, 8, 130.0, 6, 170.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("ifv"),
          QString::fromUtf8("步兵战车"), 190, 110, 3.8, 16, 12, 130.0, 8, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型装甲车"), 250, 150, 3.1, 20, 16, 140.0, 8, 160.0,
+         QString::fromUtf8("重型装甲车"), 250, 150, 3.1, 20, 16, 130.0, 8, 160.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("artillery"), QStringLiteral("light"),
@@ -83,13 +86,13 @@ const ModelSpec *specTable() {
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),
-         QString::fromUtf8("近程导弹车"), 310, 80, 2.6, 34, 7, 300.0, 3, 180.0,
+         QString::fromUtf8("近程导弹车"), 310, 80, 2.6, 34, 7, 240.0, 3, 180.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("medium"),
-         QString::fromUtf8("中程导弹车"), 410, 100, 2.3, 44, 9, 370.0, 2, 200.0,
+         QString::fromUtf8("中程导弹车"), 410, 70, 2.3, 44, 9, 240.0, 2, 200.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("long"),
-         QString::fromUtf8("远程导弹车"), 520, 120, 1.8, 56, 11, 450.0, 2, 220.0,
+         QString::fromUtf8("远程导弹车"), 520, 60, 1.8, 56, 11, 240.0, 2, 220.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
         {QStringLiteral("atgm"), QStringLiteral("portable"),
@@ -116,10 +119,10 @@ const ModelSpec *specTable() {
          QString::fromUtf8("近程雷达"), 140, 50, 1.8, 0, 3, 0.0, 0, 240.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("medium"),
-         QString::fromUtf8("中程雷达"), 220, 70, 1.4, 0, 4, 0.0, 0, 280.0,
+         QString::fromUtf8("中程雷达"), 220, 50, 1.4, 0, 4, 0.0, 0, 280.0,
          AttackKind::None, UnitDomain::Ground},
         {QStringLiteral("radar"), QStringLiteral("long"),
-         QString::fromUtf8("远程雷达"), 320, 90, 1.2, 0, 5, 0.0, 0, 320.0,
+         QString::fromUtf8("远程雷达"), 320, 50, 1.2, 0, 5, 0.0, 0, 320.0,
          AttackKind::None, UnitDomain::Ground},
 
         {QStringLiteral("aircraft"), QStringLiteral("attacker"),

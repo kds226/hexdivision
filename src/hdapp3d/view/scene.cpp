@@ -1171,6 +1171,7 @@ struct RenderUnit {
     QString displayName;        // 型号显示名，用于世界标签
     float range = 0.0f;         // 武器射程，世界单位
     float sight = 0.0f;         // 目视半径，世界单位
+    float support = 0.0f;       // 补给车绿圈，世界单位
     int hp = 0;
     int maxHp = 0;
     int ammo = 0;
@@ -1541,6 +1542,7 @@ public:
                 r.displayName = u.displayName;
                 r.range = u.range;
                 r.sight = u.sight;
+                r.support = u.support;
                 r.targetId = u.targetId;
                 r.targetPos = u.targetPos;
                 r.hasTargetPos = u.hasTargetPos;
@@ -2914,15 +2916,7 @@ void main(){
                     glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
                 }
             } else {
-                auto ruVisible=[this](const RenderUnit &u) {
-                    if (!m_fog || u.side == m_friendly) return true;
-                    for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
-                        const RenderUnit &f = it.value();
-                        if (f.side != m_friendly || !f.alive) continue;
-                        if ((f.pos - u.pos).lengthSquared() < 90.0f * 90.0f) return true;
-                    }
-                    return false;
-                };
+                auto ruVisible=[this](const RenderUnit &u) { return unitVisible(u); };
                 // 弹道叠加：在最终画面上再画一遍飞行轨迹，保证缩小时也能看见
                 glEnable(GL_BLEND);
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE);
@@ -2973,7 +2967,8 @@ void main(){
                     const RenderUnit *mover = nullptr;
                     auto ownerIt = m_ru.constFind(m_orderPathUnitId);
                     if (ownerIt != m_ru.constEnd() && ownerIt.value().alive) { mover = &ownerIt.value(); }
-                    if (mover != nullptr && mover->type == QLatin1String("aircraft")) {
+                    const bool aircraftPath = (mover != nullptr && mover->type == QLatin1String("aircraft"));
+                    if (aircraftPath) {
                         // 空军/无人机：直线跟随当前位置到目标，固定当前高度，不贴地起伏。
                         const float y = mover->pos.y() + 0.55f;
                         raw.push_back(QVector3D(mover->pos.x(), y, mover->pos.z()));
@@ -3044,9 +3039,9 @@ void main(){
                         const float f = float(i) / float(qMax<size_t>(1, screenPts.size() - 1));
                         const float wave = 0.5f + 0.5f * std::sin(6.2831853f * (f * 2.0f - m_time * 1.1f));
                         const float alpha = 0.22f + 0.68f * f * (0.45f + 0.55f * wave);
-                        QColor col(255, 198, 74);
-                        if (wave > 0.78f) { col = QColor(255, 238, 164); }
-                        pglow(screenPts[i - 1], screenPts[i], 1.9f, col, alpha);
+                        QColor col = aircraftPath ? QColor(255, 78, 62) : QColor(255, 198, 74);
+                        if (wave > 0.78f) { col = aircraftPath ? QColor(255, 164, 140) : QColor(255, 238, 164); }
+                        pglow(screenPts[i - 1], screenPts[i], aircraftPath ? 2.2f : 1.9f, col, alpha);
                     }
                     // 终点标记
                     const QPoint end = projectToScreen(raw.empty() ? m_orderPath.back() : raw.back());
@@ -3058,7 +3053,8 @@ void main(){
                         mark.push_back(float(q.x()));
                         mark.push_back(float(q.y()));
                     }
-                    m_overlayProg.setUniformValue("uColor", QVector4D(1.0f, 0.84f, 0.30f, 0.95f));
+                    m_overlayProg.setUniformValue("uColor", aircraftPath ? QVector4D(1.0f, 0.34f, 0.28f, 0.95f)
+                                                                         : QVector4D(1.0f, 0.84f, 0.30f, 0.95f));
                     uploadOverlay(mark.data(), int(mark.size()));
                     glLineWidth(2.0f);
                     glDrawArrays(GL_LINE_LOOP, 0, 28);
@@ -3213,11 +3209,18 @@ void main(){
                     auto it = m_ru.constFind(id);
                     if (it == m_ru.constEnd() || !it.value().alive) { continue; }
                     const RenderUnit &u = it.value();
-                    // 固定火箭炮全图射程（3000）远超地图，不画射程圈，避免圈跑出地图/面板。
-                    if (u.model != 10) {
-                        drawDashedCircle(u.pos, u.range, QColor(255, 196, 72, 235), 2.2f, 0);
+                    if (u.type == QLatin1String("supply")) {
+                        // 补给车：蓝圈改为绿圈，表示弹药补给范围，不再画视野圈。
+                        if (u.support > 0.0f) {
+                            drawDashedCircle(u.pos, u.support, QColor(96, 226, 132, 235), 2.4f, 0);
+                        }
+                    } else {
+                        // 固定火箭炮全图射程（1000）远超地图，不画射程圈，避免圈跑出地图/面板。
+                        if (u.model != 10) {
+                            drawDashedCircle(u.pos, u.range, QColor(255, 196, 72, 235), 2.2f, 0);
+                        }
+                        drawDashedCircle(u.pos, sightOf(u), QColor(82, 214, 255, 220), 1.8f, 3);
                     }
-                    drawDashedCircle(u.pos, sightOf(u), QColor(82, 214, 255, 220), 1.8f, 3);
                     QString tid = m_targetPreviewId;
                     if (tid.isEmpty()) { tid = u.targetId; }
                     if (!tid.isEmpty() && m_ru.contains(tid) && m_ru.value(tid).alive) {
@@ -4227,6 +4230,10 @@ private:
     bool unitVisible(const RenderUnit &u) const {
         if (!m_fog || u.side == m_friendly) {
             return true;
+        }
+        // 密林隐蔽：敌方林内单位只能在被本方雷达/无人机发现后显示；普通视野哪怕扫到也不露头。
+        if (u.inForest) {
+            return u.forestDetected;
         }
         for (auto it = m_ru.constBegin(); it != m_ru.constEnd(); ++it) {
             const RenderUnit &f = it.value();

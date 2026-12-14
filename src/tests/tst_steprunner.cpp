@@ -211,6 +211,48 @@ void TestStepRunner::manualSideStaysPutButFires() {
     QVERIFY2(blueHurt, "手操方自动开火没有造成伤害");
 }
 
+// 飞机：右键直线航线后沿红色路径飞行，经过敌方地面单位上空时投弹；无人机不投弹。
+void TestStepRunner::aircraftBombsAlongRoute() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red",  "type": "aircraft", "model": "attacker", "x": 500, "y": 400, "heading": 0},
+        {"side": "blue", "type": "tank",     "model": "light",    "x": 1100, "y": 400, "heading": 180}
+      ]
+    })");
+    QVERIFY(script.ok);
+    StepRunner runner(field(), script);
+    runner.setSeed(7);
+    runner.setAiEnabled(false);   // 双方都停住，只验证飞机航线轰炸
+
+    QString aircraftId, tankId;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.type == QLatin1String("aircraft")) aircraftId = u.id;
+        else if (u.type == QLatin1String("tank")) tankId = u.id;
+    }
+    QVERIFY(!aircraftId.isEmpty() && !tankId.isEmpty());
+
+    Command c;
+    c.id = StepRunner::makeCommandId();
+    c.side = Side::Red;
+    c.unitId = aircraftId;
+    c.type = CmdType::MoveTo;
+    c.pointX = 1500.0;
+    c.pointY = 400.0;
+    QVERIFY(runner.submit(c).accepted);
+
+    bool tankHit = false, bombUsed = false;
+    for (int i = 0; i < 100; ++i) {
+        runner.step();
+        for (const UnitSnapshot &u : runner.snapshot().units) {
+            if (u.id == tankId && u.hp < u.maxHp) tankHit = true;
+            if (u.id == aircraftId && u.ammo < u.maxAmmo) bombUsed = true;
+        }
+    }
+    QVERIFY2(tankHit, "飞机沿航线飞过敌方地面单位上空却没有投弹");
+    QVERIFY2(bombUsed, "投弹没有消耗飞机弹药");
+}
+
 // 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。
 void TestStepRunner::delayedRocketDamageOnImpact() {
     const LoadResult script = scriptFrom(R"({

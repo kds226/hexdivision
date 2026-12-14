@@ -58,7 +58,7 @@ void TestSupply::truckSpec() {
     QCOMPARE(truck->cost, 100);
     QCOMPARE(truck->maxHp, 90);
     QVERIFY(truck->kind == AttackKind::None);
-    QVERIFY(truck->maxAmmo == 0);
+    QCOMPARE(truck->maxAmmo, 4);   // 补给车自带 4 次补给
 }
 
 // 打空弹药的坦克会开回基地，进圈后补满。
@@ -96,6 +96,69 @@ void TestSupply::emptyAmmoReturnsToBase() {
         if (refilledInBase) break;
     }
     QVERIFY2(refilledInBase, "打空弹药的坦克没有回基地补满");
+}
+
+// 手操补给车：先指定友军 → 靠近进绿圈补满 → 冷却期间不能补下一台 → 冷却结束补下一台；每次消耗 1 次库存。
+void TestSupply::supplyTargetAndCooldown() {
+    const Battlefield f = fieldWithRedBase();
+    const LoadResult script = parse(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red", "type": "tank", "model": "light", "x": 700, "y": 600, "heading": 0, "ammo": 1},
+        {"side": "red", "type": "tank", "model": "light", "x": 760, "y": 600, "heading": 0, "ammo": 1},
+        {"side": "red", "type": "supply", "model": "truck", "x": 820, "y": 600, "heading": 0},
+        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1900, "heading": 180}
+      ]
+    })", f);
+    QVERIFY(script.ok);
+    StepRunner runner(f, script);
+    runner.setSeed(5);
+    runner.setEconomyEnabled(false);
+    runner.setManualSide(Side::Red);
+
+    QString truckId, tank1, tank2;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.type == QLatin1String("supply")) truckId = u.id;
+        else if (u.type == QLatin1String("tank")) { if (tank1.isEmpty()) tank1 = u.id; else tank2 = u.id; }
+    }
+    QVERIFY(!truckId.isEmpty() && !tank1.isEmpty() && !tank2.isEmpty());
+
+    auto submitTarget = [&](const QString &targetId) {
+        Command c;
+        c.id = StepRunner::makeCommandId();
+        c.side = Side::Red;
+        c.unitId = truckId;
+        c.type = CmdType::SetTarget;
+        c.targetId = targetId;
+        QVERIFY(runner.submit(c).accepted);
+    };
+    auto unit = [&runner](const QString &id, UnitSnapshot *out) {
+        for (const UnitSnapshot &u : runner.snapshot().units) if (u.id == id) { *out = u; return true; }
+        return false;
+    };
+    auto ammoOf = [&](const QString &id) {
+        UnitSnapshot u;
+        return unit(id, &u) ? u.ammo : -1;
+    };
+    auto supplyAmmo = [&]() {
+        UnitSnapshot t;
+        return unit(truckId, &t) ? t.ammo : -1;
+    };
+
+    submitTarget(tank1);
+    // 补给车掉头需要几秒（18°/步），等它靠近并补满
+    for (int i = 0; i < 50 && ammoOf(tank1) < 8; ++i) runner.step();
+    QCOMPARE(ammoOf(tank1), 8);         // 第一台补满
+    QCOMPARE(supplyAmmo(), 3);          // 消耗 1 次库存
+    QCOMPARE(ammoOf(tank2), 1);         // 第二台还没补
+
+    submitTarget(tank2);                // 冷却中指定下一台
+    for (int i = 0; i < 8; ++i) runner.step();
+    QCOMPARE(ammoOf(tank2), 1);         // 冷却未结束，不能补
+
+    for (int i = 0; i < StepRunner::kSupplyCooldownSteps + 25 && ammoOf(tank2) < 8; ++i) runner.step();
+    QCOMPARE(ammoOf(tank2), 8);         // 冷却结束补满
+    QCOMPARE(supplyAmmo(), 2);          // 再消耗 1 次
 }
 
 // 友军贴着补给车，一步之内就补满。

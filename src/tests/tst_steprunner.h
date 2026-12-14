@@ -14,6 +14,7 @@ private slots:
     void engagesAndDamages();
     void delayedRocketDamageOnImpact();
     void manualSideStaysPutButFires();
+    void aircraftBombsAlongRoute();
     void stopsFiringWithoutAmmo();
     void finishesWhenOneSideEliminated();
     void resetRestoresInitialState();

@@ -45,27 +45,27 @@ enum SpecIndex {
 const ModelSpec *specTable() {
     static const ModelSpec kSpecs[kSpecCount] = {
         // 类型        型号        显示名            造价 生命 速度 攻 防 射程  弹药 视野
-        // 分档规则：坦克/装甲越重→血越高、越慢、伤害越高、射程同档不变；
+        // 分档规则：坦克/装甲越重→血越高（坦克 160/260/380、装甲 100/170/240，能顶住导弹车）、越慢、伤害越高、射程同档不变；
         // 导弹车越重→血越少、越慢、伤害越高、射程统一 240（比坦克 190 长一小段），视野低于射程需侦察点亮；
         // 雷达三档同血（50）、越重越慢、视野越大；上述四类均越高级越贵。
         {QStringLiteral("tank"), QStringLiteral("light"),
-         QString::fromUtf8("轻型坦克"), 170, 100, 3.0, 18, 12, 190.0, 8, 180.0,
+         QString::fromUtf8("轻型坦克"), 170, 160, 3.0, 18, 12, 190.0, 8, 180.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("medium"),
-         QString::fromUtf8("中型坦克"), 280, 160, 2.4, 26, 18, 190.0, 8, 215.0,
+         QString::fromUtf8("中型坦克"), 280, 260, 2.4, 26, 18, 190.0, 8, 215.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("tank"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型坦克"), 420, 240, 1.7, 36, 26, 190.0, 6, 240.0,
+         QString::fromUtf8("重型坦克"), 420, 380, 1.7, 36, 26, 190.0, 6, 240.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("armor"), QStringLiteral("scout"),
-         QString::fromUtf8("侦察车"), 100, 60, 4.8, 10, 8, 130.0, 6, 170.0,
+         QString::fromUtf8("侦察车"), 100, 100, 4.8, 10, 8, 130.0, 6, 170.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("ifv"),
-         QString::fromUtf8("步兵战车"), 190, 110, 3.8, 16, 12, 130.0, 8, 150.0,
+         QString::fromUtf8("步兵战车"), 190, 170, 3.8, 16, 12, 130.0, 8, 150.0,
          AttackKind::Direct, UnitDomain::Ground},
         {QStringLiteral("armor"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型装甲车"), 250, 150, 3.1, 20, 16, 130.0, 8, 160.0,
+         QString::fromUtf8("重型装甲车"), 250, 240, 3.1, 20, 16, 130.0, 8, 160.0,
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("artillery"), QStringLiteral("light"),
@@ -160,10 +160,10 @@ const ModelSpec *specTable() {
          QString::fromUtf8("采矿队"), 0, 110, 3.0, 0, 6, 0.0, 0, 50.0,
          AttackKind::None, UnitDomain::Ground},
 
-        // 补给车：支援单位，不带武器。速度略高于采矿车、视野更远，
-        // 靠到友军 90 以内就给它补满弹药（结算在 StepRunner::resupplyPass）。
+        // 补给车：不带武器，自带 4 次补给；指定友军后靠近，进入绿圈补满其弹药，之后冷却 10 秒；
+        // 弹药打完回本方基地自动补满补给次数（结算在 StepRunner::resupplyPass）。
         {QStringLiteral("supply"), QStringLiteral("truck"),
-         QString::fromUtf8("补给车"), 100, 90, 3.6, 0, 4, 0.0, 0, 120.0,
+         QString::fromUtf8("补给车"), 100, 90, 3.6, 0, 4, 0.0, 4, 120.0,
          AttackKind::None, UnitDomain::Ground},
     };
     return kSpecs;

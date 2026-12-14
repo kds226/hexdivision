@@ -96,7 +96,7 @@ void UnitCard::paintEvent(QPaintEvent *)
         QFont hf("Microsoft YaHei",8); p.setFont(hf);
         p.drawText(QRectF(14,64,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("左键点选 / 框选多单位，右键地面移动"));
         p.drawText(QRectF(14,82,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("右键敌人指定目标；移动路径贴地随地形起伏"));
-        p.drawText(QRectF(14,100,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("黄圈射程 / 蓝圈视野 / 金色贴地移动路径"));
+        p.drawText(QRectF(14,100,r.width()-28,15), Qt::AlignLeft, QString::fromUtf8("黄圈射程 · 蓝圈视野 · 绿圈补给 · 金色移动路径"));
         return;
     }
     const QColor sideColor = (m_u.side==Side::Red) ? QColor(0xd0,0x4a,0x3a) : QColor(0x3f,0x78,0xd0);
@@ -120,7 +120,10 @@ void UnitCard::paintEvent(QPaintEvent *)
         p.setBrush(c); p.drawRoundedRect(fg,3,3);
     };
     drawBar(88, QString::fromUtf8("生命 %1/%2").arg(m_u.hp).arg(m_u.maxHp), m_u.maxHp>0?double(m_u.hp)/m_u.maxHp:0.0, sideColor);
-    drawBar(114, QString::fromUtf8("弹药 %1/%2").arg(m_u.ammo).arg(m_u.maxAmmo), m_u.maxAmmo>0?double(m_u.ammo)/m_u.maxAmmo:0.0, QColor(0xd9,0xb0,0x5c));
+    drawBar(114, (m_u.type == QLatin1String("supply")
+                      ? QString::fromUtf8("补给 %1/%2").arg(m_u.ammo).arg(m_u.maxAmmo)
+                      : QString::fromUtf8("弹药 %1/%2").arg(m_u.ammo).arg(m_u.maxAmmo)),
+            m_u.maxAmmo>0?double(m_u.ammo)/m_u.maxAmmo:0.0, QColor(0xd9,0xb0,0x5c));
 }
 
 MiniMap::MiniMap(QWidget *parent) : QWidget(parent)
@@ -135,9 +138,10 @@ MiniMap::MiniMap(QWidget *parent) : QWidget(parent)
 
 void MiniMap::setSnapshot(const Snapshot &s, const QString &selected) { m_snap=s; m_selected=selected; update(); }
 
-void MiniMap::setSelectedRange(double range, double sight) {
+void MiniMap::setSelectedRange(double range, double sight, double support) {
     m_selRange = range;
     m_selSight = sight;
+    m_selSupport = support;
     update();
 }
 
@@ -245,7 +249,7 @@ void MiniMap::paintEvent(QPaintEvent *)
         p.drawEllipse(c, 1.5, 1.5);
     }
 
-    if (!m_selected.isEmpty() && (m_selRange > 0.0 || m_selSight > 0.0)) {
+    if (!m_selected.isEmpty() && (m_selRange > 0.0 || m_selSight > 0.0 || m_selSupport > 0.0)) {
         for (const auto &u : m_snap.units) {
             if (u.id != m_selected) continue;
             const QPointF c = toMap(u.pos.x, u.pos.y);
@@ -259,6 +263,12 @@ void MiniMap::paintEvent(QPaintEvent *)
                 const qreal rad = m_selSight / 2000.0 * side;
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(QColor(82, 214, 255, 190), 1.1));
+                p.drawEllipse(c, rad, rad);
+            }
+            if (m_selSupport > 0.0) {
+                const qreal rad = m_selSupport / 2000.0 * side;
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(96, 226, 132, 220), 1.4));
                 p.drawEllipse(c, rad, rad);
             }
             break;

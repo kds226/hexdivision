@@ -106,6 +106,9 @@ public:
         if (!enabled) holdManualUnits();
     }
     void setManualSide(Side side) { setAiSideEnabled(side, false); }
+    // 补给车：每次补给后冷却 10 秒（4 步/秒），回基地自动补满 4 次库存。
+    static constexpr int kSupplyCooldownSteps = 40;
+    static constexpr int kBombCooldownSteps = 8;   // 飞机沿航线每 2 秒投一轮炸弹
     // 采矿队按路自动往返；阵亡后每路单独冷却，冷却结束补一支，不花经济、不重复生成。
     static constexpr int kMinerRespawnSteps = 40;    // 4 步/秒 → 10 秒
     void setMinerWavesEnabled(bool on);
@@ -177,6 +180,7 @@ private:
     void registerMinerSlots();
     void assignMinerLane(Unit *unit, int lane);
     void phaseMinerWaves();
+    void phaseBombing();
     void resupplyPass();
     void issueNavMove(Unit *unit, const Vec2 &goal);
     QHash<QString, AiOrder> m_ai;
@@ -204,9 +208,11 @@ private:
     QHash<QString, int> m_minerLane;          // 采矿队 unitId → 所属路（矿场下标）
     QHash<int, QString> m_laneMiner[2];       // 阵营 → 路 → 当前采矿队 unitId
     QHash<int, int> m_minerRespawnAt[2];      // 阵营 → 路 → 下一波生成步号
+    QHash<QString, int> m_supplyCooldownUntil; // 补给车 unitId → 可再次补给的步号
+    QHash<QString, int> m_bombCooldownUntil;   // 飞机 unitId → 下一轮投弹步号
     int m_lastBuyStep[2] = {-9999, -9999};   // 上次补兵的步号，防开局一口气刷满
     int m_maxSteps = 5000;
-    double m_supplyRadius = 90.0;   // 补给车的作用半径
+    double m_supplyRadius = 120.0;  // 补给车绿圈半径（领域单位，36 世界单位）
     // 现金按 double 累计，兑换成像素级的整数余额对外暴露。
     double m_cash[2] = {0.0, 0.0};
     int m_startingCash[2] = {0, 0};

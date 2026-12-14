@@ -1417,7 +1417,6 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
         if (&c != &cats[0]) menu.addSeparator();   // 分组之间用分隔线，标题在深色样式下容易看不见
         Q_UNUSED(head);
         for (const QString &m : reg.modelsOf(ty)) {
-            if (ty == QLatin1String("aircraft") && m != QLatin1String("uav")) { continue; }
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
             QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
@@ -1430,8 +1429,12 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
                     : QString::fromUtf8("自行火炮：曲射，射程远");
             }
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
-            else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测密林"); }
-            else if (ty == QLatin1String("aircraft")) { role = QString::fromUtf8("无人机：不攻击，近距离探测，无视地形"); }
+            else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测，唯一能发现密林/为远火点亮的单位之一"); }
+            else if (ty == QLatin1String("aircraft")) {
+                role = (m == QLatin1String("uav"))
+                    ? QString::fromUtf8("无人机：便宜、视野 200，能发现密林；不攻击")
+                    : QString::fromUtf8("攻击机/轰炸机：右键指定直线航线（红色路径），轰炸航线下方敌方地面单位");
+            }
             else if (ty == QLatin1String("supply")) { role = QString::fromUtf8("补给车：靠近友军补满弹药，优先找最缺弹的"); }
             a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
             hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
@@ -1840,7 +1843,9 @@ void MainWindow::updateDeployHint() {
         const bool fixedRocket = (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket"));
         const QString rocketTip = fixedRocket
             ? QString::fromUtf8("\n固定火箭炮只能部署在基地圈内；无视野、4 发打完不补弹，靠队友点亮目标")
-            : QString();
+            : ((m_selType == QLatin1String("aircraft") && m_selModel != QLatin1String("uav"))
+                ? QString::fromUtf8("\n飞机：选中后右键地面指定直线航线（红色路径）；飞过敌方地面单位上空会投弹，弹药=炸弹数")
+                : QString());
         if (m_reinforce) {
             const int cash = (m_depSide==Side::Red) ? m_snap.redCash : m_snap.blueCash;
             m_deployHint->setText(QString::fromUtf8("增援模式　当前：%1　待投：%2（%3）　可用金钱 %4\n在%1半场的绿色网格内点击投放；想换兵种就再点一次「增援」")
@@ -2070,7 +2075,7 @@ void MainWindow::applyUiMode() {
     if (m_modeHint) {
         if (single) {
             m_modeHint->setText(m_sideChosen
-                ? QString::fromUtf8("单人：己方作战单位开局静止，右键地面/改向，开火自动；采矿队自动去矿场、阵亡后每路 10 秒补员；对手 AI 行动")
+                ? QString::fromUtf8("单人：己方作战单位开局静止，右键地面/改向，开火自动；采矿队自动去矿场；补给车点「指定目标」选我方单位，进绿圈补给（10 秒冷却/4 次）；对手 AI 行动")
                 : QString::fromUtf8("请在选方界面选择红方或蓝方"));
         } else if (net) {
             if (m_netDeploy && !m_battleStarted && !m_netDeploySent) {
@@ -2084,7 +2089,7 @@ void MainWindow::applyUiMode() {
             } else if (m_netClient && m_netDeploySent && !m_battleStarted) {
                 m_modeHint->setText(QString::fromUtf8("联机：蓝方部署已发送，等待主机开战"));
             } else if (m_battleStarted) {
-                m_modeHint->setText(QString::fromUtf8("联机对战：双方作战单位手操移动（右键/改向），开火自动；采矿队自动往返、每路 10 秒补员；断开可退出"));
+                m_modeHint->setText(QString::fromUtf8("联机对战：双方作战单位手操移动（右键/改向），开火自动；采矿队自动往返；补给车指定我方单位进绿圈补给（10 秒冷却/4 次）；断开可退出"));
             } else {
                 m_modeHint->setText(QString::fromUtf8("开房 / 加入后双方各自手动部署己方单位；开战前按 Esc 返回封面"));
             }
@@ -2267,7 +2272,7 @@ void MainWindow::startDeployRun() {
                     .arg(redN).arg(script.redCost).arg(blueN).arg(script.blueCost));
         if (m_log) {
             if (m_uiMode == UiMode::Single) {
-                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>己方作战单位开局静止：右键地面移动、或用「改向 / 待命 / 指定目标」；索敌与开火自动（固定火箭炮需手动指定目标）。采矿队自动前往三路矿场，每路最多 1 支，阵亡后该路 10 秒补员、不耗经济。</span>"));
+                m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>己方作战单位开局静止：右键地面移动、或用「改向 / 待命 / 指定目标」；索敌与开火自动（固定火箭炮需手动指定目标）。采矿队自动前往三路矿场，每路最多 1 支，阵亡后该路 10 秒补员、不耗经济。补给车：选中后点「指定目标」点我方单位，靠近进入绿圈补满其弹药；每次补满后冷却 10 秒，库存 4 次，回基地补满。</span>"));
             } else if (m_uiMode == UiMode::Net) {
                 m_log->append(QString::fromUtf8("<span style='color:#8fd08a'>联机对战：双方作战单位都由玩家手动移动（右键地面 / 改向 / 待命），索敌与开火自动；采矿队自动往返，阵亡后每路 10 秒补员。</span>"));
             } else {
@@ -2320,17 +2325,17 @@ void MainWindow::refresh() {
             su.inForest = m_field.inDenseForest(Vec2{u.pos.x, u.pos.y});
             su.forestDetected = false;
             if (su.inForest) {
+                // 密林：只有雷达车或无人机能发现林中单位；普通目视不算。
                 for (const auto &o : m_snap.units) {
                     if (o.side != viewer || o.id == u.id) { continue; }
+                    const bool radar = (o.type == QLatin1String("radar"));
+                    const bool uav = (o.type == QLatin1String("aircraft") && o.model == QLatin1String("uav"));
+                    if (!radar && !uav) continue;
+                    const ModelSpec *os = WeaponRegistry::instance().find(o.type, o.model);
+                    if (os == nullptr || os->sight <= 0.0) continue;
                     const double dx = o.pos.x - u.pos.x;
                     const double dy = o.pos.y - u.pos.y;
-                    const double dist = std::sqrt(dx * dx + dy * dy);
-                    double range = 90.0;
-                    if (const ModelSpec *os = WeaponRegistry::instance().find(o.type, o.model)) {
-                        if (o.type == QLatin1String("radar")) { range = os->sight; }
-                        else if (o.type == QLatin1String("aircraft")) { range = 300.0; }
-                    }
-                    if (dist <= range) { su.forestDetected = true; break; }
+                    if (std::sqrt(dx * dx + dy * dy) <= os->sight) { su.forestDetected = true; break; }
                 }
                 if (u.side != viewer && su.forestDetected) { forestReveal = true; }
             }
@@ -2341,6 +2346,9 @@ void MainWindow::refresh() {
                 su.displayName = spec->name;
                 su.range = float(spec->range * kWorldPerDomain);
                 su.sight = float(spec->sight * kWorldPerDomain);
+            }
+            if (u.type == QLatin1String("supply")) {
+                su.support = float((m_runner ? m_runner->supplyRadius() : 120.0) * kWorldPerDomain);
             }
             su.shotsFired=u.shotsFired;
             units.push_back(su);
@@ -2531,12 +2539,18 @@ void MainWindow::updateInfo() {        bool found=false;
             m_mini->setSnapshot(m_snap,m_selected);
             double selRange = 0.0;
             double selSight = 0.0;
+            double selSupport = 0.0;
             for (const auto &u : m_snap.units) {
                 if (u.id != m_selected) { continue; }
+                if (u.type == QLatin1String("supply")) {
+                    // 补给车只显示绿圈（补给范围），不画蓝圈视野
+                    selSupport = m_runner ? m_runner->supplyRadius() : 120.0;
+                    break;
+                }
                 if (const ModelSpec *spec = WeaponRegistry::instance().find(u.type, u.model)) {
                     selRange = spec->range;
                     selSight = spec->sight;
-                    // 固定火箭炮射程 3000 超出全图，小地图也不画射程圈（否则会画到图例/经济栏上）。
+                    // 固定火箭炮射程 1000 超出全图，小地图也不画射程圈（否则会画到图例/经济栏上）。
                     if (u.type == QLatin1String("artillery") && u.model == QLatin1String("rocket")) {
                         selRange = 0.0;
                         selSight = 0.0;
@@ -2544,7 +2558,7 @@ void MainWindow::updateInfo() {        bool found=false;
                 }
                 break;
             }
-            m_mini->setSelectedRange(selRange, selSight);
+            m_mini->setSelectedRange(selRange, selSight, selSupport);
             if (m_gl) {
                 QSet<QString> visible;
                 for (const auto &u : m_snap.units) {
@@ -2594,15 +2608,23 @@ void MainWindow::beginTargetPick() {
         netNote(QString::fromUtf8("先选中一个单位，再指定目标"));
         return;
     }
+    bool supplySelected = false;
+    for (const auto &u : m_snap.units) {
+        if (u.id == m_selected && u.type == QLatin1String("supply")) { supplySelected = true; break; }
+    }
     m_targeting = true;
     if (m_gl) { m_gl->setTargetingMode(true); }
-    if (m_btnTarget) { m_btnTarget->setLabel(QString::fromUtf8("点敌方")); }
+    if (m_btnTarget) { m_btnTarget->setLabel(supplySelected ? QString::fromUtf8("点我方") : QString::fromUtf8("点敌方")); }
     if (m_deployHint) {
-        m_deployHint->setText(QString::fromUtf8("指定目标：点击敌方单位，蓝色圈为视野，橙色弧线为弹道"));
+        m_deployHint->setText(supplySelected
+            ? QString::fromUtf8("指定补给对象：点击我方单位；补给车会靠近它，进入绿圈后补满弹药")
+            : QString::fromUtf8("指定目标：点击敌方单位，蓝色圈为视野，橙色弧线为弹道"));
         m_deployHint->adjustSize();
         m_deployHint->show();
     }
-    netNote(QString::fromUtf8("指定目标：点击敌方单位（右键或空点取消）"));
+    netNote(supplySelected
+        ? QString::fromUtf8("指定补给对象：点击我方单位（右键或空点取消）")
+        : QString::fromUtf8("指定目标：点击敌方单位（右键或空点取消）"));
 }
 
 void MainWindow::sendTargetCommand(const QString &targetId) {
@@ -2620,7 +2642,17 @@ void MainWindow::sendTargetCommand(const QString &targetId) {
             if (u.id == unitId) { side = u.side; found = true; break; }
         }
         if (!found) { continue; }
-        if (target->side == side) { firstReason = QString::fromUtf8("目标不是敌方单元"); continue; }
+        QString unitType;
+        for (const auto &u : m_snap.units) if (u.id == unitId) { unitType = u.type; break; }
+        const bool isSupply = (unitType == QLatin1String("supply"));
+        if (isSupply && target->side != side) {
+            firstReason = QString::fromUtf8("补给车只能指定我方单位");
+            continue;
+        }
+        if (!isSupply && target->side == side) {
+            firstReason = QString::fromUtf8("目标不是敌方单元");
+            continue;
+        }
         Command c;
         c.id = StepRunner::makeCommandId();
         c.side = side;

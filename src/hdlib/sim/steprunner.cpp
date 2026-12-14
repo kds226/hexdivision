@@ -452,6 +452,8 @@ void StepRunner::reset() {
     m_pending.clear();
     m_pendingStrikes.clear();
     m_receipts.clear();
+    m_supplyCooldownUntil.clear();
+    m_bombCooldownUntil.clear();
     m_cash[0] = m_startingCash[0];
     m_cash[1] = m_startingCash[1];
     buildUnits(m_script);
@@ -485,7 +487,13 @@ CommandReceipt StepRunner::submit(const Command &command) {
             receipt.reason = QString::fromUtf8("目标不存在");
             return receipt;
         }
-        if (target->side() == command.side) {
+        if (unit->spec().type == QLatin1String("supply")) {
+            // 补给车指定的是我方补给对象，不是敌方攻击目标
+            if (target->side() != command.side) {
+                receipt.reason = QString::fromUtf8("补给车只能指定我方单位");
+                return receipt;
+            }
+        } else if (target->side() == command.side) {
             receipt.reason = QString::fromUtf8("目标不是敌方单元");
             return receipt;
         }
@@ -762,44 +770,51 @@ const BaseArea *StepRunner::baseOf(Side side) const
 
 void StepRunner::resupplyPass()
 {
-    // 先收拢本方补给车的位置：同阵营的车互相不补给（车本来就没弹药）。
-    struct Truck {
-        Side side;
-        Vec2 pos;
-    };
-    QVector<Truck> trucks;
+    // 基地补给：任何战斗单位在本方基地圈内自动补满；固定火箭炮例外（4 发打完不补）。
     for (const std::unique_ptr<Unit> &u : m_units) {
-        if (u->isAlive() && u->spec().type == QLatin1String("supply")) {
-            trucks.push_back(Truck{u->side(), u->position()});
-        }
-    }
-
-    for (const std::unique_ptr<Unit> &u : m_units) {
-        if (!u->isAlive() || u->weapon() == nullptr || !u->weapon()->isCombatant()) {
+        if (!u->isAlive()) continue;
+        if (u->spec().type == QLatin1String("supply")) {
+            // 补给车回基地自动补满 4 次补给库存
+            if (m_field.inOwnBase(u->side(), u->position())) u->refillAmmo();
             continue;
         }
-        if (u->spec().maxAmmo <= 0 || u->ammo() >= u->maxAmmo()) {
-            continue;
-        }
-        // 固定火箭炮不补弹：4 发打完就结束，不能靠基地/补给车无限打击。
+        if (u->weapon() == nullptr || !u->weapon()->isCombatant()) continue;
+        if (u->spec().maxAmmo <= 0 || u->ammo() >= u->maxAmmo()) continue;
         if (u->spec().type == QLatin1String("artillery")
             && u->spec().model == QLatin1String("rocket")) {
             continue;
         }
-        bool supplied = m_field.inOwnBase(u->side(), u->position());
-        if (!supplied) {
-            for (const Truck &truck : trucks) {
-                if (truck.side != u->side()) {
-                    continue;
-                }
-                if (geometry::withinRange(truck.pos, u->position(), m_supplyRadius)) {
-                    supplied = true;
-                    break;
-                }
-            }
-        }
-        if (supplied) {
+        if (m_field.inOwnBase(u->side(), u->position())) {
             u->refillAmmo();
+        }
+    }
+
+    // 补给车：只给被指定的友军补给；目标进入绿圈且冷却结束才补满，消耗 1 次库存。
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->spec().type != QLatin1String("supply")) continue;
+        Unit *truck = u.get();
+        if (truck->ammo() <= 0) continue;
+        const QString targetId = truck->overrideTarget();
+        if (targetId.isEmpty()) continue;
+        Unit *tgt = findUnit(targetId);
+        if (tgt == nullptr || !tgt->isAlive() || tgt->side() != truck->side() || tgt == truck) continue;
+        // 固定火箭炮不吃补给；不需要补给的也不触发冷却
+        if (tgt->spec().type == QLatin1String("artillery")
+            && tgt->spec().model == QLatin1String("rocket")) continue;
+        if (tgt->weapon() == nullptr || !tgt->weapon()->isCombatant()) continue;
+        if (tgt->spec().maxAmmo <= 0 || tgt->ammo() >= tgt->maxAmmo()) continue;
+        if (!geometry::withinRange(truck->position(), tgt->position(), m_supplyRadius)) continue;
+        if (m_stepNo < m_supplyCooldownUntil.value(truck->id(), -1000000)) continue;
+
+        tgt->refillAmmo();
+        truck->consumeAmmo();
+        truck->clearOverrideTarget();
+        m_supplyCooldownUntil.insert(truck->id(), m_stepNo + kSupplyCooldownSteps);
+        if (m_log != nullptr) {
+            m_log->debug(QStringLiteral("supply"),
+                         QString::fromUtf8("第 %1 步：补给车 %2 为 %3 补满弹药，库存 %4，冷却 %5 秒")
+                             .arg(m_stepNo).arg(truck->id(), tgt->id())
+                             .arg(truck->ammo()).arg(kSupplyCooldownSteps / 4));
         }
     }
 }
@@ -874,12 +889,14 @@ void StepRunner::runAi()
             it = m_ai.insert(unit->id(), order);
         }
         AiOrder &order = it.value();
-        if (order.playerControlled) continue;
+        // 手操补给车也要跑“靠近指定友军”的自动接近逻辑；其余手操兵种才整体跳过 AI。
+        if (order.playerControlled && unit->spec().type != QLatin1String("supply")) continue;
         // 玩家手操方：AI 不接管战斗单位的移动/追击/撤退/补给跟随/采买，只保留自动索敌与开火。
         // 采矿队例外：类似 MOBA 小兵，始终自动前往自己那一路矿场。
         const bool isMinerUnit = unit->spec().type == QLatin1String("miner");
+        const bool isSupplyUnit = unit->spec().type == QLatin1String("supply");
         const bool aiSide = m_aiEnabled && m_aiSide[unit->side() == Side::Red ? 0 : 1];
-        if (!aiSide && !isMinerUnit) continue;
+        if (!aiSide && !isMinerUnit && !isSupplyUnit) continue;
 
         // 抢占态势：自己占的矿场不比对面少就转入防御（守住已有的），
         // 少了就去抢「距离近、守备弱」的矿场。
@@ -1043,8 +1060,44 @@ void StepRunner::runAi()
             continue;
         }
 
-        // 补给车：不参战，去找「弹药比例最低」的友军，靠到作用半径内就会被 resupplyPass 补满。
+        // 补给车：玩家手操时只服务被指定的友军（SetTarget 指定我方单位）；AI 方自动找最缺弹的友军。
         if (unit->spec().type == QLatin1String("supply")) {
+            if (!aiSide) {
+                Unit *tgt = findUnit(unit->overrideTarget());
+                const bool usable = tgt != nullptr && tgt->isAlive() && tgt != unit
+                    && tgt->side() == unit->side() && tgt->weapon() != nullptr
+                    && tgt->weapon()->isCombatant() && tgt->spec().maxAmmo > 0
+                    && tgt->ammo() < tgt->maxAmmo()
+                    && !(tgt->spec().type == QLatin1String("artillery")
+                         && tgt->spec().model == QLatin1String("rocket"));
+                if (!usable) {
+                    if (!unit->overrideTarget().isEmpty()) unit->clearOverrideTarget();
+                    if (!unit->hasPath() && !unit->hasMoveTo()) unit->setHolding(true);
+                    continue;
+                }
+                const double dx = tgt->position().x - unit->position().x;
+                const double dy = tgt->position().y - unit->position().y;
+                const double dist = std::sqrt(dx * dx + dy * dy);
+                if (dist > m_supplyRadius * 0.72 && m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, tgt->position());
+                    order.nextDecision = m_stepNo + 20;
+                } else if (dist <= m_supplyRadius * 0.72) {
+                    unit->setHolding(true);
+                }
+                continue;
+            }
+            // AI 补给车：库存打空先回基地补满
+            if (unit->ammo() <= 0) {
+                const BaseArea *base = baseOf(unit->side());
+                if (base != nullptr && !m_field.inOwnBase(unit->side(), unit->position())
+                    && m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, base->center);
+                    order.nextDecision = m_stepNo + 30;
+                } else if (base != nullptr) {
+                    unit->setHolding(true);
+                }
+                continue;
+            }
             Unit *neediest = nullptr;
             double worst = 1.0001;
             for (const auto &mate : m_units) {
@@ -1061,6 +1114,7 @@ void StepRunner::runAi()
                 }
             }
             if (neediest == nullptr) {
+                unit->clearOverrideTarget();
                 // 全员弹药满：不再趴基地，跟着主力战斗群一起推进。
                 Unit *anchor = nullptr;
                 double bestScore = -1e18;
@@ -1087,6 +1141,7 @@ void StepRunner::runAi()
                 }
                 continue;
             }
+            unit->setOverrideTarget(neediest->id());
             const double dx = neediest->position().x - unit->position().x;
             const double dy = neediest->position().y - unit->position().y;
             const double dist = std::sqrt(dx * dx + dy * dy);
@@ -1452,6 +1507,7 @@ void StepRunner::step() {
     phaseSpawn();
     runAi();
     phaseMove();
+    phaseBombing();          // 飞机沿直线航线飞过时，对航线下方敌方地面单位投弹
     applyPendingStrikes();   // 之前发射的导弹/火箭/炮弹在此刻落地结算
     resupplyPass();   // 进基地圈/靠近补给车就补满，早于索敌开火
 
@@ -1531,7 +1587,7 @@ void StepRunner::phaseTarget() {
         raw.append(u.get());
     }
 
-    // 密林隐蔽：林内目标只有在同阵营雷达/无人机探测范围内，或被极近距离单位发现后，才可被锁定。
+    // 密林隐蔽：林内目标只有在同阵营雷达/无人机探测范围内才可被锁定（普通目视/近身发现都不行）。
     QSet<QString> forestDetected[2];
     auto sideIndex = [](Side s) { return s == Side::Red ? 0 : 1; };
     for (const std::unique_ptr<Unit> &target : m_units) {
@@ -1542,14 +1598,14 @@ void StepRunner::phaseTarget() {
             if (!observer->isAlive() || observer->side() == target->side()) {
                 continue;
             }
-            const double dx = observer->position().x - target->position().x;
-            const double dy = observer->position().y - target->position().y;
-            const double dist = std::sqrt(dx * dx + dy * dy);
-            const QString type = observer->spec().type;
-            double range = 90.0;
-            if (type == QLatin1String("radar")) { range = observer->spec().sight; }
-            else if (type == QLatin1String("aircraft")) { range = 300.0; }
-            if (dist <= range) {
+            // 密林隐蔽：只有雷达车和无人机的视野能发现林中单位；普通目视/近身/有人机都不行。
+            const bool radar = observer->spec().type == QLatin1String("radar");
+            const bool uav = observer->spec().type == QLatin1String("aircraft")
+                             && observer->spec().model == QLatin1String("uav");
+            if (!radar && !uav) continue;
+            const double r = observer->spec().sight;
+            if (r <= 0.0) continue;
+            if (geometry::withinRange(observer->position(), target->position(), r)) {
                 forestDetected[sideIndex(observer->side())].insert(target->id());
             }
         }
@@ -1765,6 +1821,49 @@ void StepRunner::phaseResolve() {
                              .arg(damage.attackerStrength)
                              .arg(damage.defenderStrength)
                              .arg(damage.value));
+        }
+    }
+}
+
+// 飞机轰炸：攻击机/轰炸机按 MoveTo 直线航线飞行时，飞过敌方地面单位上空就投弹。
+// 命中范围就是红色航线两侧的走廊；无人机（无攻击力）不投弹；固定弹药数=炸弹数。
+void StepRunner::phaseBombing()
+{
+    static constexpr double kDetectRadius = 100.0;   // 航线两侧多近发现目标
+    static constexpr double kBlastRadius = 120.0;    // 炸弹覆盖半径（领域单位）
+    for (const std::unique_ptr<Unit> &u : m_units) {
+        if (!u->isAlive() || u->spec().type != QLatin1String("aircraft") || u->spec().attack <= 0) continue;
+        if (!u->hasMoveTo()) continue;               // 只沿玩家指定的直线航线轰炸；到点即停
+        if (u->ammo() <= 0) continue;
+        if (m_stepNo < m_bombCooldownUntil.value(u->id(), -1)) continue;
+
+        bool overEnemy = false;
+        for (const std::unique_ptr<Unit> &t : m_units) {
+            if (!t->isAlive() || t->side() == u->side()) continue;
+            if (t->spec().domain != UnitDomain::Ground) continue;
+            if (geometry::withinRange(u->position(), t->position(), kDetectRadius)) { overEnemy = true; break; }
+        }
+        if (!overEnemy) continue;
+
+        const int damage = qMax(20, u->spec().attack * 2);
+        int hits = 0;
+        for (const std::unique_ptr<Unit> &t : m_units) {
+            if (!t->isAlive() || t->side() == u->side()) continue;
+            if (t->spec().domain != UnitDomain::Ground) continue;
+            if (!geometry::withinRange(u->position(), t->position(), kBlastRadius)) continue;
+            const int dmg = qMin(damage, t->currentHp());
+            t->applyDamage(dmg);
+            ++hits;
+            if (m_log != nullptr) {
+                m_log->debug(QStringLiteral("bomb"),
+                             QString::fromUtf8("第 %1 步：%2 轰炸航线下的 %3，伤害 %4")
+                                 .arg(m_stepNo).arg(u->id(), t->id()).arg(dmg));
+            }
+        }
+        u->consumeAmmo();   // 消耗 1 枚炸弹（同时会触发渲染层的开火事件）
+        m_bombCooldownUntil.insert(u->id(), m_stepNo + kBombCooldownSteps);
+        if (hits == 0) {
+            // 检测圈里有目标但不在爆炸圈（正常不会发生），仍消耗一轮冷却
         }
     }
 }

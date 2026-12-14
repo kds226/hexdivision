@@ -53,7 +53,7 @@ class MiniMap : public QWidget {
 public:
     explicit MiniMap(QWidget *parent = nullptr);
     void setSnapshot(const Snapshot &s, const QString &selected);
-    void setSelectedRange(double range, double sight);
+    void setSelectedRange(double range, double sight, double support = 0.0);
     void setVisibleUnits(const QSet<QString> &ids) { m_visibleUnits = ids; m_hasVisible = true; }
     void setCamera(const QVector3D &center, float halfHeight, float yawDeg);
     void setOnFocus(std::function<void(double,double)> f) { m_onFocus = std::move(f); }
@@ -72,6 +72,7 @@ private:
     float m_camYaw = 45.0f;
     double m_selRange = 0.0;   // 领域单位
     double m_selSight = 0.0;
+    double m_selSupport = 0.0; // 补给车绿圈半径（领域单位）
     std::function<void(double,double)> m_onFocus;
 };
 

@@ -12,4 +12,5 @@ private slots:
     void emptyAmmoReturnsToBase();
     void truckRefillsNeighbour();
     void truckGoesToNeediest();
+    void supplyTargetAndCooldown();
 };

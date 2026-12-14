@@ -30,6 +30,7 @@ struct SimUnit {
     QString displayName;        // 型号显示名，用于世界标签
     float range = 0.0f;         // 武器射程，世界单位；0 表示无攻击能力
     float sight = 0.0f;         // 目视半径，世界单位；由型号表 sight 换算，固定火箭炮为 0
+    float support = 0.0f;       // 补给车绿圈半径，世界单位；0 表示不是补给车
     int shotsFired = 0;         // 累计开火次数：增量就是「这一步真的打了几发」
 };
 

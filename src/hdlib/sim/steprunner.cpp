@@ -1,4 +1,5 @@
 #include "sim/steprunner.h"
+#include <QSet>
 
 #include "nav/navgrid.h"
 
@@ -940,6 +941,30 @@ void StepRunner::phaseTarget() {
         raw.append(u.get());
     }
 
+    // 密林隐蔽：林内目标只有在同阵营雷达/无人机探测范围内，或被极近距离单位发现后，才可被锁定。
+    QSet<QString> forestDetected[2];
+    auto sideIndex = [](Side s) { return s == Side::Red ? 0 : 1; };
+    for (const std::unique_ptr<Unit> &target : m_units) {
+        if (!target->isAlive() || !m_field.inDenseForest(target->position())) {
+            continue;
+        }
+        for (const std::unique_ptr<Unit> &observer : m_units) {
+            if (!observer->isAlive() || observer->side() == target->side()) {
+                continue;
+            }
+            const double dx = observer->position().x - target->position().x;
+            const double dy = observer->position().y - target->position().y;
+            const double dist = std::sqrt(dx * dx + dy * dy);
+            const QString type = observer->spec().type;
+            double range = 90.0;
+            if (type == QLatin1String("radar")) { range = observer->spec().sight; }
+            else if (type == QLatin1String("aircraft")) { range = 300.0; }
+            if (dist <= range) {
+                forestDetected[sideIndex(observer->side())].insert(target->id());
+            }
+        }
+    }
+
     for (const std::unique_ptr<Unit> &u : m_units) {
         if (!u->isAlive()) {
             continue;
@@ -965,6 +990,8 @@ void StepRunner::phaseTarget() {
                 picked->side() != u->side() &&
                 u->weapon()->canEngage(picked->spec().domain) &&
                 geometry::withinRange(u->position(), picked->position(), u->spec().range) &&
+                (!m_field.inDenseForest(picked->position()) ||
+                 forestDetected[sideIndex(u->side())].contains(picked->id())) &&
                 (!u->weapon()->requiresLineOfSight() ||
                  !m_field.blockedSegment(u->position(), picked->position()));
             if (usable) {
@@ -986,7 +1013,18 @@ void StepRunner::phaseTarget() {
             continue;
         }
         if (target == nullptr) {
-            target = TargetSelector::nearest(*u, raw, m_field, *m_visibility);
+            QVector<Unit *> candidates;
+            candidates.reserve(raw.size());
+            const QSet<QString> &seen = forestDetected[sideIndex(u->side())];
+            for (Unit *candidate : raw) {
+                if (candidate == nullptr || !candidate->isAlive() || candidate->side() == u->side()) {
+                    continue;
+                }
+                if (!m_field.inDenseForest(candidate->position()) || seen.contains(candidate->id())) {
+                    candidates.append(candidate);
+                }
+            }
+            target = TargetSelector::nearest(*u, candidates, m_field, *m_visibility);
         }
 
         u->setTargetId(target != nullptr ? target->id() : QString());

@@ -29,6 +29,12 @@ struct MineField {
     double radius = 100.0;
 };
 
+// 密林：圆形区域，林内单位默认不可被锁定，需要雷达/无人机或极近距离发现。
+struct ForestZone {
+    Vec2 center;
+    double radius = 100.0;
+};
+
 // 战场坐标与像素坐标的换算。缩放与平移由界面维护，以值的方式传入，战场本身不持有视图状态。
 struct ViewTransform {
     double scale = 1.0;  // 像素 / 长度单位
@@ -74,6 +80,10 @@ public:
     int fortificationBonus(Side side, const Vec2 &p) const;
 
     void setMineFields(const QVector<MineField> &mines) { m_mineFields = mines; }
+
+    void setForestZones(const QVector<ForestZone> &forests) { m_forests = forests; }
+    const QVector<ForestZone> &forestZones() const { return m_forests; }
+    bool inDenseForest(const Vec2 &p) const;
     const QVector<MineField> &mineFields() const { return m_mineFields; }
 
     // 点是否落在任一矿场内（矿场中立，不区分阵营）。
@@ -86,4 +96,5 @@ private:
     QVector<JamZone> m_jamZones;
     QVector<Facility> m_facilities;
     QVector<MineField> m_mineFields;
+    QVector<ForestZone> m_forests;
 };

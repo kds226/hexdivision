@@ -736,7 +736,8 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
     struct Cat { const char *type; const char *label; };
     // 先把常规兵种测稳：暂时只开放坦克、装甲、火炮、步兵；其余类型保留在领域层，后续再放出。
     static const Cat cats[] = {
-        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"}
+        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
+        {"radar","雷达"}, {"aircraft","飞机"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
     for (const Cat &c : cats) {
@@ -745,6 +746,7 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
         if (&c != &cats[0]) menu.addSeparator();   // 分组之间用分隔线，标题在深色样式下容易看不见
         Q_UNUSED(head);
         for (const QString &m : reg.modelsOf(ty)) {
+            if (ty == QLatin1String("aircraft") && m != QLatin1String("uav")) { continue; }
             const ModelSpec *spec = reg.find(ty, m);
             if (spec == nullptr) continue;
             QAction *a = menu.addAction(QString::fromUtf8("%1　%2").arg(spec->name).arg(spec->cost));
@@ -757,6 +759,8 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
                     : QString::fromUtf8("自行火炮：曲射，射程远");
             }
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
+            else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测密林"); }
+            else if (ty == QLatin1String("aircraft")) { role = QString::fromUtf8("无人机：不攻击，近距离探测，无视地形"); }
             a->setToolTip(QString::fromUtf8("%1；射程%2，造价%3").arg(role).arg(int(spec->range)).arg(spec->cost));
             hdTrace(QString("menu action added: %1 / %2").arg(ty).arg(m));
             connect(a, &QAction::triggered, this, [wantType, wantModel, ty, m]{
@@ -903,7 +907,7 @@ void MainWindow::autoDeploy() {
     static const P ps[] = {
         {"tank","medium"}, {"tank","medium"},
         {"armor","ifv"}, {"artillery","light"}, {"artillery","rocket"},
-        {"infantry","rifle"}
+        {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"}
     };
     std::vector<QVector3D> cells;
     for (int gx=0; gx<kGridCount; ++gx) {
@@ -1409,6 +1413,8 @@ void MainWindow::refresh() {
                         .arg(m_battleStarted ? 1 : 0));
         }
         std::vector<SimUnit> units;
+        const Side viewer = m_sideChosen ? m_depSide : Side::Red;
+        bool forestReveal = false;
         for (const auto &u : m_snap.units) {
             SimUnit su;
             su.id=u.id;
@@ -1421,6 +1427,23 @@ void MainWindow::refresh() {
             if (u.hasTargetPos) {
                 su.targetPos = domainToWorld(u.targetX, u.targetY) + QVector3D(0, 12, 0);
                 su.hasTargetPos = true;
+            }
+            su.inForest = m_field.inDenseForest(Vec2{u.pos.x, u.pos.y});
+            su.forestDetected = false;
+            if (su.inForest) {
+                for (const auto &o : m_snap.units) {
+                    if (o.side != viewer || o.id == u.id) { continue; }
+                    const double dx = o.pos.x - u.pos.x;
+                    const double dy = o.pos.y - u.pos.y;
+                    const double dist = std::sqrt(dx * dx + dy * dy);
+                    double range = 90.0;
+                    if (const ModelSpec *os = WeaponRegistry::instance().find(o.type, o.model)) {
+                        if (o.type == QLatin1String("radar")) { range = os->sight; }
+                        else if (o.type == QLatin1String("aircraft")) { range = 300.0; }
+                    }
+                    if (dist <= range) { su.forestDetected = true; break; }
+                }
+                if (u.side != viewer && su.forestDetected) { forestReveal = true; }
             }
             su.hp=u.hp; su.maxHp=u.maxHp;
             su.ammo=u.ammo; su.maxAmmo=u.maxAmmo;
@@ -1437,6 +1460,7 @@ void MainWindow::refresh() {
         m_gl->setUnitsSilent();
         m_silentSwap = false;
     }
+    m_gl->setForestReveal(forestReveal);
     m_gl->setUnits(units);
         m_gl->setSelection(m_selection);
         m_gl->requestUpdate();

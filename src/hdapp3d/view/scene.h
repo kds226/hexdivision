@@ -19,6 +19,8 @@ struct SimUnit {
     QString targetId;
     QVector3D targetPos;        // 目标位置；目标不在渲染表里时也能画弹道
     bool hasTargetPos = false;
+    bool inForest = false;
+    bool forestDetected = false;
     int hp = 0;
     int maxHp = 0;
     int ammo = 0;
@@ -75,6 +77,8 @@ public:
     virtual void setTargetingMode(bool on) = 0;
     // 移动路径提示：世界坐标 waypoints，显示数秒后淡出。
     virtual void setOrderPath(const std::vector<QVector3D> &path) = 0;
+    // 雷达/无人机探出密林目标时，树冠变半透明以便看见单位
+    virtual void setForestReveal(bool on) = 0;
     // 矿场标记：圆心（场景坐标）与半径（场景单位）
     virtual void setMineFields(const std::vector<QVector3D> &centers, float radius) = 0;
 };

@@ -1126,6 +1126,8 @@ struct RenderUnit {
     QString targetId;
     QVector3D targetPos;
     bool hasTargetPos = false;
+    bool inForest = false;
+    bool forestDetected = false;
     QString type;
     QString displayName;        // 型号显示名，用于世界标签
     float range = 0.0f;         // 武器射程，世界单位
@@ -1501,6 +1503,8 @@ public:
                 r.targetId = u.targetId;
                 r.targetPos = u.targetPos;
                 r.hasTargetPos = u.hasTargetPos;
+                r.inForest = u.inForest;
+                r.forestDetected = u.forestDetected;
                 r.speed = 0.0f;
                 r.shotsFired = u.shotsFired;   // 新出场的单位不用补画之前的开火
                 it = m_ru.insert(u.id, r);
@@ -1521,6 +1525,8 @@ public:
                 r.targetId = u.targetId;
                 r.targetPos = u.targetPos;
                 r.hasTargetPos = u.hasTargetPos;
+                r.inForest = u.inForest;
+                r.forestDetected = u.forestDetected;
                 // 快照里累计开火次数增加了，就排上一轮齐射特效
                 if (u.shotsFired > r.shotsFired) {
                     r.pendingShots = qMin(2, r.pendingShots + (u.shotsFired - r.shotsFired));
@@ -1617,6 +1623,10 @@ public:
     void setOrderPath(const std::vector<QVector3D> &path) override {
         m_orderPath = path;
         m_orderPathLife = 4.5f;
+        m_dirty = true;
+    }
+    void setForestReveal(bool on) override {
+        m_forestReveal = on;
         m_dirty = true;
     }
 
@@ -2476,8 +2486,20 @@ void main(){
         m_worldProg.setUniformValue("uRecoilInf", 0.0f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, m_visTex);
+        if (m_forestReveal) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+        }
         for (int i = 0; i < kPropModelCount; ++i) {
+            const bool tree = (i == 0 || i == 10 || i == 11 || i == 12);
+            m_worldProg.setUniformValue("uAlpha", (m_forestReveal && tree) ? 0.28f : 1.0f);
             drawMesh(this, m_propModels[size_t(i)], m_propInst[size_t(i)]);
+        }
+        m_worldProg.setUniformValue("uAlpha", 1.0f);
+        if (m_forestReveal) {
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
         }
         drawMesh(this, m_bigMtn, m_bigMtnInst);
         drawMesh(this, m_smallMtn, m_smallMtnInst);
@@ -3806,9 +3828,9 @@ private:
 
     float sightOfModel(int model) const {
         switch (model) {
-        case 5: return 120.0f;   // 雷达
-        case 8:
-        case 9: return 110.0f;   // 飞机
+        case 5: return 280.0f;   // 雷达：探测距离远
+        case 8: return 140.0f;   // 有人机
+        case 9: return 150.0f;   // 无人机：探测范围小，但不受地形限制
         case 3: return 300.0f;   // 火箭车：视界拉得很开，远处目标才进得了它的清单
         case 2: return 130.0f;   // 自行火炮
         case 6:
@@ -4763,6 +4785,7 @@ private:
     bool m_silentUnits = false;
     std::vector<OrderMark> m_marks;
     bool m_targetingMode = false;
+    bool m_forestReveal = false;
     QString m_targetPreviewId;
     std::vector<QVector3D> m_orderPath;
     float m_orderPathLife = 0.0f;
@@ -4847,7 +4870,21 @@ private:
 
 BattleScene *createBattleScene() { return new BattleView; }
 
-void registerMapObstacles(Battlefield &field) { field.setObstacles(terrain::obstacleRects()); }
+void registerMapObstacles(Battlefield &field) {
+    field.setObstacles(terrain::obstacleRects());
+    // 与 terrain 的森林圆心一致：世界坐标 (-300..300) 转领域坐标 (0..2000)
+    const struct { float x, z, r; } forests[] = {
+        {-246.f, -62.f, 54.f}, {-72.f, -148.f, 60.f}, {132.f, -78.f, 48.f},
+        {238.f, 106.f, 54.f}, {-124.f, 104.f, 44.f}, {-238.f, 74.f, 38.f},
+        {-232.f, -210.f, 52.f}, {-60.f, -246.f, 62.f}, {150.f, -214.f, 46.f},
+        {-196.f, 214.f, 56.f}, {40.f, 250.f, 58.f}, {232.f, 206.f, 44.f},
+    };
+    QVector<ForestZone> zones;
+    for (const auto &f : forests) {
+        zones.append(ForestZone{Vec2{(f.x + 300.0f) / 0.3, (f.z + 300.0f) / 0.3}, f.r / 0.3});
+    }
+    field.setForestZones(zones);
+}
 
 void registerMapMines(Battlefield &field, BattleScene *scene) {
     // 三处矿场：地图正中与另两个对角连线的中点，三处都落在「红方左上角—蓝方右下角」

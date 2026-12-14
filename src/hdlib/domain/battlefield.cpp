@@ -71,6 +71,15 @@ int Battlefield::fortificationBonus(Side side, const Vec2 &p) const {
     return 0;
 }
 
+bool Battlefield::inDenseForest(const Vec2 &p) const {
+    for (const ForestZone &f : m_forests) {
+        if (geometry::withinRange(f.center, p, f.radius)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Battlefield::isInMineField(const Vec2 &p) const {
     for (const MineField &mine : m_mineFields) {
         if (geometry::withinRange(mine.center, p, mine.radius)) {

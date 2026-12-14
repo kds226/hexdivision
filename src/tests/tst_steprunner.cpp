@@ -211,6 +211,49 @@ void TestStepRunner::manualSideStaysPutButFires() {
     QVERIFY2(blueHurt, "手操方自动开火没有造成伤害");
 }
 
+// 防空武器应能自动锁定并攻击空中目标（无人机）；步兵也能打无人机，其余地面兵种不行。
+void TestStepRunner::antiAirEngagesUav() {
+    const LoadResult script = scriptFrom(R"({
+      "budget": 4000,
+      "units": [
+        {"side": "red",  "type": "antiair", "model": "portable", "x": 900, "y": 400, "heading": 0},
+        {"side": "blue", "type": "aircraft", "model": "uav",     "x": 1040, "y": 400, "heading": 180}
+      ]
+    })");
+    QVERIFY(script.ok);
+    StepRunner runner(field(), script);
+    runner.setSeed(5);
+    runner.setAiEnabled(false);   // 双方原地不动，只测自动索敌与开火
+
+    QString uavId, aaId;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.type == QLatin1String("aircraft")) uavId = u.id;
+        if (u.type == QLatin1String("antiair")) aaId = u.id;
+    }
+    QVERIFY(!uavId.isEmpty() && !aaId.isEmpty());
+
+    runner.step();
+    bool locked = false;
+    for (const UnitSnapshot &u : runner.snapshot().units) {
+        if (u.id == aaId && u.targetId == uavId) locked = true;
+    }
+    QVERIFY2(locked, "防空武器没有自动锁定射程内的无人机");
+
+    bool uavHurt = false;
+    for (int i = 0; i < 10; ++i) {
+        runner.step();
+        bool alive = false;
+        for (const UnitSnapshot &u : runner.snapshot().units) {
+            if (u.id == uavId) {
+                alive = true;
+                if (u.hp < u.maxHp) uavHurt = true;
+            }
+        }
+        if (!alive) uavHurt = true;
+    }
+    QVERIFY2(uavHurt, "防空武器锁定无人机后没有造成伤害");
+}
+
 // 固定火箭炮：发射步只扣弹药并生成飞行弹；目标在命中步之前不掉血，命中步才结算。
 void TestStepRunner::delayedRocketDamageOnImpact() {
     const LoadResult script = scriptFrom(R"({

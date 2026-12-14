@@ -1404,11 +1404,12 @@ void MainWindow::openSideMenu() {
 // 部署菜单：一级列表，分组标题 + 可直接点的型号。
 void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantModel, bool reinforce) {
     struct Cat { const char *type; const char *label; };
-    // 先把常规兵种测稳：暂时只开放坦克、装甲、火炮、步兵；其余类型保留在领域层，后续再放出。
+    // 11 个大类全部开放部署：10 类武器装备（飞机类只开放无人机）+ 支援车；
+    // 采矿队由开局固定配发，不进菜单。
     static const Cat cats[] = {
-        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"infantry","步兵"},
-        {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"},
-        {"supply","支援"}
+        {"tank","坦克"}, {"armor","装甲"}, {"artillery","火炮"}, {"missile","导弹"},
+        {"infantry","步兵"}, {"atgm","反坦克"}, {"radar","雷达"}, {"aircraft","飞机"},
+        {"antiair","防空"}, {"engineer","工兵"}, {"supply","支援"}
     };
     const WeaponRegistry &reg = WeaponRegistry::instance();
     for (const Cat &c : cats) {
@@ -1430,7 +1431,10 @@ void MainWindow::buildDeployMenu(QMenu &menu, QString *wantType, QString *wantMo
                     : QString::fromUtf8("自行火炮：曲射，射程远");
             }
             else if (ty == QLatin1String("infantry")) { role = QString::fromUtf8("步兵：便宜，近距火力"); }
+            else if (ty == QLatin1String("missile")) { role = QString::fromUtf8("导弹发射车：射程 240，脆皮高爆发，曲射延迟命中"); }
             else if (ty == QLatin1String("radar")) { role = QString::fromUtf8("雷达：不攻击，远距离探测，唯一能发现密林/为远火点亮的单位之一"); }
+            else if (ty == QLatin1String("antiair")) { role = QString::fromUtf8("防空武器：直射，主要对空，也可对地"); }
+            else if (ty == QLatin1String("engineer")) { role = QString::fromUtf8("工兵：不攻击，工程作业预留单位"); }
             else if (ty == QLatin1String("aircraft")) {
                 role = QString::fromUtf8("无人机：便宜、视野 200，能发现密林；不攻击");
             }
@@ -1579,7 +1583,7 @@ void MainWindow::focusDeployZone() {
 
 void MainWindow::autoDeploy() {
     struct P { const char *type; const char *model; };
-    // 常规兵种自检阵容（8 个作战/支援单位，预算 1800 花掉 1580）；固定火箭炮单独放一辆。
+    // 常规兵种自检阵容（8 个作战/支援单位，预算 1800 花掉 1520）；固定火箭炮单独放一辆。
     static const P ps[] = {
         {"tank","medium"}, {"armor","ifv"},
         {"artillery","light"}, {"artillery","rocket"},
@@ -1835,8 +1839,8 @@ void MainWindow::rebuildDeployView() {
 // 提示条文案：部署模式看剩余预算，增援模式看可用金钱。
 void MainWindow::updateDeployHint() {
     if (m_deployHint) {
-        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("雷达"),QString::fromUtf8("飞机"),QString::fromUtf8("补给车")};
-        const QStringList types={"tank","armor","artillery","infantry","atgm","radar","aircraft","supply"};
+        const QStringList names={QString::fromUtf8("坦克"),QString::fromUtf8("装甲"),QString::fromUtf8("火炮"),QString::fromUtf8("导弹"),QString::fromUtf8("步兵"),QString::fromUtf8("反坦克"),QString::fromUtf8("雷达"),QString::fromUtf8("飞机"),QString::fromUtf8("防空"),QString::fromUtf8("工兵"),QString::fromUtf8("补给车")};
+        const QStringList types={"tank","armor","artillery","missile","infantry","atgm","radar","aircraft","antiair","engineer","supply"};
         const int idx=qMax(0,types.indexOf(m_selType));
         const QString sideName = m_depSide==Side::Red?QString::fromUtf8("红方"):QString::fromUtf8("蓝方");
         const bool fixedRocket = (m_selType == QLatin1String("artillery") && m_selModel == QLatin1String("rocket"));

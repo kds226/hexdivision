@@ -1659,7 +1659,8 @@ void StepRunner::phaseTarget() {
                 picked->side() != u->side() &&
                 u->weapon()->canEngage(picked->spec().domain) &&
                 (picked->spec().type != QLatin1String("aircraft") ||
-                 u->spec().type == QLatin1String("infantry")) &&
+                 u->spec().type == QLatin1String("infantry") ||
+                 u->spec().type == QLatin1String("antiair")) &&
                 geometry::withinRange(u->position(), picked->position(), u->spec().range) &&
                 (!m_field.inDenseForest(picked->position()) ||
                  forestDetected[sideIndex(u->side())].contains(picked->id())) &&
@@ -1693,7 +1694,8 @@ void StepRunner::phaseTarget() {
                     continue;
                 }
                 if (candidate->spec().type == QLatin1String("aircraft") &&
-                    u->spec().type != QLatin1String("infantry")) {
+                    u->spec().type != QLatin1String("infantry") &&
+                    u->spec().type != QLatin1String("antiair")) {
                     continue;
                 }
                 // 两层迷雾：只能锁定当前被友军目视/探测到的目标，曾在视野里的不算。

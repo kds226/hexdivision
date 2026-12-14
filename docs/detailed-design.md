@@ -6,7 +6,7 @@
 | 版本 | v0.2 |
 | 状态 | 草稿 |
 | 依据 | 《软件需求规格说明书》HD-SRS-001 v0.3、《概要设计说明书》HD-HLD-001 v0.2 |
-| 编写日期 | 2026-12-10 |
+| 编写日期 | 2026-12-14 |
 
 ## 1 引言
 
@@ -46,7 +46,7 @@
 |---|---|---|---|---|
 | 在场单元集合 | 顺序表 `QVector<Unit*>` | O(n) 遍历 | 尾部 O(1)，中间 O(n) | 每步需全量遍历，顺序访问缓存友好；单元数量小且增删只在开局与阵亡时发生 |
 | 单元 ID 索引 | 哈希表 `QHash<QString,int>` | 平均 O(1) | 平均 O(1) | 按 ID 定位单元（点选、指令、回放）用哈希表；值为单元在顺序表中的下标 |
-| 型号参数表 | 静态数组 `std::array<ModelSpec,31>` | O(1) 下标 | 不可变 | 31 个型号在编译期确定，随机访问 |
+| 型号参数表 | 静态数组 `std::array<ModelSpec,32>` | O(1) 下标 | 不可变 | 32 个型号在编译期确定，随机访问 |
 | 型号名索引 | 哈希表 `QHash<QString,int>` | 平均 O(1) | 不可变 | 脚本按 `type+model` 字符串查表 |
 | 待执行指令 | 队列 `QQueue<Command>` | — | 尾部 O(1) | 先进先出，按步号顺序执行 |
 | 障碍物 | 顺序表 `QVector<Obstacle>` | O(n) | 不可变 | 数量少于 20，线性扫描即可 |
@@ -153,9 +153,12 @@
 | `hp` / `maxHp` | `int` | 生命值 |
 | `ammo` / `maxAmmo` | `int` | 弹药 |
 | `targetId` | `QString` | 当前索敌目标；空串表示无目标 |
+| `targetX` / `targetY` | `double` | 目标位置；目标不在渲染表时仍能画弹道 |
+| `hasTargetPos` | `bool` | 是否带有效目标位置 |
 | `state` | `UnitState` | `Waiting` / `Moving` / `Engaging` / `Stopped` / `Dead` |
 | `deathCause` | `DeathCause` | 失效原因，仅 `Dead` 时有值；状态报告据此说明「为什么没了」 |
 | `spawnStep` | `int` | 上场步号 |
+| `shotsFired` | `int` | 累计开火次数，渲染层据此触发开火特效 |
 
 **快照必须是不可变值语义**：跨线程传递时不加锁，界面与网络层各自持有一份副本。
 
@@ -223,7 +226,7 @@
 
 | 内容 | 实现 |
 |---|---|
-| 31 个型号参数 | `static const std::array<ModelSpec,31> kModels` |
+| 32 个型号参数 | `static const std::array<ModelSpec,32> kModels` |
 | 型号名索引 | `static QHash<QString,int> kIndex`，键为 `type + "/" + model` |
 | 查表接口 | `const ModelSpec* find(const QString& type, const QString& model)` |
 | 枚举接口 | `QStringList types()`、`QStringList modelsOf(const QString& type)` |
@@ -289,6 +292,8 @@ currentSpeed = maxSpeed * (0.5 + 0.5 * hp / maxHp)
 | `bool isInOwnHalf(Side, Vec2)` | 红方 `x < width/2`，蓝方 `x > width/2` |
 | `bool blocked(Vec2)` | 点落在任一障碍物矩形内即被阻挡 |
 | `bool blockedSegment(Vec2 a, Vec2 b)` | 对每个障碍物调用 `geometry::segmentHitsRect`，任一命中即阻挡 |
+| `bool inDenseForest(Vec2)` | 点落在任一密林圆形区域内 |
+| `setForestZones(QVector<ForestZone>)` | 注册密林圆形区域，推演与渲染共用同一组数据 |
 | `Vec2 toPixel(Vec2)` / `Vec2 fromPixel(Vec2)` | 战场坐标与像素坐标互换 |
 
 **像素换算**：视图维护 `double scale`（像素/长度单位）与 `Vec2 origin`（平移量），
@@ -716,7 +721,13 @@ StepRunner 快照 → net/protocol 序列化 → BattleView 的 SimUnit.shotsFir
 
 调试参数：--seq PREFIX 连续保存 40 帧，用于抓炮口焰/命中瞬间；--camera 固定机位。
 
-### 7.8 从参考项目看到但未采纳的做法
+### 7.8 密林与侦察
+
+密林区域由 `ForestZone` 描述（圆心 + 半径），与地形森林圆心一致。`StepRunner::phaseTarget` 每步计算
+雷达/无人机对林内目标的探测集合，自动索敌候选与手动目标都先过该集合；非步兵单位不能锁定无人机。
+渲染层在雷达探出林内目标时把树冠 alpha 降到 0.28，便于观察。
+
+### 7.9 从参考项目看到但未采纳的做法
 
 | 做法 | 出处 | 不采纳的理由 |
 |---|---|---|
@@ -747,7 +758,7 @@ StepRunner 快照 → net/protocol 序列化 → BattleView 的 SimUnit.shotsFir
 
 | 模块 | 用例 | 预期 |
 |---|---|---|
-| `weapon` | 31 个型号全部可查；未知型号返回空 | 全部命中，未知返回 `nullptr` |
+| `weapon` | 32 个型号全部可查；未知型号返回空 | 全部命中，未知返回 `nullptr` |
 | `unit` | 生命值满、半、零三点的当前速度 | 分别为初始速度、0.75 倍、0.5 倍 |
 | `battlefield` | 点在自身半场、对方半场、边界线上 | 前两者真，边界按红方归属 |
 | `geometry` | 两点距离平方：同点、水平、对角 | 依次为 0、边长平方、2 倍边长平方 |

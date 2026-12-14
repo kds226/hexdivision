@@ -21,7 +21,7 @@
 | 部署与使用 | [用户操作手册](user-manual.md) · [PDF](HD-UM-001-user-manual-v1.0.pdf) | HD-UM-001 | v1.0 | 定稿 | 安装构建、三种模式、操作、机制速查、命令行、FAQ、限制 |
 | 验收与总结 | [项目总结与验收自评](project-summary.md) · [PDF](HD-SUM-001-project-summary-v1.0.pdf) | HD-SUM-001 | v1.0 | 定稿 | 完成情况、质量度量、创新点、自评、后续维护、汇报/PPT 提纲 |
 | 课程要求核查 | [课程要求与知识点符合性核查](course-compliance.md) · [PDF](HD-COMP-001-course-compliance-v1.0.pdf) | HD-COMP-001 | v1.0 | 定稿 | 课件原文 34 条逐条核对、九大知识点、评分构成、偏差与口径 |
-| 课程汇报（交付物） | [课程汇报 PPT](HD-PPT-001-final-report-v1.0.pptx) · [PDF 预览](HD-PPT-001-final-report-v1.0.pdf) · [演讲者讲稿](HD-PPT-001-speaker-notes-v1.0.md) | HD-PPT-001 | v1.0 | 定稿 | 14 页：初步构想 / 四层工程结构 / 开发模型 / 对象模型 / 行为模型 / 数据结构 / A* / 选敌与排序 / Qt / 联机记录资源 / AI / 现场演示（含启动按钮）/ 致谢；设计图为主，截图仅封面、Qt 界面、演示主图；541 个动画、13 处转场；讲稿约 2,930 字 |
+| 课程汇报（交付物） | [课程汇报 PPT](HD-PPT-001-final-report-v1.0.pptx) · [PDF 预览](HD-PPT-001-final-report-v1.0.pdf) · [演讲者讲稿](HD-PPT-001-speaker-notes-v1.0.md) | HD-PPT-001 | v1.0 | 定稿 | 14 页：初步构想 / 四层工程结构 / 开发模型 / 对象模型 / 行为模型 / 数据结构 / A* / 选敌与排序 / Qt / 联机记录资源 / AI / 现场演示（含启动按钮）/ 致谢；设计图为主，截图仅封面、Qt 界面、演示主图；518 个动画、13 处转场；讲稿约 2,930 字 |
 | 过程与变更记录 | [项目过程记录](records.md) · [PDF](HD-REC-001-records-v1.0.pdf) | HD-REC-001 | v1.0 | 持续更新 | 阶段进度、分工、评审/基线、变更日志、决策记录；历史条目全部保留 |
 | 附录 A | [知识点对照表](appendix/knowledge-map.md) | — | v1.0 | 附录 | 九大知识点、分章知识点与证据的详细对照 |
 | 附录 B | [视觉与玩法调研](appendix/inspiration-research.md) | — | v1.0 | 附录 | 前期同类作品拆解与美术/交互方案（历史调研，结论已并入设计） |

@@ -66,29 +66,30 @@ const ModelSpec *specTable() {
          AttackKind::Direct, UnitDomain::Ground},
 
         {QStringLiteral("artillery"), QStringLiteral("light"),
-         QString::fromUtf8("轻型自行炮"), 250, 90, 2.0, 22, 8, 360.0, 6, 390.0,
+         QString::fromUtf8("轻型自行炮"), 250, 90, 2.0, 22, 8, 360.0, 6, 180.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("artillery"), QStringLiteral("medium"),
-         QString::fromUtf8("中型自行炮"), 350, 130, 1.7, 30, 11, 430.0, 5, 460.0,
+         QString::fromUtf8("中型自行炮"), 350, 130, 1.7, 30, 11, 430.0, 5, 200.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("artillery"), QStringLiteral("heavy"),
-         QString::fromUtf8("重型自行炮"), 460, 170, 1.3, 40, 14, 490.0, 4, 520.0,
+         QString::fromUtf8("重型自行炮"), 460, 170, 1.3, 40, 14, 490.0, 4, 220.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
         // 固定火箭炮：四发打完不补、1000 射程（能覆盖中央矿但打不到角落矿/敌方基地）、不能自己提供视野。
-// 视野沿用上一版（射程+20~30 的紧视野）：雷达车 240~320、无人机 200、造价 120；侦察/视野单位仍是唯一远视野来源。
+// 自行炮/导弹车不再“高射程+高视野”：视野压到 180/200/220（同坦克/装甲车一档），射程不变；
+// 远距离打击必须靠雷达车 240~320 或无人机 200 提供目标点亮；固定火箭炮 0 视野。
         {QStringLiteral("artillery"), QStringLiteral("rocket"),
          QString::fromUtf8("固定火箭炮"), 380, 120, 0.0, 60, 8, 1000.0, 4, 0.0,
          AttackKind::Indirect, UnitDomain::Ground, true},
 
         {QStringLiteral("missile"), QStringLiteral("short"),
-         QString::fromUtf8("近程导弹车"), 310, 80, 2.2, 34, 7, 300.0, 3, 330.0,
+         QString::fromUtf8("近程导弹车"), 310, 80, 2.2, 34, 7, 300.0, 3, 180.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("medium"),
-         QString::fromUtf8("中程导弹车"), 410, 100, 1.9, 44, 9, 370.0, 2, 400.0,
+         QString::fromUtf8("中程导弹车"), 410, 100, 1.9, 44, 9, 370.0, 2, 200.0,
          AttackKind::Indirect, UnitDomain::Ground},
         {QStringLiteral("missile"), QStringLiteral("long"),
-         QString::fromUtf8("远程导弹车"), 520, 120, 1.5, 56, 11, 450.0, 2, 480.0,
+         QString::fromUtf8("远程导弹车"), 520, 120, 1.5, 56, 11, 450.0, 2, 220.0,
          AttackKind::Indirect, UnitDomain::Ground},
 
         {QStringLiteral("atgm"), QStringLiteral("portable"),

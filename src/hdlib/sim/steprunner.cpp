@@ -161,7 +161,7 @@ Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model
     auto unit = std::unique_ptr<Unit>(new Unit(unitId, side, m_stepNo, weapon));
     unit->setPosition(pos);
     unit->setHeading(heading);
-    unit->setBaseSpeed(weapon->spec().maxSpeed * kSpeedScale);
+    unit->setBaseSpeed(weapon->spec().maxSpeed * m_speedScale);
     unit->activate();
     Unit *raw = unit.get();
     m_units.push_back(std::move(unit));
@@ -180,7 +180,7 @@ Unit *StepRunner::spawnUnit(Side side, const QString &type, const QString &model
     order.scout = pos;
     order.scoutDone = true;
     // 非采矿增援：也先到中央矿区集结，再压向敌方基地；雷达/无人机前出 120。
-    if (order.role != 0 && t != QLatin1String("miner")) {
+    if (m_aiRush && order.role != 0 && t != QLatin1String("miner")) {
         const QVector<MineField> &mines = m_field.mineFields();
         int cidx = -1;
         double best = 1e18;
@@ -314,7 +314,7 @@ void StepRunner::buildUnits(const LoadResult &script) {
                                                    s.side, s.spawnStep, weapon));
         unit->setPosition(Vec2{s.x, s.y});
         unit->setHeading(s.heading);
-        unit->setBaseSpeed(s.speed * kSpeedScale);
+        unit->setBaseSpeed(s.speed * m_speedScale);
         unit->setEnduranceSteps(s.endurance);
         if (s.ammo >= 0) {
             unit->setAmmo(s.ammo);
@@ -338,6 +338,24 @@ void StepRunner::holdManualUnits()
             u->setHolding(true);
         }
     }
+}
+
+void StepRunner::setAiRush(bool on)
+{
+    if (m_aiRush == on) return;
+    m_aiRush = on;
+    const double oldScale = m_speedScale;
+    m_speedScale = on ? kSpeedScale : 1.0;
+    if (oldScale > 0.0 && oldScale != m_speedScale) {
+        const double f = m_speedScale / oldScale;
+        for (const std::unique_ptr<Unit> &u : m_units) {
+            if (u && u->baseSpeed() > 0.0) {
+                u->setBaseSpeed(u->baseSpeed() * f);
+            }
+        }
+    }
+    setupAi();
+    holdManualUnits();
 }
 
 void StepRunner::setMinerWavesEnabled(bool on)
@@ -678,8 +696,8 @@ void StepRunner::setupAi()
             route = seq[otherIdx[side]++ % 3];
         }
         if (route < 0) route = centerMine;
-        // 开局所有战斗单位先到中央矿区集结，再向敌方基地压上；只有采矿车分三路。
-        if (t != QLatin1String("miner")) {
+        // 单人对手：开局所有战斗单位先到中央矿区集结；调试模式仍走原三路分兵。
+        if (m_aiRush && t != QLatin1String("miner")) {
             route = centerMine;
         }
         // 蓝方走红方的 180° 镜像路线：红 NE ↔ 蓝 SW、红 SW ↔ 蓝 NE、中央不变。
@@ -738,7 +756,7 @@ void StepRunner::setupAi()
         order.scout.y = qBound(60.0, order.scout.y, m_field.height() - 60.0);
         // 中部矿场外围按 18 个交错扇位散开：红占偶数位、蓝占奇数位，双方相隔约 20°，
         // 半径 190~370；既都在矿区附近，又不会叠在一起。
-        if (!mines.isEmpty() && type != QLatin1String("miner") && order.role != 0) {
+        if (m_aiRush && !mines.isEmpty() && type != QLatin1String("miner") && order.role != 0) {
             const int k = ringIdx[side]++;
             const int slot = 2 * k + (side == 1 ? 1 : 0);
             const double ang = (-90.0 + double(slot) * 20.0) * 3.14159265358979323846 / 180.0;
@@ -1309,7 +1327,7 @@ void StepRunner::runAi()
 
         // 进攻：手头没有目标时，先到中央矿区集结点；到位后雷达/无人机留观测位，
         // 其余战斗单位继续压向敌方基地，不再缩在矿场等敌人。
-        if (m_economy && !mines.isEmpty()) {
+        if (m_aiRush && m_economy && !mines.isEmpty()) {
             const bool sensor = unit->spec().type == QLatin1String("radar")
                                 || (unit->spec().type == QLatin1String("aircraft")
                                     && unit->spec().model == QLatin1String("uav"));
@@ -1341,6 +1359,52 @@ void StepRunner::runAi()
             }
             unit->setHolding(true);
             continue;
+        }
+        // 调试/旧行为：手头没有目标时，防御方退回本方矿场看家，进攻方奔「近且守备弱」的矿场。
+        if (m_economy && !mines.isEmpty()) {
+            int goal = -1;
+            double bestGoal = 1e18;
+            // 三路分兵：东北角 / 西南角 / 中央，各路守住自己分到的矿，不再一窝蜂挤中央。
+            if (order.routeMine >= 0 && order.routeMine < mines.size()) {
+                goal = order.routeMine;
+            } else if (defending) {
+                for (int i = 0; i < mines.size(); ++i) {
+                    const int ownMiners = isRed ? mineInfo[i].redMiners : mineInfo[i].blueMiners;
+                    if (ownMiners <= 0) {
+                        continue;
+                    }
+                    const double dx = mines[i].center.x - unit->position().x;
+                    const double dy = mines[i].center.y - unit->position().y;
+                    const double dist = std::sqrt(dx * dx + dy * dy);
+                    if (dist < bestGoal) {
+                        bestGoal = dist;
+                        goal = i;
+                    }
+                }
+            }
+            if (goal < 0) {
+                for (int i = 0; i < mines.size(); ++i) {
+                    const double score = scoreMine(i);
+                    if (score < bestGoal) {
+                        bestGoal = score;
+                        goal = i;
+                    }
+                }
+            }
+            if (goal >= 0) {
+                const double dx = mines[goal].center.x - unit->position().x;
+                const double dy = mines[goal].center.y - unit->position().y;
+                const double dist = std::sqrt(dx * dx + dy * dy);
+                if (dist > 200.0 && m_stepNo >= order.nextDecision) {
+                    issueNavMove(unit, mines[goal].center);
+                    order.nextDecision = m_stepNo + 45;
+                    continue;
+                }
+                if (dist <= 200.0 && !unit->hasPath() && !unit->hasMoveTo()) {
+                    unit->setHolding(true);
+                    continue;
+                }
+            }
         }
         if (order.scoutDone) {
             // 到达散开位置后短暂停留，再沿进攻方向推进一段，形成边散开边探图的节奏。
@@ -1400,7 +1464,8 @@ void StepRunner::aiSpendCash() {
         const char *model;
     };
     static constexpr int kBuyThreshold = 200;
-    static constexpr std::size_t kMaxUnitsPerSide = 18;   // 含 3 支采矿队，可补到 15 个战斗单位
+    const int maxUnits = m_aiRush ? 18 : 11;   // 单人对手可补到 18；调试保持原 11
+    const int buyCooldown = m_aiRush ? 60 : 120;
 
     for (int s = 0; s < 2; ++s) {
         if (!m_aiSide[s]) continue;   // 手操方不自动采买，增援由玩家自己点
@@ -1411,7 +1476,7 @@ void StepRunner::aiSpendCash() {
                 ++count;
             }
         }
-        if (count >= int(kMaxUnitsPerSide)) {
+        if (count >= maxUnits) {
             continue;
         }
         if (m_cash[s] < double(kBuyThreshold)) {
@@ -1419,8 +1484,7 @@ void StepRunner::aiSpendCash() {
         }
         // 补兵冷却：两次之间至少隔 kBuyCooldown 步。
         // 不然开局那笔余钱会在头几秒全换成单位，看着像凭空刷出一排坦克。
-        static constexpr int kBuyCooldown = 60;      // 15 秒一辆，跟 8 金/秒的矿场收入匹配
-        if (m_stepNo - m_lastBuyStep[s] < kBuyCooldown) {
+        if (m_stepNo - m_lastBuyStep[s] < buyCooldown) {
             continue;
         }
         // 采矿队是固定配发的，不参与采买；这里只看补给车。

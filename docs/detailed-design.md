@@ -70,7 +70,7 @@ hdlib 17 模块、hdapp3d 9 模块与入口；三种模式；协议 v2；记录�
 | 领域坐标 | Vec2 {double x,y} | 0–2000；原点左上，x 右、y 下 |
 | 世界坐标 | QVector3D | 600×600；world = domain×0.3 − 300；地图中心为原点 |
 | 方向 | double heading | 度；0 为 +x；顺时针；红方初始 45、蓝方 225 |
-| 速度 | double | 领域单位/步；初始 = maxSpeed×1.25（buildUnits/spawnUnit 统一 ×kSpeedScale）；当前 = 初始×(0.5+0.5×hp/maxHp) |
+| 速度 | double | 领域单位/步；单人模式初始 = maxSpeed×1.25（setAiRush 时 m_speedScale=1.25，既有单位同步缩放）；调试/联机/默认 ×1.0；当前 = 初始×(0.5+0.5×hp/maxHp) |
 | 时间 | 步 int stepNo | 固定 4 步/秒（250 ms/步）；界面上限默认 1680 步（7 分钟） |
 | 射程/视野/半径 | double | 领域单位；世界显示 ×0.3 |
 | HP/弹药/造价/攻击/防御 | int | — |
@@ -151,7 +151,7 @@ Side（Red/Blue）、Result（None/RedWin/BlueWin/Draw）、UnitState（Waiting/
 - 补给（resupplyPass）：先基地补弹（固定火箭炮除外；补给车在基地补满库存）；再逐补给车：仅当其 overrideTarget 为有效我方战斗单位、目标需弹、目标在绿圈 120 内、冷却已过、库存>0：补满目标、库存−1、清目标、冷却=step+40；日志。手操补给车由 runAi 手动分支靠近目标；AI 补给车由 runAi 设 overrideTarget 为最缺弹友军。
 - 经济（accrueIncome/incomePerSecond/requestReinforcement）：每矿场独占车数×8/秒；争占 0；每步按 1/4 秒累计；现金 double、快照取整；开战现金=剩余预算；增援按半场/障碍/现金/结束/固定火箭炮基地圈校验；AI 采买在 aiSpendCash；经济开关统一入口。
 - 采矿队（phaseMinerWaves/registerMinerSlots/assignMinerLane）：开局/开战追加 3 支/方，路 NE/SW/中心；死亡登记 lane→respawnAt=step+40；到期在基地生成并绑定同一路；每路最多 1；不耗经济；状态重置。runAi 采矿分支：选安全矿场、威胁规避、换场/等待。
-- 人机（runAi/aiSpendCash）：固定 9 战斗单位（2 坦克+2 装甲+2 步兵+1 雷达+1 无人机+1 火箭炮车）；setupAi 给红偶/蓝奇 18 个交错扇位（半径 190~370，雷达/无人机 290~370）；无目标先到扇位，超过 220 回扇位，不推基地；雷达/无人机到扇位停住观测；aiSpendCash 现金≥200、存活<18、间隔≥60 步补兵，新兵加入扇位。
+- 人机（runAi/aiSpendCash）：仅单人对手（setAiRush）；固定 9 战斗单位（2 坦克+2 装甲+2 步兵+1 雷达+1 无人机+1 火箭炮车）；setupAi 给红偶/蓝奇 18 个交错扇位（半径 190~370，雷达/无人机 290~370）；无目标先到扇位，超过 220 回扇位，不推基地；雷达/无人机到扇位停住观测。调试模式不走 setAiRush，仍为原 8 单位 autoDeploy（1520）、原三路分兵/守矿分支、原速；aiSpendCash 单人 18/60 步、调试 11/120 步。
 - 延迟命中：impactDelaySteps（世界距=domain×0.3；弹种速度/最小最大飞行时间；ceil(flight×4) 步，≥1；火炮 260/1.1–2.1，火箭 150/2.6–5.0，导弹 300/1.3–2.4，反坦克/防空 300/0.55–1.2）；PendingStrike 于落地步用当时目标与记录的攻击者型号结算；攻击者已亡仍结算（弹药已发射）。
 - 胜负（phaseCleanup/scoreOf）：全灭；超时积分 = 存活造价 + 300×占矿 + 0.2×现金；同时归零/相等判平；结果写入快照；日志。
 - 快照：snapshot() 组装 UnitSnapshot（按 id 排序）、双方计数/造价/现金/收入/矿场/积分/结果；不含失效单位；无空袭字段。

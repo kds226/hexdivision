@@ -1583,12 +1583,12 @@ void MainWindow::focusDeployZone() {
 
 void MainWindow::autoDeploy() {
     struct P { const char *type; const char *model; };
-    // 人机固定阵容：2 坦克 + 2 装甲 + 2 步兵 + 1 雷达 + 1 无人机 + 1 火箭炮车（9 个单位，造价 1880）。
+    // 调试/自检原始阵容（8 个作战/支援单位，预算 2000 花掉 1520）；固定火箭炮单独放一辆。
     static const P ps[] = {
-        {"tank","medium"}, {"tank","heavy"},
-        {"armor","ifv"}, {"armor","scout"},
-        {"infantry","rifle"}, {"infantry","mg"},
-        {"radar","medium"}, {"aircraft","uav"}, {"missile","medium"}
+        {"tank","medium"}, {"armor","ifv"},
+        {"artillery","light"}, {"artillery","rocket"},
+        {"infantry","rifle"}, {"radar","short"}, {"aircraft","uav"},
+        {"supply","truck"}
     };
     std::vector<QVector3D> cells;
     std::vector<QVector3D> baseCells;
@@ -1603,22 +1603,6 @@ void MainWindow::autoDeploy() {
             const double by = (m_depSide == Side::Red) ? ry : bp.y;
             cells.push_back(domainToWorld(bx, by));
             if (m_field.inOwnBase(m_depSide, Vec2{bx, by})) baseCells.push_back(domainToWorld(bx, by));
-        }
-    }
-    // 调试自动对局：战斗单位散开摆在矿区前方（红 700~952，蓝镜像 1048~1300），
-    // 固定火箭炮仍放在基地圈内；这样开局就能在矿区交火。
-    if (m_autoForward) {
-        cells.clear();
-        for (int gx = 0; gx < 7; ++gx) {
-            for (int gz = 0; gz < 7; ++gz) {
-                const double rx = 700.0 + gx * 28.0;
-                const double ry = 700.0 + gz * 28.0;
-                const Vec2 rp{rx, ry}, bp{2000.0 - rx, 2000.0 - ry};
-                if (m_field.blocked(rp) || m_field.blocked(bp)) continue;
-                const double bx = (m_depSide == Side::Red) ? rx : bp.x;
-                const double by = (m_depSide == Side::Red) ? ry : bp.y;
-                cells.push_back(domainToWorld(bx, by));
-            }
         }
     }
     // 只重置当前部署方，另一方的部署与预算保持不动
@@ -2148,11 +2132,9 @@ void MainWindow::startDebugMode() {
     m_debugViewSide = Side::Red;
     m_gl->clearFogMemory();
     m_gl->setViewSide(Side::Red);
-    m_autoForward = true;
     autoDeploy();
     m_depSide = Side::Blue;
     autoDeploy();
-    m_autoForward = false;
     m_depSide = Side::Red;
     m_gl->setViewSide(Side::Red);
     startDeployRun();
@@ -2241,6 +2223,7 @@ void MainWindow::startDeployRun() {
         // 联机：双方都手操（AI 全关）；调试：双方 AI 自动，保持原样。
         if (m_uiMode == UiMode::Single) {
             m_runner->setManualSide(m_depSide);
+            m_runner->setAiRush(true);   // 仅单人对手：9 单位散开去中部矿场；调试不走这条
         } else if (m_uiMode == UiMode::Net) {
             m_runner->setAiEnabled(false);
         }

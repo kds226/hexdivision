@@ -25,7 +25,7 @@
 
 | 交付物 | 位置 | 状态 |
 |---|---|---|
-| 可执行程序（Windows x64） | `build/hdapp3d/release/hddivision3d.exe`；根目录快捷方式 `启动游戏.lnk`（本机） | 完成 |
+| 可执行程序（Windows x64） | `build/hdapp3d/release/hddivision3d.exe`；根目录快捷方式 `startup.lnk`（本机） | 完成 |
 | 推演内核静态库 | `src/hdlib/`（构建产物 `build/hdlib/release/libhdlib.a`） | 完成 |
 | 单元测试程序 | `src/tests/`（18 套件，构建产物 `build/tests/release/tests.exe`） | 完成，183 项通过 |
 | 想定脚本 | `src/hdapp3d/assets/scripts/bigmap.json`（预算 2000，红蓝各 9 个预置单元（2 坦克+2 装甲+2 步兵+1 雷达+1 无人机+1 火箭炮车）） | 完成 |

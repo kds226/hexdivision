@@ -45,7 +45,7 @@ public:
 
     // 每秒基础产出：每辆停在矿场内的采矿车每秒产出多少金钱。
     static constexpr int kMineIncomePerSecond = 8;
-    static constexpr double kSpeedScale = 1.25;       // 兵种移速统一 +25%，缩短演示等待
+    static constexpr double kSpeedScale = 1.25;       // 单人模式兵种移速 +25%，缩短演示等待；调试保持原速
     // 仿真步频：界面每 250ms 推进一步，即每秒 4 步。
     static constexpr double kStepsPerSecond = 4.0;
     // 每步产出 = 采矿车数量 × kMineIncomePerSecond / kStepsPerSecond。
@@ -107,6 +107,8 @@ public:
         if (!enabled) holdManualUnits();
     }
     void setManualSide(Side side) { setAiSideEnabled(side, false); }
+    // 单人模式：对手 AI 使用“9 单位—中部矿场散开”演示行为；调试模式保持原三路 AI。
+    void setAiRush(bool on);
     // 补给车：每次补给后冷却 10 秒（4 步/秒），回基地自动补满 4 次库存。
     static constexpr int kSupplyCooldownSteps = 40;
     // 采矿队按路自动往返；阵亡后每路单独冷却，冷却结束补一支，不花经济、不重复生成。
@@ -204,6 +206,8 @@ private:
     bool m_economy = true;
     bool m_aiEnabled = true;
     bool m_aiSide[2] = {true, true};
+    bool m_aiRush = false;   // 仅单人对手：全部战斗单位去中部矿场外围扇位
+    double m_speedScale = 1.0;  // 仅单人模式 ×1.25；调试/联机/默认 1.0
     bool m_minerWaves = false;
     QHash<QString, int> m_minerLane;          // 采矿队 unitId → 所属路（矿场下标）
     QHash<int, QString> m_laneMiner[2];       // 阵营 → 路 → 当前采矿队 unitId

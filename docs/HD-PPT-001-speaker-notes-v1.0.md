@@ -18,7 +18,7 @@
 
 ## 04  底层模块
 
-底层模块按工程的目录结构讲。src 下面分三块：hdlib 是推演内核，不依赖界面；domain 管规则、对象、视野选敌、战场密林矿场、兵种和伤害；sim 管步进、AI、补给、延迟命中；nav 是 A* 寻路；infra 是 SQLite 记录；net 是联机；core 是日志。hdapp3d 是表现层，只读快照、只发指令，里面分 ui、view、core、app。tests 是 18 套件 183 项测试，直接测内核。结构上就是模块化：每块只做一类事，规则不依赖界面。
+底层模块用两张卡讲。左边是工程目录树：src 下分 hdlib、hdapp3d、tests；hdlib 里 domain 管规则，sim 管推演，nav 管寻路，infra 管记录，net 管联机，core 管日志；hdapp3d 下 ui、view、core、app；tests 是 18 套件 183 项。右边就是一开始分的四层：表现层是 hdapp3d；推演层是 sim 加 nav；领域层是 domain；基础层是 core、infra、net；tests 直接测内核。这四层和目录是一一对应的，规则不依赖界面。
 
 ## 05  地图与数据
 

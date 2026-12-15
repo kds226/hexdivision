@@ -180,7 +180,7 @@ mingw32-make -j4
 | [测试报告](docs/test-report.md) · [PDF](docs/HD-STR-001-test-report-v1.0.pdf) | 四级测试、18 套件 183 项、集成/系统/验收、缺陷 P/T 表、覆盖与遗留 |
 | [用户操作手册](docs/user-manual.md) · [PDF](docs/HD-UM-001-user-manual-v1.0.pdf) | 启动/构建、三模式、操作、机制速查、命令行、FAQ、限制 |
 | [项目总结与验收自评](docs/project-summary.md) · [PDF](docs/HD-SUM-001-project-summary-v1.0.pdf) | 完成情况、质量度量、创新点、评分自查、自评 29/30、维护计划、PPT 提纲 |
-| [课程汇报 PPT](docs/HD-PPT-001-final-report-v1.0.pptx) · [PDF](docs/HD-PPT-001-final-report-v1.0.pdf) · [演讲者讲稿](docs/HD-PPT-001-speaker-notes-v1.0.md) | 18 页：初步构想 → 开发过程 → 底层模块 → 地图与数据 → 一步推演 → 视野判定（接口+求交）→ 迷雾（可见集合）→ 寻路 → 兵种与型号 → 选目标与命中 → 补给/矿场/经济 → 快照与指令 → 联机 → 记录与回放 → AI 的使用 → 现场演示 → 致谢；去掉 Qt 页；每页只讲一件事，卡片/代码/流程图/表格混排；全部文字 ≥14pt（页码除外）；597 个入场动画、17 处转场；讲稿写入备注页（约 2,760 字） |
+| [课程汇报 PPT](docs/HD-PPT-001-final-report-v1.0.pptx) · [PDF](docs/HD-PPT-001-final-report-v1.0.pdf) · [演讲者讲稿](docs/HD-PPT-001-speaker-notes-v1.0.md) | 18 页：初步构想 → 开发过程 → 底层模块 → 地图与数据 → 一步推演 → 视野判定（接口+求交）→ 迷雾（可见集合）→ 寻路 → 兵种与型号 → 选目标与命中 → 补给/矿场/经济 → 快照与指令 → 联机 → 记录与回放 → AI 的使用 → 现场演示 → 致谢；去掉 Qt 页；每页只讲一件事，卡片/代码/流程图/表格混排；全部文字 ≥14pt（页码除外）；597 个入场动画、17 处转场；讲稿写入备注页（约 2,790 字） |
 | [课程要求与知识点符合性核查](docs/course-compliance.md) · [PDF](docs/HD-COMP-001-course-compliance-v1.0.pdf) | 课件原文 34 条逐条、九大知识点、评分构成、偏差与答辩口径 |
 | [项目过程记录](docs/records.md) · [PDF](docs/HD-REC-001-records-v1.0.pdf) | 阶段、分工、待办、评审/基线、变更日志（历史条目全部保留） |
 | [文档总览](docs/README.md) | 瀑布阶段对应、单一真相源、基线与变更控制、阅读顺序 |

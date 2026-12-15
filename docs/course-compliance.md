@@ -80,7 +80,7 @@
 | 14 | 脚本含速度 | Qt p5 | ScriptUnit.speed，缺省取型号 maxSpeed；TestScriptLoader::defaultsAreApplied | 满足 |
 | 15 | 脚本含方向 | Qt p5 | heading（度，0=+x）；TestScriptLoader、部署朝向 45/225 | 满足 |
 | 16 | 脚本含上场时间 | Qt p5 | spawnStep；TestStepRunner::spawnsAtScriptedStep；未上场不显示/不计兵力 | 满足 |
-| 17 | 双方全部装备总造价小于给定值 | Qt p5 | budget 1800；Loader 超限拒绝；手动部署/开战校验；TestScriptLoader::overBudget、TestWeapon 造价；自动阵容 1520 | 满足（“小于”按 ≤ 预算实现；等于预算允许） |
+| 17 | 双方全部装备总造价小于给定值 | Qt p5 | budget 2000；Loader 超限拒绝；手动部署/开战校验；TestScriptLoader::overBudget、TestWeapon 造价；自动阵容 1520 | 满足（“小于”按 ≤ 预算实现；等于预算允许） |
 
 ### 3.5 单元动态属性（6.5）
 

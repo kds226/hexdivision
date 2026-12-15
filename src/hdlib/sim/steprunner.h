@@ -44,7 +44,7 @@ public:
     int cash(Side side) const;
 
     // 每秒基础产出：每辆停在矿场内的采矿车每秒产出多少金钱。
-    static constexpr int kMineIncomePerSecond = 2;
+    static constexpr int kMineIncomePerSecond = 8;
     // 仿真步频：界面每 250ms 推进一步，即每秒 4 步。
     static constexpr double kStepsPerSecond = 4.0;
     // 每步产出 = 采矿车数量 × kMineIncomePerSecond / kStepsPerSecond。

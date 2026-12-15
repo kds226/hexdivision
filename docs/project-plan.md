@@ -28,7 +28,7 @@
 | 可执行程序（Windows x64） | `build/hdapp3d/release/hddivision3d.exe`；根目录快捷方式 `启动游戏.lnk`（本机） | 完成 |
 | 推演内核静态库 | `src/hdlib/`（构建产物 `build/hdlib/release/libhdlib.a`） | 完成 |
 | 单元测试程序 | `src/tests/`（18 套件，构建产物 `build/tests/release/tests.exe`） | 完成，183 项通过 |
-| 想定脚本 | `src/hdapp3d/assets/scripts/bigmap.json`（预算 1800，红蓝各 6 个预置单元） | 完成 |
+| 想定脚本 | `src/hdapp3d/assets/scripts/bigmap.json`（预算 2000，红蓝各 6 个预置单元） | 完成 |
 | 需求/设计/测试/计划/手册/总结/核查文档 | `docs/`（Markdown + PDF） | v1.0 完成 |
 | 过程记录与归档 | `docs/records.md`、`docs/archive/2026-12-14-v0.x/` | 完成 |
 | 课程要求核查 | `docs/course-compliance.md`、`docs/appendix/knowledge-map.md` | 完成 |

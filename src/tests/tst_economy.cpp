@@ -63,7 +63,7 @@ void TestEconomy::minerSpec() {
     QCOMPARE(miner->kind, AttackKind::None);
 }
 
-// 采矿车停在矿场里，每秒产 2 金，即每步 0.5 金（4 步 2 金）。
+// 采矿车停在矿场里，每秒产 kMineIncomePerSecond 金；4 步为 1 秒。
 void TestEconomy::incomeAccruesInMine() {
     const Battlefield f = fieldWithMine(Vec2{250.0, 1000.0}, 100.0);
     const LoadResult script = scriptFrom(kMinerInMine, f);
@@ -76,9 +76,9 @@ void TestEconomy::incomeAccruesInMine() {
     for (int i = 0; i < 4; ++i) {
         runner.step();
     }
-    // 4 步 × 0.5 金 = 2 金
-    QCOMPARE(runner.cash(Side::Red), 2);
-    QCOMPARE(runner.snapshot().redCash, 2);
+    // 4 步 = 1 秒，收入为 kMineIncomePerSecond
+    QCOMPARE(runner.cash(Side::Red), StepRunner::kMineIncomePerSecond);
+    QCOMPARE(runner.snapshot().redCash, StepRunner::kMineIncomePerSecond);
     QCOMPARE(runner.snapshot().redIncome, StepRunner::kMineIncomePerSecond);
 }
 
@@ -136,7 +136,7 @@ void TestEconomy::minerWalksToMine() {
     for (int i = 0; i < 400 && !runner.finished(); ++i) {
         runner.step();
     }
-    // 走到矿场里停下，收入变成 4 金/秒
+    // 走到矿场里停下，开始按每矿每秒 kMineIncomePerSecond 产金
     QCOMPARE(runner.incomePerSecond(Side::Red), StepRunner::kMineIncomePerSecond);
     QVERIFY(runner.cash(Side::Red) > 0);
 }
@@ -189,7 +189,7 @@ void TestEconomy::oneSidedMineIsOwned() {
     QCOMPARE(snap.redMines, 1);
     QCOMPARE(snap.blueMines, 0);
     QCOMPARE(snap.redIncome, StepRunner::kMineIncomePerSecond);
-    QCOMPARE(runner.cash(Side::Red), 2);
+    QCOMPARE(runner.cash(Side::Red), StepRunner::kMineIncomePerSecond);
 }
 
 // 采矿队波次：三路各一支；阵亡后该路冷却 10 秒（40 步）补一支；不花钱、不重复生成。
@@ -406,5 +406,5 @@ void TestEconomy::economyToggleTakesEffectMidRun() {
     for (int i = 0; i < 4; ++i) {
         runner.step();
     }
-    QCOMPARE(runner.cash(Side::Red) - before, 2);
+    QCOMPARE(runner.cash(Side::Red) - before, StepRunner::kMineIncomePerSecond);
 }

@@ -149,7 +149,7 @@ Side（Red/Blue）、Result（None/RedWin/BlueWin/Draw）、UnitState（Waiting/
 - 指令：submit 校验并 pending；applyCommands 应用（SetHeading/Hold/SetTarget/ClearOverride/MoveTo）；MoveTo 经 NavGrid 寻路（空中直接 setMoveTo）；SetTarget 对补给车允许我方目标，对战斗单位仅敌方；无效回执原因。
 - 目标/开火：phaseTarget（覆盖/手动/自动）；phaseResolve：按射速与弹药、fight()、修正、延迟或即时；shotsFired 驱动表现。
 - 补给（resupplyPass）：先基地补弹（固定火箭炮除外；补给车在基地补满库存）；再逐补给车：仅当其 overrideTarget 为有效我方战斗单位、目标需弹、目标在绿圈 120 内、冷却已过、库存>0：补满目标、库存−1、清目标、冷却=step+40；日志。手操补给车由 runAi 手动分支靠近目标；AI 补给车由 runAi 设 overrideTarget 为最缺弹友军。
-- 经济（accrueIncome/incomePerSecond/requestReinforcement）：每矿场独占车数×2/秒；争占 0；每步按 1/4 秒累计；现金 double、快照取整；开战现金=剩余预算；增援按半场/障碍/现金/结束/固定火箭炮基地圈校验；AI 采买在 aiSpendCash；经济开关统一入口。
+- 经济（accrueIncome/incomePerSecond/requestReinforcement）：每矿场独占车数×8/秒；争占 0；每步按 1/4 秒累计；现金 double、快照取整；开战现金=剩余预算；增援按半场/障碍/现金/结束/固定火箭炮基地圈校验；AI 采买在 aiSpendCash；经济开关统一入口。
 - 采矿队（phaseMinerWaves/registerMinerSlots/assignMinerLane）：开局/开战追加 3 支/方，路 NE/SW/中心；死亡登记 lane→respawnAt=step+40；到期在基地生成并绑定同一路；每路最多 1；不耗经济；状态重置。runAi 采矿分支：选安全矿场、威胁规避、换场/等待。
 - 延迟命中：impactDelaySteps（世界距=domain×0.3；弹种速度/最小最大飞行时间；ceil(flight×4) 步，≥1；火炮 260/1.1–2.1，火箭 150/2.6–5.0，导弹 300/1.3–2.4，反坦克/防空 300/0.55–1.2）；PendingStrike 于落地步用当时目标与记录的攻击者型号结算；攻击者已亡仍结算（弹药已发射）。
 - 胜负（phaseCleanup/scoreOf）：全灭；超时积分 = 存活造价 + 300×占矿 + 0.2×现金；同时归零/相等判平；结果写入快照；日志。

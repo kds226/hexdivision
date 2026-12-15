@@ -1,5 +1,5 @@
 {
-  "budget": 2400,
+  "budget": 2000,
   "units": [
     {"side":"red","type":"tank","model":"medium","x":320,"y":220,"speed":2.0,"heading":45,"spawnStep":0},
     {"side":"red","type":"tank","model":"heavy","x":430,"y":360,"speed":1.8,"heading":45,"spawnStep":0},

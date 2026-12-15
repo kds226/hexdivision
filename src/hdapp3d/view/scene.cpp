@@ -1215,6 +1215,7 @@ struct Projectile {
     float peak = 0.0f;   // 抛物线弧顶高度（世界单位），0 表示直射
     float arc = 0.0f;    // 兼容旧字段，等价于 peak/34
     int kind = 0;        // 0 曳光，1 炮弹，2 导弹
+    bool heavy = false;  // 固定火箭炮重弹：更粗弹体、更亮曳尾、更大落地爆炸
     float width = 3.0f;  // 曳光宽度
     float head = 9.0f;   // 弹头光点大小
     float impact = 1.0f; // 命中爆炸规模
@@ -1239,6 +1240,7 @@ struct PendingShot {
     float muzzle = 1.0f;
     float shake = 0.0f;
     int kind = 0;
+    bool heavy = false;
     QVector3D color;
 };
 
@@ -1260,6 +1262,7 @@ struct WeaponFx {
     float muzzle = 1.0f;   // 炮口焰大小
     float impact = 1.0f;   // 命中爆炸规模
     float shake = 0.0f;    // 命中时的屏幕震动
+    bool heavy = false;    // 固定火箭炮重弹（单独加强弹体/曳尾/爆炸）
     QVector3D color = QVector3D(1.0f, 0.88f, 0.45f);
 };
 
@@ -1384,13 +1387,14 @@ inline WeaponFx weaponFxFor(int model)
         w.arcFactor = 0.55f;
         w.arcBase = 70.0f;
         w.kind = 2;
-        w.width = 12.0f;
-        w.head = 24.0f;
+        w.heavy = true;
+        w.width = 14.5f;
+        w.head = 29.0f;
         w.spread = 3.0f;
-        w.muzzle = 2.6f;
-        w.impact = 3.2f;
-        w.shake = 2.4f;
-        w.color = QVector3D(1.0f, 0.50f, 0.16f);
+        w.muzzle = 3.0f;
+        w.impact = 3.8f;
+        w.shake = 2.8f;
+        w.color = QVector3D(1.0f, 0.56f, 0.18f);
         break;
     default:  // 工兵、雷达、矿车等：不打
         w.burst = 0;
@@ -3811,6 +3815,7 @@ private:
                 ps.muzzle = w.muzzle;
                 ps.shake = w.shake;
                 ps.kind = w.kind;
+                ps.heavy = w.heavy;
                 ps.color = w.color;
                 m_pending.push_back(ps);
             }
@@ -3837,6 +3842,7 @@ private:
             s.head = ps.head;
             s.impact = ps.impact;
             s.shake = ps.shake;
+            s.heavy = ps.heavy;
             s.color = ps.color;
             m_shots.push_back(s);
             const QVector3D dir = (ps.to - ps.from).normalized();
@@ -3851,27 +3857,46 @@ private:
                 // 导弹尾迹：一团团排开的灰烟，比点状拖尾更像“飞过去了一条线”
                 s.trail -= dt;
                 if (s.trail <= 0.0f) {
-                    s.trail = 0.028f;
+                    const bool heavy = s.heavy;
+                    s.trail = heavy ? 0.022f : 0.028f;
                     const QVector3D pos = shotPos(s);
                     Particle p;
                     p.pos = pos;
                     p.vel = QVector3D(float(std::rand() % 7 - 3) * 0.35f, 1.2f,
                                       float(std::rand() % 7 - 3) * 0.35f);
-                    p.maxLife = 0.9f;
+                    p.maxLife = heavy ? 1.0f : 0.9f;
                     p.life = 0.0f;
-                    p.size0 = 2.6f;
-                    p.size1 = 8.5f;
-                    p.c0 = QVector3D(0.80f, 0.78f, 0.74f);
+                    p.size0 = heavy ? 3.2f : 2.6f;
+                    p.size1 = heavy ? 11.0f : 8.5f;
+                    p.c0 = heavy ? QVector3D(0.86f, 0.82f, 0.76f) : QVector3D(0.80f, 0.78f, 0.74f);
                     p.c1 = QVector3D(0.52f, 0.51f, 0.49f);
-                    p.a0 = 0.55f;
+                    p.a0 = heavy ? 0.62f : 0.55f;
                     p.a1 = 0.0f;
                     p.tile = 2;
                     p.additive = false;
                     m_parts.push_back(p);
+                    if (heavy) {
+                        // 固定火箭炮：尾迹里再带一团亮芯，远看是一条发光的火尾
+                        Particle e;
+                        e.pos = pos;
+                        e.vel = QVector3D(float(std::rand() % 5 - 2) * 0.4f, 1.0f,
+                                          float(std::rand() % 5 - 2) * 0.4f);
+                        e.maxLife = 0.42f;
+                        e.life = 0.0f;
+                        e.size0 = 5.2f;
+                        e.size1 = 1.2f;
+                        e.c0 = QVector3D(1.0f, 0.86f, 0.52f);
+                        e.c1 = QVector3D(1.0f, 0.32f, 0.06f);
+                        e.a0 = 0.9f;
+                        e.a1 = 0.0f;
+                        e.tile = 1;
+                        e.additive = true;
+                        m_parts.push_back(e);
+                    }
                 }
             }
             if (s.t >= 1.0f) {
-                spawnImpact(s.to, s.kind, s.impact, s.shake);
+                spawnImpact(s.to, s.kind, s.impact, s.shake, s.heavy);
                 m_shots.erase(m_shots.begin() + long(i));
             } else {
                 ++i;
@@ -3995,7 +4020,7 @@ private:
         m_shake = qMax(m_shake, amount * fall);
     }
 
-    void spawnImpact(const QVector3D &pos, int kind, float scale, float shake) {
+    void spawnImpact(const QVector3D &pos, int kind, float scale, float shake, bool heavy = false) {
         if (kind == 0) {
             // 枪弹：几颗火花 + 一小团土，不炸
             for (int i = 0; i < 3; ++i) {
@@ -4027,16 +4052,16 @@ private:
             m_parts.push_back(s);
             return;
         }
-        spawnExplosion(pos, scale);
+        spawnExplosion(pos, scale, heavy);
         addShake(pos, shake);
     }
 
-    void spawnExplosion(const QVector3D &pos, float scale) {
+    void spawnExplosion(const QVector3D &pos, float scale, bool heavy = false) {
         // 闪光
         Particle f;
         f.pos = pos;
-        f.maxLife = 0.16f;
-        f.size0 = 26.0f * scale;
+        f.maxLife = heavy ? 0.20f : 0.16f;
+        f.size0 = (heavy ? 30.0f : 26.0f) * scale;
         f.size1 = 6.0f;
         f.c0 = QVector3D(1.0f, 0.96f, 0.75f);
         f.c1 = QVector3D(1.0f, 0.55f, 0.15f);
@@ -4045,13 +4070,14 @@ private:
         m_parts.push_back(f);
 
         // 火球
-        for (int i = 0; i < 3; ++i) {
+        const int fireCount = heavy ? 5 : 3;
+        for (int i = 0; i < fireCount; ++i) {
             Particle p;
             p.pos = pos + QVector3D(float(std::rand() % 9 - 4), float(std::rand() % 5), float(std::rand() % 9 - 4));
             p.vel = QVector3D(0, 5.0f + float(std::rand() % 4), 0);
             p.maxLife = 0.55f + 0.1f * float(i);
-            p.size0 = (9.0f + float(std::rand() % 6)) * scale;
-            p.size1 = (16.0f + float(std::rand() % 8)) * scale;
+            p.size0 = (9.0f + float(std::rand() % 6)) * scale * (heavy ? 1.12f : 1.0f);
+            p.size1 = (16.0f + float(std::rand() % 8)) * scale * (heavy ? 1.12f : 1.0f);
             p.c0 = QVector3D(1.0f, 0.62f, 0.16f);
             p.c1 = QVector3D(0.55f, 0.22f, 0.06f);
             p.a0 = 0.95f;
@@ -4062,13 +4088,14 @@ private:
         }
 
         // 烟柱
-        for (int i = 0; i < 5; ++i) {
+        const int smokeCount = heavy ? 7 : 5;
+        for (int i = 0; i < smokeCount; ++i) {
             Particle p;
             p.pos = pos + QVector3D(float(std::rand() % 12 - 6), 2.0f, float(std::rand() % 12 - 6));
             p.vel = QVector3D(0, 3.0f + float(std::rand() % 4), 0);
             p.maxLife = 1.1f + 0.2f * float(i);
-            p.size0 = 8.0f * scale;
-            p.size1 = 26.0f * scale;
+            p.size0 = 8.0f * scale * (heavy ? 1.08f : 1.0f);
+            p.size1 = 26.0f * scale * (heavy ? 1.12f : 1.0f);
             p.c0 = QVector3D(0.30f, 0.28f, 0.26f);
             p.c1 = QVector3D(0.62f, 0.60f, 0.58f);
             p.a0 = 0.55f;
@@ -4079,7 +4106,8 @@ private:
         }
 
         // 火花
-        for (int i = 0; i < 10; ++i) {
+        const int sparkCount = heavy ? 16 : 10;
+        for (int i = 0; i < sparkCount; ++i) {
             Particle p;
             p.pos = pos + QVector3D(0, 1.0f, 0);
             const float a = float(std::rand() % 628) * 0.01f;
@@ -4088,7 +4116,7 @@ private:
             p.vel = QVector3D(std::cos(a) * r, up, std::sin(a) * r);
             p.gravity = 26.0f;
             p.maxLife = 0.5f + float(std::rand() % 30) * 0.01f;
-            p.size0 = 2.6f * scale;
+            p.size0 = (heavy ? 3.1f : 2.6f) * scale;
             p.size1 = 0.6f;
             p.c0 = QVector3D(1.0f, 0.85f, 0.4f);
             p.c1 = QVector3D(1.0f, 0.35f, 0.05f);
@@ -4099,9 +4127,9 @@ private:
         // 冲击环
         Particle ring;
         ring.pos = QVector3D(pos.x(), terrain::ground(pos.x(), pos.z()).y() + 0.6f, pos.z());
-        ring.maxLife = 0.5f;
-        ring.size0 = 8.0f * scale;
-        ring.size1 = 34.0f * scale;
+        ring.maxLife = heavy ? 0.62f : 0.5f;
+        ring.size0 = (heavy ? 10.0f : 8.0f) * scale;
+        ring.size1 = (heavy ? 44.0f : 34.0f) * scale;
         ring.c0 = QVector3D(1.0f, 0.9f, 0.6f);
         ring.c1 = QVector3D(0.9f, 0.6f, 0.3f);
         ring.a0 = 0.75f;
@@ -4111,10 +4139,12 @@ private:
         m_parts.push_back(ring);
 
         // 动光：爆炸把整片地面和车体点亮一下
-        addFlash(pos, 3.2f * scale, 70.0f * scale, QVector3D(1.0f, 0.72f, 0.34f));
+        addFlash(pos, (heavy ? 3.8f : 3.2f) * scale, (heavy ? 84.0f : 70.0f) * scale,
+                 QVector3D(1.0f, 0.72f, 0.34f));
 
         // 碎块：几块带重力的暗色碎片，爆炸才有“有东西被炸开了”的实感
-        for (int i = 0; i < 7; ++i) {
+        const int debrisCount = heavy ? 10 : 7;
+        for (int i = 0; i < debrisCount; ++i) {
             Particle p;
             p.pos = pos + QVector3D(float(std::rand() % 5 - 2), 1.0f, float(std::rand() % 5 - 2));
             const float a = float(std::rand() % 628) * 0.01f;
@@ -4135,7 +4165,7 @@ private:
         const QVector3D g = terrain::ground(pos.x(), pos.z());
         Scorch sc;
         sc.pos = QVector3D(pos.x(), g.y() + 0.06f, pos.z());
-        sc.size = (7.0f + float(std::rand() % 5)) * scale;
+        sc.size = ((heavy ? 8.5f : 7.0f) + float(std::rand() % 5)) * scale;
         sc.life = 0.0f;
         sc.maxLife = 12.0f + float(std::rand() % 6);
         m_scorches.push_back(sc);
@@ -4984,7 +5014,7 @@ private:
         for (const Projectile &sh : m_shots) {
             const QVector3D head = shotPos(sh);
             Projectile backShot = sh;
-            backShot.t = qBound(0.0f, sh.t - (sh.kind == 2 ? 0.16f : 0.26f), 1.0f);
+            backShot.t = qBound(0.0f, sh.t - (sh.kind == 2 ? (sh.heavy ? 0.24f : 0.16f) : 0.26f), 1.0f);
             const QVector3D tail = shotPos(backShot);
             const QVector3D v = head - tail;
             const float len = qMax(5.0f, v.length());
@@ -4999,6 +5029,15 @@ private:
                 pushBillboard(additive, (head + tail) * 0.5f, len, W * 0.42f,
                               QColor(255, 186, 96, 150), ang, 1);
                 pushBillboard(additive, tail, W * 1.5f, W * 1.5f, QColor(255, 160, 64, 200), 0.0f, 1);
+                if (sh.heavy) {
+                    // 固定火箭炮：外层暖光 + 白热芯 + 更大尾焰 + 弹头光晕
+                    pushBillboard(additive, (head + tail) * 0.5f, len * 1.06f, W * 0.80f,
+                                  QColor(255, 178, 84, 100), ang, 1);
+                    pushBillboard(additive, (head + tail) * 0.5f, len, W * 0.22f,
+                                  QColor(255, 244, 210, 220), ang, 1);
+                    pushBillboard(additive, tail, W * 2.1f, W * 2.1f, QColor(255, 196, 110, 215), 0.0f, 1);
+                    pushBillboard(additive, head, H * 1.45f, H * 1.45f, QColor(255, 150, 58, 95), 0.0f, 1);
+                }
             } else {
                 pushBillboard(additive, (head + tail) * 0.5f, len, W,
                               QColor(255, 214, 128, 150), ang, 1);

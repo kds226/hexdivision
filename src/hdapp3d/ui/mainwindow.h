@@ -69,6 +69,7 @@ public:
     void disconnectNet();
     void replayLast();
     void autoDeploy();
+    bool m_autoForward = false;   // 调试自动部署：战斗单位直接摆到中央矿区附近
     void startDebugMode();
     enum class UiMode { Single, Net, Debug };
     void setUiMode(UiMode mode);

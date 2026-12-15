@@ -45,6 +45,7 @@ public:
 
     // 每秒基础产出：每辆停在矿场内的采矿车每秒产出多少金钱。
     static constexpr int kMineIncomePerSecond = 8;
+    static constexpr double kSpeedScale = 1.25;       // 兵种移速统一 +25%，缩短演示等待
     // 仿真步频：界面每 250ms 推进一步，即每秒 4 步。
     static constexpr double kStepsPerSecond = 4.0;
     // 每步产出 = 采矿车数量 × kMineIncomePerSecond / kStepsPerSecond。
@@ -169,6 +170,7 @@ private:
         double fx = 1.0;
         double fy = 0.0;
         bool scoutDone = false;
+        bool pushStarted = false;   // 已到矿区集结点，开始向敌方基地推进
         bool playerControlled = false;
         bool retreating = false;   // 残血脱战回基地，补满再归队
         int nextDecision = 0;

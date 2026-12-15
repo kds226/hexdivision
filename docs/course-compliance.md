@@ -88,7 +88,7 @@
 |---|---|---|---|---|
 | 18 | 现有生命值；<0 击毁失效、失去进攻/阻挡 | Qt p5 | HP、applyDamage；≤0 失效/移除、不索敌/不占位；TestUnit::damageKills、TestCrowd | 满足（实现为 ≤0 失效，等价于题目的生命值为 0 失效） |
 | 19 | 当前位置 | Qt p5 | Vec2 领域坐标、快照 pos、世界渲染；TestUnit/回放 | 满足 |
-| 20 | 速度；随生命值减少而下降 | Qt p5 | 当前速度 = maxSpeed×(0.5+0.5×hp/maxHp)；TestUnit::speedDegradesWithHp；单位卡显示当前速度 | 满足 |
+| 20 | 速度；随生命值减少而下降 | Qt p5 | 初始速度 = maxSpeed×1.25；当前速度 = 初始速度×(0.5+0.5×hp/maxHp)；TestUnit::speedDegradesWithHp；单位卡显示当前速度 | 满足 |
 | 21 | 行进方向 | Qt p5 | heading；改向/移动更新；TestUnit::movesAlongHeading | 满足 |
 | 22 | 剩余弹药量 | Qt p5 | ammo/maxAmmo；开火扣减、0 停火、补给；TestTargeting::noAmmoNoTarget、TestStepRunner::stopsFiringWithoutAmmo | 满足 |
 
@@ -96,7 +96,7 @@
 
 | # | 要求 | 原文出处 | 实现与证据 | 结论 |
 |---|---|---|---|---|
-| 23 | 未遇障碍时按部署的前进方向与当前速度前进 | Qt p6 | AI 方按角色/目标推进（有移动指令时按路径/方向与当前速度移动）；玩家方按用户要求开局驻停、右键/指令才走；TestUnit::movesAlongHeading、TestStepRunner::unitsAdvanceEachStep、manualSideStaysPutButFires | **部分偏离**：玩家方默认不自动沿部署方向前进（用户手操需求），AI 方满足；已在 §6 记录口径 |
+| 23 | 未遇障碍时按部署的前进方向与当前速度前进 | Qt p6 | AI 方 9 单位开局散开前往中部矿场外围扇位，按路径/方向与当前速度移动；有目标时接近射程开火动）；玩家方按用户要求开局驻停、右键/指令才走；TestUnit::movesAlongHeading、TestStepRunner::unitsAdvanceEachStep、manualSideStaysPutButFires | **部分偏离**：玩家方默认不自动沿部署方向前进（用户手操需求），AI 方满足；已在 §6 记录口径 |
 | 24 | 对进入射程内最近的敌方目标自动攻击 | Qt p6 | 自动索敌并攻击射程内目标；自动选敌用 TargetSelector::smart（克制/残血/造价加权，不再严格最近）；nearest 保留并测试；TestTargeting::picksNearest、smart* 4 项、TestStepRunner::engagesAndDamages | **满足并扩展**：字面“最近”由 nearest 保证，实战自动选敌为加权；若评审要求严格最近，可切回 nearest（接口已保留） |
 | 25 | 剩余弹药量为 0 则停止攻击 | Qt p6 | canFire/ammo；stopsFiringWithoutAmmo、noAmmoNoTarget；补给后可恢复 | 满足 |
 | 26 | 生命值为 0 则自动失效 | Qt p6 | applyDamage≤0→Dead；清理/移除；damageKills、finishesWhenOneSideEliminated | 满足 |

@@ -124,7 +124,7 @@ void TestEconomy::minerWalksToMine() {
       "budget": 4000,
       "units": [
         {"side": "red", "type": "miner", "model": "standard", "x": 300, "y": 300, "heading": 45},
-        {"side": "blue", "type": "infantry", "model": "rifle", "x": 1900, "y": 1100, "heading": 180}
+        {"side": "blue", "type": "supply", "model": "truck", "x": 1900, "y": 1900, "heading": 180}
       ]
     })", f);
     QVERIFY(script.ok);

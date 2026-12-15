@@ -82,6 +82,22 @@ v1.0 开发完毕，以下待办只保留与维护有关的条目；功能类需
 
 ## 五、变更记录
 
+### 2026-12-15 · 后面各页补代码/课件截图（P5–P16）
+
+按要求“要么联系代码要么配课件截图”，在已有卡片/图上改：
+
+1. P5：改真实代码：NavGrid 一维数组 m_blocked；m_units 为 std::vector 顺序表，findUnit 线性扫描 O(n)；开放表 priority_queue；快照 std::sort；QHash 用于 AI 矿路。**纠正原“编号→索引哈希表”误写**（生产代码没有单位哈希索引）。
+2. P6：StepRunner::step() 调用顺序代码（applyCommands→runAi→phaseMove→applyPendingStrikes→resupplyPass→accrueIncome→phaseTarget→phaseResolve→phaseCleanup；spawn/补采矿队从略，备注保留完整顺序）。
+3. P9：NavGrid::findPath 的 Node/priority_queue/gScore/closed 代码 + 网格图。
+4. P10：换课件第3章 p26 Troops 原图（Troops→Army/Airforce→型号→fight() 链），右侧保留我们 12 类 33 型号、参数表与 fight() 纯虚代码。
+5. P11：canSee / requiresLineOfSight / blockedSegment 过滤 + PendingStrike/impactDelaySteps 代码。
+6. P12：三卡 + incomePerSecond 矿场收入代码（miner 判定、withinRange、争夺停产、收入累加）。
+7. P13：Command 结构 + applyCommands 遍历/清空代码。
+8. P14：QTcpServer/QTcpSocket 连接与 readyRead/disconnected 信号槽代码。
+9. P15：snapshot 建表与 INSERT 代码。
+10. P16：换课件第1章 p14 AI 要求原图（(1)(2)(3)），右侧三张 AI 用法卡。
+11. 验证：18 页、559 动画、17 转场、讲稿 3,495 字、PDF 18 页；页内最小 14pt；第 17 页按钮 Action=9。
+
 ### 2026-12-15 · 逐页修订 P4：两张卡（目录树 + 四层结构）
 
 用户要求：底层模块做两张卡；结构要点换成一开头分的四层；工程目录别用文本写，给目录结构树。改法：

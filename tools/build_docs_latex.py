@@ -31,24 +31,14 @@ TEXTWIDTH_CM = 21.0 - 3.17 * 2
 BT = chr(96)
 
 DOCUMENTS = [
-    dict(src="project-plan.md", out="HD-PLAN-001-project-plan-v1.0.pdf",
-         title="项目计划与可行性报告", no="HD-PLAN-001", ver="v1.0"),
     dict(src="requirements.md", out="HD-SRS-001-requirements-v1.0.pdf",
-         title="软件需求规格说明书", no="HD-SRS-001", ver="v1.0"),
+         title="需求规格说明", no="HD-SRS-001", ver="v1.0"),
     dict(src="design.md", out="HD-HLD-001-design-v1.0.pdf",
-         title="概要设计说明书", no="HD-HLD-001", ver="v1.0"),
-    dict(src="detailed-design.md", out="HD-DLD-001-detailed-design-v1.0.pdf",
-         title="详细设计说明书", no="HD-DLD-001", ver="v1.0"),
+         title="设计文档", no="HD-HLD-001", ver="v1.0"),
     dict(src="test-report.md", out="HD-STR-001-test-report-v1.0.pdf",
          title="测试报告", no="HD-STR-001", ver="v1.0"),
     dict(src="user-manual.md", out="HD-UM-001-user-manual-v1.0.pdf",
-         title="用户操作手册", no="HD-UM-001", ver="v1.0"),
-    dict(src="project-summary.md", out="HD-SUM-001-project-summary-v1.0.pdf",
-         title="项目总结与验收自评", no="HD-SUM-001", ver="v1.0"),
-    dict(src="course-compliance.md", out="HD-COMP-001-course-compliance-v1.0.pdf",
-         title="课程要求与知识点符合性核查", no="HD-COMP-001", ver="v1.0"),
-    dict(src="records.md", out="HD-REC-001-records-v1.0.pdf",
-         title="项目过程记录", no="HD-REC-001", ver="v1.0"),
+         title="用户手册", no="HD-UM-001", ver="v1.0"),
 ]
 
 ESC = [("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("$", r"\$"),

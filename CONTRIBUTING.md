@@ -5,7 +5,7 @@
 - Windows 10/11 x64；Qt 5.14.2（MinGW 7.3 64-bit）与 MinGW-w64 GCC 7.3；本机 Qt 位于 `E:\Qt`，命令行入口 `E:\Qt\qt-env.cmd`。
 - 构建：`cd build && qmake ../src/hddivision.pro && mingw32-make -j4`。
 - 测试：`build/tests/release/tests.exe`（18 套件 183 项）；提交前全量通过，构建保持 `-Wall -Wextra` 零告警。
-- 运行：`build/hdapp3d/release/hddivision3d.exe`；常用冒烟参数见 [README](README.md) 与 [用户手册](docs/user-manual.md)。
+- 运行：`build/hdapp3d/release/hddivision3d.exe`；常用冒烟参数见 [README](README.md) 与 [用户手册](docs/MANUAL.md)。
 
 ## 代码约定
 
@@ -21,14 +21,15 @@
 - 分支：`main` 为交付分支；`personal/kds226` 为个人收尾分支；历史分支 `legacy-2d`、`legacy-3d` 不再维护。
 - 提交格式：`<type>(<scope>): <中文简述>`；type 用 `feat/fix/param/refactor/docs/chore/test`，scope 用模块名（如 `ai`、`fx`、`docs`）。
 - 一次提交只做一件事；代码与对应文档/测试同次提交或相邻提交，保持仓库可构建。
-- 修改数值、规则或交互后，在 [CHANGELOG.md](CHANGELOG.md) 对应版本下补充条目；同步 `docs/requirements.md`（若需求变化）、`docs/design.md`（若结构/接口变化）、`docs/test-report.md`（若测试范围变化）。
+- 修改数值、规则或交互后，在 [CHANGELOG.md](CHANGELOG.md) 对应版本下补充条目；同步 `docs/REQUIREMENTS.md`（若需求变化）、`docs/ARCHITECTURE.md`（若结构/接口变化）、`docs/TESTING.md`（若测试范围变化）。
 
 ## 文档与截图
 
-- 文档入口：[docs/README.md](docs/README.md)；单一真相源约定见该文件。
+- 文档入口：[docs/README.md](docs/README.md)；单一真相源约定见该文件。完整历史见 [HISTORY.md](HISTORY.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 - `README.md` 的截图位于 `assets/images/`，使用当前版本 exe 重新拍摄，覆盖旧图；不保留与现有界面不符的旧截图。
 - PDF 由 `python tools/build_docs_latex.py` 从 Markdown 生成；不手改 PDF；文档清单与构建脚本保持一致。
-- 汇报材料（PPT/PDF/讲稿）在 `docs/presentation/`；更新后同步 [docs/README.md](docs/README.md)。
+- 汇报材料（`SLIDES.pptx`、`SLIDES.pdf`、`NOTES.md`）在 `docs/presentation/`；更新后同步 [docs/README.md](docs/README.md)。
+- 许可：代码与文档采用 MIT（[LICENSE](LICENSE)）；第三方素材见 [CREDITS.md](CREDITS.md)。
 
 ## 发布与维护
 

@@ -2,10 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 | HD-HLD-001 |
 | 版本 | v1.0 |
 | 状态 | 基线（2026-12-15） |
-| 关联文档 | [需求规格说明](requirements.md)、[测试报告](test-report.md)、[用户手册](user-manual.md) |
+| 关联文档 | [需求规格说明](REQUIREMENTS.md)、[测试报告](TESTING.md)、[用户手册](MANUAL.md) |
 
 ## 1 设计目标
 
@@ -18,6 +17,8 @@
 ## 2 系统结构
 
 ![分层结构](../assets/images/fig-architecture.png)
+
+图 2-1 分层结构
 
 | 层 | 模块（`hdlib`，17 个） | 职责 |
 |---|---|---|
@@ -56,6 +57,10 @@ ModelSpec / WeaponRegistry：型号参数表 + 工厂创建
 - `StepRunner` 以 `std::vector<std::unique_ptr<Unit>>` 持有战场单位；单位失效后保留记录用于战报/结算，但退出占位与索敌；新单位（增援/矿队补员）追加到表尾。
 - 查找按编号线性扫描（`findUnit`，O(n)）；AI 路线/矿路映射使用 `QHash<QString,int>`；快照按阵营、编号 `std::sort` 排序保证输出稳定。
 
+![单位与武器类图](../assets/images/fig-class.png)
+
+图 3-1 单位与武器类图
+
 ## 4 核心数据契约
 
 | 结构 | 关键字段 | 说明 |
@@ -90,6 +95,10 @@ ModelSpec / WeaponRegistry：型号参数表 + 工厂创建
 - `Visibility` 接口（`canSee`）由 `OccludedVisibility` 实现：障碍线段求交判断遮挡；视野与射程独立。
 - 密林：林内目标对普通目视不可见，仅雷达/无人机按各自 sight 探测；树冠透明度、标签、小地图使用同一可见集合。
 - 迷雾：按阵营视角与已探索记忆渲染；表现层不参与规则判定。
+
+![一步推演时序图](../assets/images/fig-sequence.png)
+
+图 5-1 一步推演时序图
 
 ### 5.4 寻路与移动
 
@@ -133,6 +142,10 @@ ModelSpec / WeaponRegistry：型号参数表 + 工厂创建
 - 写入：开局写 run，每步写 snapshot 与单位状态；使用预编译 `INSERT` 与 `bindValue`；写失败只提示、不中断推演。
 - 回放：按 run_id 读取快照序列，从第 0 步逐步还原；回放与实时共用快照/渲染；退出关闭数据库连接。
 
+![数据模型](../assets/images/fig-er.png)
+
+图 7-1 数据模型（ER）
+
 ## 8 渲染与交互设计
 
 - **管线**：`QOpenGLWidget` 渲染；离屏 HDR（RGBA16F）→ 亮部提取/模糊 → ACES 色调映射合成；bloom、FXAA-lite、暗角与颗粒；2048² 方向光阴影 + 3×3 PCF。
@@ -158,4 +171,4 @@ ModelSpec / WeaponRegistry：型号参数表 + 工厂创建
 
 **扩展点**：型号表（新增型号/分档）；`Troops` 子类与 `fight()`（新增弹种/攻击方式）；`Visibility` 实现（新视野规则）；协议帧类型与字段（追加式）；`RecordStore` 表结构（迁移）；`WeaponFx` 表与 `spawnImpact/spawnExplosion`（新特效）；`AiOrder`/`runAi`（新战术）；命令行与 `Battlefield` 注入（新地图）。
 
-**已知限制**：见 [README](../README.md) “已知限制”与 [测试报告](test-report.md) “遗留”；主要包括主线程推演、标准容器/无手写数据结构、联机 Script UI 未接入、无 UI 自动化、无音效、仅 Windows/单地图、干扰/工事仅预留、攻击机/轰炸机不部署。
+**已知限制**：见 [README](../README.md) “已知限制”与 [测试报告](TESTING.md) “遗留”；主要包括主线程推演、标准容器/无手写数据结构、联机 Script UI 未接入、无 UI 自动化、无音效、仅 Windows/单地图、干扰/工事仅预留、攻击机/轰炸机不部署。

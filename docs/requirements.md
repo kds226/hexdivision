@@ -2,11 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 | HD-SRS-001 |
 | 版本 | v1.0 |
 | 状态 | 基线（2026-12-15） |
 | 适用范围 | `hexdivision` 全部运行模式与模块 |
-| 关联文档 | [设计文档](design.md)、[测试报告](test-report.md)、[用户手册](user-manual.md) |
+| 关联文档 | [设计文档](ARCHITECTURE.md)、[测试报告](TESTING.md)、[用户手册](MANUAL.md) |
 
 ## 1 概述
 
@@ -22,6 +21,10 @@
 | 联机 | 双方各自手动部署与手操 | 无 | 主机权威；TCP 协议 v2；双方部署合并后开战；客户端上传指令、主机广播快照 |
 | 调试 | 观察者 | 双方各 8 单位 + 3 采矿队 | 角落自动部署；原三路分兵/守矿 AI；原速；可切观察方、重生成、返回主界面 |
 
+![系统用例图](../assets/images/fig-usecase.png)
+
+图 1-1 系统用例图
+
 ### 1.3 术语
 
 | 术语 | 含义 |
@@ -32,6 +35,10 @@
 | 想定 / 脚本 | JSON 文件，描述预算、经济开关与双方初始单位（位置、方向、速度、上场步、弹药等） |
 | 部署区 | 红方左上、蓝方右下各 600×600 的角落区域，40 单位网格吸附 |
 | 固定火箭炮 | `artillery/rocket`：0 速、0 视野、1000 射程、4 发、仅手动目标、不可补给 |
+
+![数据流图](../assets/images/fig-dataflow.png)
+
+图 1-2 数据流图
 
 ## 2 约束条件
 
@@ -71,12 +78,20 @@ applyCommands → phaseSpawn → runAi → phaseMove → applyPendingStrikes
 - 单方单位全部失效即判负；到达步数上限按积分判定：剩余造价 + 矿场数 × 300 + 现金 × 0.2；积分相等为平局。
 - 每步生成快照与状态报告（顶栏兵力/造价、单位卡、战报、`--report`）；单位失效后退出占位与索敌。
 
+![推演活动图](../assets/images/fig-activity.png)
+
+图 3-1 推演活动图
+
 ### 3.3 移动、寻路与占位
 
 - 移动指令 MoveTo 经 50×50 网格 A* 求路径：障碍膨胀、8 邻接、禁止斜穿墙角、视线平滑、贴地 Chaikin 曲线；逐路径点行驶。
 - 未遇障碍时按朝向与当前速度前进；速度随生命值线性下降：当前速度 = 初始速度 × (0.5 + 0.5 × 当前生命值 / 初始生命值)。
 - 地面单位圆形占位（半径 18），失效立即让位；正面相遇左右避让；固定火箭炮速度为 0；无人机直线飞行、不受地面障碍影响。
 - 单人模式内所有兵种初始速度 ×1.25（玩家与对手）；调试、联机与默认模式 ×1.0。
+
+![单位状态图](../assets/images/fig-state.png)
+
+图 3-2 单位状态图
 
 ### 3.4 视野、迷雾与密林
 
@@ -227,6 +242,10 @@ applyCommands → phaseSpawn → runAi → phaseMove → applyPendingStrikes
 - `Snapshot`：`stepNo`、单位列表（位置、生命、弹药、朝向、状态、目标）、`redCash/blueCash`、`redIncome/blueIncome`、`redMines/blueMines`、积分、胜负与结束原因。
 - 联机协议 v2：长度 + CRC32 + JSON；帧类型 Handshake/State/Command/Deploy/Script 等；主机校验权威。
 - SQLite：`run(id,started_at,result,steps,red_units,blue_units)`、`snapshot(run_id,step_no,payload, PK(run_id,step_no))`、`unit_state(run_id,step_no,unit_id,x,y,hp,ammo, PK(...))`。
+
+![数据模型](../assets/images/fig-er.png)
+
+图 6-1 数据模型（ER）
 
 ## 7 范围外与保留
 

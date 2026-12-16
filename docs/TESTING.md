@@ -2,11 +2,10 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档编号 | HD-STR-001 |
 | 版本 | v1.0 |
 | 状态 | 基线（2026-12-15） |
 | 测试对象 | `hexdivision` v1.0（`hdlib` 17 模块、`hdapp3d` 9 模块 + 入口） |
-| 关联文档 | [需求规格说明](requirements.md)、[设计文档](design.md)、[用户手册](user-manual.md) |
+| 关联文档 | [需求规格说明](REQUIREMENTS.md)、[设计文档](ARCHITECTURE.md)、[用户手册](MANUAL.md) |
 
 ## 1 范围与环境
 
@@ -69,6 +68,18 @@
 | 截图/视觉 | `--hud/--shot/--seq/--camera` 连拍；README 四图重拍 | 通过；1600×860；固定火箭炮重弹连拍检查 |
 | 构建 | 全量 `mingw32-make -j4` | 通过；零告警 |
 | 性能 | 常规对局 4 步/秒、双方 ≤18 单位交互；未做低端机量化 | 通过；量化项见遗留 |
+
+![部署阶段](../assets/images/deploy.png)
+
+图 3-1 部署阶段（预算 2000、网格吸附）
+
+![中部矿区交战](../assets/images/hero.png)
+
+图 3-2 中部矿区交战（调试模式）
+
+![战争迷雾](../assets/images/fog.png)
+
+图 3-3 战争迷雾
 
 ## 4 缺陷与回归
 

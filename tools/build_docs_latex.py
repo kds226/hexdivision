@@ -31,14 +31,14 @@ TEXTWIDTH_CM = 21.0 - 3.17 * 2
 BT = chr(96)
 
 DOCUMENTS = [
-    dict(src="requirements.md", out="HD-SRS-001-requirements-v1.0.pdf",
-         title="需求规格说明", no="HD-SRS-001", ver="v1.0"),
-    dict(src="design.md", out="HD-HLD-001-design-v1.0.pdf",
-         title="设计文档", no="HD-HLD-001", ver="v1.0"),
-    dict(src="test-report.md", out="HD-STR-001-test-report-v1.0.pdf",
-         title="测试报告", no="HD-STR-001", ver="v1.0"),
-    dict(src="user-manual.md", out="HD-UM-001-user-manual-v1.0.pdf",
-         title="用户手册", no="HD-UM-001", ver="v1.0"),
+    dict(src="REQUIREMENTS.md", out="REQUIREMENTS.pdf",
+         title="需求规格说明", no="REQUIREMENTS", ver="v1.0"),
+    dict(src="ARCHITECTURE.md", out="ARCHITECTURE.pdf",
+         title="设计文档", no="ARCHITECTURE", ver="v1.0"),
+    dict(src="TESTING.md", out="TESTING.pdf",
+         title="测试报告", no="TESTING", ver="v1.0"),
+    dict(src="MANUAL.md", out="MANUAL.pdf",
+         title="用户手册", no="MANUAL", ver="v1.0"),
 ]
 
 ESC = [("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("$", r"\$"),

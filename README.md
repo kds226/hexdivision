@@ -20,6 +20,13 @@
 | ![迷雾](assets/images/fog.png) | ![人机](assets/images/ai.png) |
 | 战争迷雾与选中单位（调试模式） | 单人对手 9 单位在中部矿场外围扇位（上帝视角） |
 
+## 动图
+
+| | |
+|---|---|
+| ![战斗演示](assets/images/demo.gif) | ![人机开局](assets/images/ai.gif) |
+| 中部矿区交战（调试模式，40 帧 / 90 ms 连拍） | 单人对手 9 单位进入中部矿场外围扇位 |
+
 ## 功能
 
 | 模块 | 说明 |
@@ -100,7 +107,7 @@ mingw32-make -j4
 | 小地图点击 | 相机跳转 |
 | 顶栏按钮 | 部署、待命、改向 90°、指定目标、取消覆盖、开房/加入/回放 |
 
-完整操作与机制见 [用户手册](docs/user-manual.md)。
+完整操作与机制见 [用户手册](docs/MANUAL.md)。
 
 ## 架构
 
@@ -124,7 +131,7 @@ src/
 └── tests/                  Qt Test 单元测试（18 套件 183 项）
 ```
 
-分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，不包含界面头文件；`hdapp3d` 只做表现与交互。快照、指令、脚本格式由推演、记录、联机三方共享。设计细节见 [设计文档](docs/design.md)。
+分层约束：`hdlib` 只依赖 Qt Core/Network/Sql，不包含界面头文件；`hdapp3d` 只做表现与交互。快照、指令、脚本格式由推演、记录、联机三方共享。设计细节见 [设计文档](docs/ARCHITECTURE.md)。
 
 ## 测试与质量
 
@@ -132,21 +139,22 @@ src/
 - 构建开启 `-Wall -Wextra`，零告警；
 - 推演确定性：同脚本、同指令、同种子结果一致；
 - 另有联机双实例端到端、部署迷雾回归、截图专项与命令行冒烟；
-- 当前限制见下文“已知限制”，测试明细见 [测试报告](docs/test-report.md)。
+- 当前限制见下文“已知限制”，测试明细见 [测试报告](docs/TESTING.md)。
 
 ## 文档
 
-文档索引与维护约定见 [docs/README.md](docs/README.md)。
+文档索引与维护约定见 [docs/README.md](docs/README.md)。PDF 由 `tools/build_docs_latex.py` 从 Markdown 生成。
 
 | 文档 | 内容 |
 |---|---|
-| [需求规格说明](docs/requirements.md) · [PDF](docs/HD-SRS-001-requirements-v1.0.pdf) | 范围与约束、规则、功能/非功能需求、数据接口、33 型号参数表、脚本格式 |
-| [设计文档](docs/design.md) · [PDF](docs/HD-HLD-001-design-v1.0.pdf) | 分层架构与模块、面向对象设计、数据结构、推演/寻路/视野/AI/联机/存储/渲染、并发与错误处理 |
-| [测试报告](docs/test-report.md) · [PDF](docs/HD-STR-001-test-report-v1.0.pdf) | 单元/集成/系统/端到端测试、18 套件 183 项、缺陷与回归、覆盖与遗留 |
-| [用户手册](docs/user-manual.md) · [PDF](docs/HD-UM-001-user-manual-v1.0.pdf) | 启动与构建、三种模式、操作、机制速查、命令行、故障排查、限制 |
-| [变更记录](CHANGELOG.md) | 版本节点、近期改动与修复 |
+| [需求规格说明](docs/REQUIREMENTS.md) · [PDF](docs/REQUIREMENTS.pdf) | 范围与约束、游戏规则、功能/非功能需求、数据接口、33 型号参数表、脚本格式 |
+| [架构设计](docs/ARCHITECTURE.md) · [PDF](docs/ARCHITECTURE.pdf) | 分层架构与模块、面向对象设计、数据结构、推演/寻路/视野/AI/联机/存储/渲染、并发与错误处理 |
+| [测试报告](docs/TESTING.md) · [PDF](docs/TESTING.pdf) | 单元/集成/系统/端到端测试、18 套件 183 项、缺陷与回归、覆盖与遗留 |
+| [用户手册](docs/MANUAL.md) · [PDF](docs/MANUAL.pdf) | 启动与构建、三种模式、操作、机制速查、命令行、故障排查、限制 |
+| [变更记录](CHANGELOG.md) · [完整历史](HISTORY.md) | 版本变更；早期阶段进度、分工、评审、逐条变更与决策完整保留在 HISTORY |
 | [贡献指南](CONTRIBUTING.md) | 构建、测试、代码与文档约定、提交规范 |
-| [汇报演示](docs/presentation/) | PPT、PDF 与讲稿 |
+| [致谢与素材](CREDITS.md) · [许可证](LICENSE) | 第三方素材与许可；项目代码与文档采用 MIT |
+| [汇报演示](docs/presentation/) | [SLIDES.pptx](docs/presentation/SLIDES.pptx)、[SLIDES.pdf](docs/presentation/SLIDES.pdf)、[NOTES.md](docs/presentation/NOTES.md) |
 | [文档索引](docs/README.md) | 文档清单、单一真相源与 PDF 构建约定 |
 
 ## 已知限制
@@ -161,13 +169,10 @@ src/
 
 ## 素材与致谢
 
-- 地面载具与步兵：程序化生成（代码内建模，无外部模型文件）；
-- 飞机、无人机与部分场景道具：Quaternius（CC0）；UI 图标与面板：Kenney（CC0）；字体：Rajdhani、ZCOOL（OFL）；
-- 不使用商业游戏素材；教学材料与参考资料不入库；
-- 素材位于 `src/hdapp3d/assets/` 与 `assets/images/`。
+地面载具、步兵、地形、植被、建筑与特效由本项目程序化生成；飞机/无人机、UI 图标、字体等第三方素材及其许可（CC0 / OFL）见 [CREDITS.md](CREDITS.md)。不使用商业游戏素材，不包含教学材料与未授权参考资料。
 
 ## 分支与许可
 
 - `main`：交付分支；`personal/kds226`：个人收尾分支；两者保持同步。远端为 Gitee 私有仓库。
 - `legacy-2d` / `legacy-3d`：历史版本存档，不再维护。
-- 本项目为教学实践项目，未声明开源许可证；第三方素材遵循各自许可。如需对外开源，请补充 `LICENSE` 文件并核对素材许可。
+- 项目代码与文档采用 [MIT License](LICENSE)；第三方素材遵循各自许可，详见 [CREDITS.md](CREDITS.md)。对外发布时请保留 `LICENSE`、`CREDITS.md` 与第三方许可文本。

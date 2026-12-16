@@ -2,6 +2,9 @@
 
 可视化兵力部署与推演仿真系统（Visualized Force Deployment and Simulation System）。
 
+- 公开仓库（GitCode）：<https://gitcode.com/gcw_GtTHzau8/hexdivision>
+- Gitee 镜像：<https://gitee.com/kds226/hexdivision>
+
 红蓝双方在 2000×2000 战场上从对角出发，围绕三处矿场完成部署、争夺、推演与交战。客户端使用 C++17 / Qt 5.14.2，渲染为自研 OpenGL 3.3 等距管线；推演内核与界面分离，界面、记录与联机共用不可变快照。
 
 [![Qt](https://img.shields.io/badge/Qt-5.14.2-41CD52?logo=qt&logoColor=white)](https://www.qt.io/)
@@ -173,6 +176,6 @@ src/
 
 ## 分支与许可
 
-- `main`：交付分支；`personal/kds226`：个人收尾分支；两者保持同步。远端为 Gitee 私有仓库。
+- `main`：交付分支；`personal/kds226`：个人收尾分支；两者保持同步。公开仓库：GitCode（主）与 Gitee（镜像）；两个远端保持同步。
 - `legacy-2d` / `legacy-3d`：历史版本存档，不再维护。
 - 项目代码与文档采用 [MIT License](LICENSE)；第三方素材遵循各自许可，详见 [CREDITS.md](CREDITS.md)。对外发布时请保留 `LICENSE`、`CREDITS.md` 与第三方许可文本。

@@ -2,6 +2,9 @@
 
 hexdivision（可视化兵力部署与推演仿真系统），当前版本 v1.0（2026-12-15）。
 
+- 公开仓库（GitCode）：<https://gitcode.com/gcw_GtTHzau8/hexdivision>
+- Gitee 镜像：<https://gitee.com/kds226/hexdivision>
+
 ## 核心文档
 
 | 文档 | 内容 | PDF |
